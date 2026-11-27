@@ -23,10 +23,11 @@ Estructura recomendada dentro de `src/app/`:
 
 ## 3. Reglas y Mecánicas Core (Estilo Zombicide)
 
-### 3.1. El Tablero (Zonas)
+### 3.1. El Tablero (Zonas) y Restricciones Espaciales
 * Tablero basado en una cuadrícula de **Zonas** (ej. 6x6 o 9x9 dividido en módulos de 3x3).
 * **Tipos de Zona:** Calle (`STREET`), Edificio (`BUILDING`), Puerta (`DOOR` - cerrada/abierta), Punto de Aparición (`SPAWN_ZONE`), Objetivo (`OBJECTIVE`), Salida (`EXIT`).
-* **Línea de Visión (LoS):** En calles es infinita en línea recta; dentro de edificios solo alcanza a la zona adyacente si hay una puerta abierta.
+* **Movimiento y Ataque Ortogonal Estricto:** Todas las adyacencias, cálculos de distancia, movimientos y ataques (tanto cuerpo a cuerpo como a distancia) son **estrictamente ortogonales** (Norte, Sur, Este, Oeste). **Está prohibido moverse o atacar en diagonal.**
+* **Línea de Visión (LoS):** En calles es infinita en línea recta ortogonal; dentro de edificios solo alcanza a la zona adyacente ortogonal si hay una puerta abierta.
 
 ### 3.2. Supervivientes y Nivel de Peligro
 * El jugador controla de **2 a 4 supervivientes**.
@@ -46,25 +47,33 @@ Estructura recomendada dentro de `src/app/`:
 
 * **Distinción Visual e Inspección:** En cada zona del tablero, los zombis deben agruparse o mostrarse con iconos/badges distintos según su `ZombieType` (indicando cantidad por tipo). Al hacer hover o clic sobre un zombi (o su icono en el tablero), se debe mostrar un panel o tooltip con sus estadísticas actuales (HP, Acciones, Daño requerido para matarlo y XP que otorga).
 
-### 3.4. Estructura del Turno (Detalle de Acciones Nuevas)
-* **Reorganizar Inventario (1 Acción):** Abre un modal o panel en el HUD que permite intercambiar libremente armas entre los 2 huecos de mano (`equipped`) y los 3 huecos de mochila (`backpack`), así como descartar objetos. Toda la reorganización realizada en esa ventana consume **1 única acción** al confirmar.
-* **Selección de Objetivo en Combate:**
-  * **Alcance (Rango):** Al seleccionar un arma equipada y pulsar "Atacar", el tablero debe resaltar en rojo/naranja las zonas válidas según el `range: [min, max]` del arma y la Línea de Visión (LoS). El jugador hace clic en la zona objetivo.
-  * **Selección de Zombi:** Dentro de la zona objetivo elegida (tanto en cuerpo a cuerpo como a distancia), el jugador puede seleccionar específicamente a qué zombi o tipo de zombi dirigir el ataque (nota: si hay reglas de prioridad de disparo a distancia, aplicarlas o permitir selección manual según el modo de arma).
+### 3.4. Estructura del Turno (Detalle de Reglas y Acciones)
+* **Coste de Movimiento y Escape:** Moverse a una zona adyacente ortogonal cuesta **1 acción base**, más **1 acción adicional por cada zombi presente en la zona de origen** (ej. salir de una casilla con 2 zombis cuesta `1 + 2 = 3 acciones`). Si el superviviente no tiene `actionsLeft` suficientes para cubrir el coste total, no puede abandonar la zona.
+* **Reorganizar Inventario e Inspección de Equipo (1 Acción):**
+  * Abre un modal o panel en el HUD que permite intercambiar libremente armas entre los 2 huecos de mano (`equipped`) y los 3 huecos de mochila (`backpack`), así como descartar objetos. Toda la reorganización realizada en esa ventana consume **1 única acción** al confirmar.
+  * **Tooltip de Armas/Objetos:** Tanto en los huecos equipados como al hacer hover/posicionarse sobre cualquier objeto de la mochila (`backpack`), se debe mostrar un tooltip o panel de detalle con todas sus estadísticas (`range`, `dice`, `accuracy`, `damage`, `isNoisy`, `canOpenDoors`).
+* **Reglas de Combate y Prioridad de Blancos:**
+  * **Alcance (Rango):** Al seleccionar un arma equipada y pulsar "Atacar", el tablero resalta las zonas válidas ortogonales según el `range: [min, max]` del arma y la Línea de Visión (LoS).
+  * **Combate Cuerpo a Cuerpo (`range: [0, 0]`):** El jugador puede elegir manualmente a qué zombi específico de su zona dirigir los impactos.
+  * **Combate a Distancia (`maxRange >= 1` - Prioridad de Blancos Clásica):** El jugador elige la **zona objetivo** en rango y LoS, pero **no elige el blanco individual**. Los impactos obtenidos se asignan automáticamente siguiendo el orden estricto de prioridad de Zombicide:
+    1. **Otros Supervivientes** en la zona objetivo (fuego amigo; reciben 1 herida por impacto).
+    2. **Caminantes (`WALKER`)** (y Corredores si comparten prioridad o según regla estándar: Caminantes -> Gordos/Abominaciones -> Corredores). *Orden exacto a implementar:* **Supervivientes -> Caminantes (`WALKER`) -> Gordos (`FATTY`) / Abominaciones (`ABOMINATION`) -> Corredores (`RUNNER`)**. (Si el arma no tiene `damage` suficiente para matar a un Gordo o Abominación, absorbe el impacto sin morir y detiene el daño a objetivos de menor prioridad).
 
-1. **Fase de Jugadores:** Se activan los supervivientes en el orden que elija el jugador.
-   * *Acciones disponibles:* Moverse (1 zona), Buscar (solo en edificios sin zombis, 1 vez por turno), Abrir Puerta (genera ruido y revela zombis dentro del edificio), Combate Cuerpo a Cuerpo, Combate a Distancia, Reorganizar Inventario, Hacer Ruido, Interactuar con Objetivo.
+1. **Fase de Jugadores:** Se activan los supervivientes en el orden que el jugador elija.
+   * *Acciones disponibles:* Moverse (coste `1 + zombis en zona`), Buscar (solo en edificios sin zombis, 1 vez por turno), Abrir Puerta (genera ruido y revela zombis dentro del edificio), Combate Cuerpo a Cuerpo, Combate a Distancia, Reorganizar Inventario, Hacer Ruido, Interactuar con Objetivo.
 2. **Fase de Zombis:**
-   * **Activación:** Todos los zombis atacan (si están en la misma zona que un superviviente, hacen 1 herida automática) o se mueven 1 zona hacia el superviviente visible o hacia la zona con más **Fichas de Ruido**. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
+   * **Activación:** Todos los zombis atacan (si están en la misma zona que un superviviente, hacen 1 herida automática) o se mueven 1 zona ortogonal hacia el superviviente visible o hacia la zona con más **Fichas de Ruido**. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
    * **Aparición (Spawn):** Por cada `SPAWN_ZONE`, se roba una carta de aparición que genera zombis según el color del nivel de peligro más alto del equipo.
 3. **Fase Final:** Se limpian las fichas de ruido y comienza el siguiente turno.
 
-### Fase 3.5: Gestión de Inventario, Apuntado Táctico e Inspección de Zombis
-* **Objetivo:** Mejorar la interacción táctica en el tablero y el HUD sin romper la reactividad basada en Signals.
+### Fase 3.5: Gestión de Inventario, Reglas Tácticas de Movimiento/Combate e Inspección
+* **Objetivo:** Implementar las restricciones tácticas de movimiento, prioridad de blancos a distancia, ortogonalidad estricta e inspección de items/zombis.
 * **Tareas:**
-  1. **Inventario:** Crear un componente/modal de gestión de inventario en `features/hud/` para mover items entre `equipped` y `backpack` gastando 1 acción al guardar cambios.
-  2. **Apuntado de Zona y Zombi:** Añadir un estado de "Modo Apuntado" (`targetingMode` Signal) en `GameStateService` que guarde el arma activa, resalte las zonas en rango válido en `BoardComponent`, permita elegir la zona destino y luego elegir la instancia concreta del zombi a atacar.
-  3. **Visualización e Info de Zombis:** Renderizar fichas diferenciadas por `ZombieType` dentro de cada zona (ej. color/icono/etiqueta distinta para Walker, Runner, Fatty, Abomination) y habilitar un tooltip o panel de inspección leyendo `ZOMBIE_CATALOG`.
+  1. **Ortogonalidad y Coste de Escape (`BoardService`):** Asegurar que `getValidMoveZones`, `getValidAttackZones`, `hasLineOfSight` y el pathfinding solo evalúen conexiones ortogonales (`dx === 0 || dy === 0`). Calcular el coste de movimiento como `1 + zombiesInCurrentZone` y bloquear el movimiento si `survivor.actionsLeft < moveCost`.
+  2. **Prioridad de Blancos a Distancia (`CombatService`):** En ataques con `range[1] > 0`, resolver los impactos automáticamente en el orden: `Survivor` -> `WALKER` -> `FATTY` / `ABOMINATION` -> `RUNNER`. Mantener la selección manual de zombi solo para ataques cuerpo a cuerpo (`range[1] === 0`).
+  3. **Inventario y Tooltips de Armas (`features/hud/`):** Implementar el modal de reorganización (1 acción al confirmar) y añadir tooltips detallados al pasar el cursor sobre cualquier arma en `equipped` o `backpack` mostrando rango, dados, precisión, daño, ruido y apertura de puertas.
+  4. **Visualización e Info de Zombis (`BoardComponent`):** Renderizar fichas diferenciadas por `ZombieType` dentro de cada zona y habilitar un tooltip/panel leyendo `ZOMBIE_CATALOG`.
+
 
 ---
 

@@ -21,6 +21,6 @@ export interface CombatLogEntry {
 
 export interface TargetingMode {
   weapon: Weapon;
-  stage: 'ZONE' | 'ZOMBIE';
+  stage: 'ZONE' | 'ZOMBIE' | 'RESOLVE';
   zoneId: string | null;
 }

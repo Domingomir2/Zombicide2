@@ -21,6 +21,7 @@
       [class.objective]="zone.hasObjective"
       [class.active-zone]="zone.id === state.activeSurvivor().zoneId"
       [class.valid-zone]="isValidMovementZone(zone.id)"
+      [class.unaffordable-zone]="isUnaffordableMovementZone(zone.id)"
       [class.closed-door-zone]="isClosedDoorZone(zone.id)"
       [class.attack-zone]="isAttackZone(zone.id)"
       [class.selected-target-zone]="state.targetingMode()?.zoneId === zone.id"
@@ -31,7 +32,14 @@
       <span class="zone-label">{{ zoneLabel(zone) }}</span>
 
       @if (isValidMovementZone(zone.id)) {
-        <span class="movement-marker" aria-hidden="true">MOVER</span>
+        <span class="movement-marker" aria-hidden="true">
+          MOVER · {{ state.movementCostForZone(zone.id) }}
+          {{ state.movementCostForZone(zone.id) === 1 ? 'ACCIÓN' : 'ACCIONES' }}
+        </span>
+      } @else if (isUnaffordableMovementZone(zone.id)) {
+        <span class="movement-marker unaffordable-marker" aria-hidden="true">
+          FALTAN {{ missingMovementActions(zone.id) }} ACCIONES
+        </span>
       }
       @if (isClosedDoorZone(zone.id) && canOpenDoors()) {
         <span class="door-marker" aria-hidden="true">PUERTA</span>

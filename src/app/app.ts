@@ -58,6 +58,10 @@ export class App implements OnInit {
     this.selectedWeapon.set(weapon);
   }
 
+  protected weaponTooltip(weapon: Weapon): string {
+    return `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
+  }
+
   protected attack(): void {
     const survivor = this.state.activeSurvivor();
     const equipped = survivor.equipped.filter((weapon): weapon is Weapon => weapon !== null);

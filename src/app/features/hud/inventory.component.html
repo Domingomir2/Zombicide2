@@ -25,6 +25,7 @@
               <button
                 type="button"
                 class="inventory-slot"
+                [attr.title]="weaponTooltip(weapon)"
                 [class.selected]="selectedSlot() === $index"
                 (click)="selectSlot($index)"
               >
@@ -42,6 +43,7 @@
               <button
                 type="button"
                 class="inventory-slot"
+                [attr.title]="weaponTooltip(weapon)"
                 [class.selected]="selectedSlot() === $index + 2"
                 (click)="selectSlot($index + 2)"
               >

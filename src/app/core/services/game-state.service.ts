@@ -1,8 +1,9 @@
-import { Injectable, computed, effect, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import type { Zone } from '../models/board.models';
 import type { Weapon } from '../models/card.models';
 import type { CombatLogEntry, DangerLevel, GamePhase, GameStatus, Mission, TargetingMode, ZombieType } from '../models/game.models';
 import type { Survivor, Zombie } from '../models/entity.models';
+import { BoardService } from './board.service';
 
 const PAN: Weapon = {
   id: 'pan',
@@ -61,6 +62,7 @@ const SHOTGUN: Weapon = {
 
 @Injectable({ providedIn: 'root' })
 export class GameStateService {
+  private readonly boardService = inject(BoardService);
   readonly turn = signal(1);
   readonly phase = signal<GamePhase>('PLAYERS');
   readonly status = signal<GameStatus>('START');
@@ -140,17 +142,37 @@ export class GameStateService {
       this.survivors()[0],
   );
 
-  readonly validMovementZoneIds = computed(() => {
+  readonly adjacentMoveCosts = computed(() => {
     const survivor = this.activeSurvivor();
     if (!survivor) return [];
 
-    const current = this.zones().find((zone) => zone.id === survivor.zoneId);
-    if (!current) return [];
-
-    return current.connections
-      .filter((connection) => !connection.hasDoor || connection.isDoorOpen)
-      .map((connection) => connection.targetZoneId);
+    return this.boardService
+      .getAdjacentValidZones(this.zones(), survivor)
+      .map((zone) => ({
+        zoneId: zone.id,
+        cost: this.boardService.getMoveCost(this.zombies(), survivor.zoneId),
+      }));
   });
+
+  readonly validMovementZoneIds = computed(() =>
+    this.adjacentMoveCosts()
+      .filter(({ cost }) => cost <= this.activeSurvivor().actionsLeft)
+      .map(({ zoneId }) => zoneId),
+  );
+
+  readonly movementCostByZone = computed(
+    () => new Map(this.adjacentMoveCosts().map(({ zoneId, cost }) => [zoneId, cost])),
+  );
+
+  readonly unaffordableMovementZoneIds = computed(() =>
+    this.adjacentMoveCosts()
+      .filter(({ cost }) => cost > this.activeSurvivor().actionsLeft)
+      .map(({ zoneId }) => zoneId),
+  );
+
+  movementCostForZone(zoneId: string): number | null {
+    return this.movementCostByZone().get(zoneId) ?? null;
+  }
 
   readonly dangerLevel = computed<DangerLevel>(() => {
     const highestXp = Math.max(0, ...this.survivors().map((survivor) => survivor.xp));
@@ -223,7 +245,11 @@ export class GameStateService {
   selectTargetZone(zoneId: string, validZoneIds: string[]): void {
     const mode = this.targetingMode();
     if (mode?.stage !== 'ZONE' || !validZoneIds.includes(zoneId)) return;
-    this.targetingMode.set({ ...mode, stage: 'ZOMBIE', zoneId });
+    this.targetingMode.set({
+      ...mode,
+      stage: mode.weapon.range[1] === 0 ? 'ZOMBIE' : 'RESOLVE',
+      zoneId,
+    });
   }
 
   cancelTargeting(): void {
@@ -264,10 +290,24 @@ export class GameStateService {
 
   moveSurvivor(survivorId: string, targetZoneId: string): boolean {
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
-    if (!survivor || survivor.actionsLeft < 1) return false;
+    if (
+      !survivor ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING'
+    ) {
+      return false;
+    }
 
-    const validZoneIds = this.validMovementZoneIds();
-    if (!validZoneIds.includes(targetZoneId)) return false;
+    const adjacentZones = this.boardService.getAdjacentValidZones(this.zones(), survivor);
+    if (!adjacentZones.some((zone) => zone.id === targetZoneId)) return false;
+
+    const moveCost = this.boardService.getMoveCost(this.zombies(), survivor.zoneId);
+    if (survivor.actionsLeft < moveCost) {
+      this.addCombatLog(
+        `Movimiento bloqueado: se necesitan ${moveCost} acciones y quedan ${survivor.actionsLeft}.`,
+      );
+      return false;
+    }
 
     this.survivors.update((survivors) =>
       survivors.map((candidate) =>
@@ -275,7 +315,7 @@ export class GameStateService {
           ? {
               ...candidate,
               zoneId: targetZoneId,
-              actionsLeft: candidate.actionsLeft - 1,
+              actionsLeft: candidate.actionsLeft - moveCost,
             }
           : candidate,
       ),
@@ -296,13 +336,9 @@ export class GameStateService {
     const survivor = this.activeSurvivor();
     if (!survivor || survivor.actionsLeft < 1) return false;
 
-    const source = this.zones().find((zone) => zone.id === survivor.zoneId);
-    const connection = source?.connections.find(
-      (candidate) =>
-        candidate.targetZoneId === targetZoneId &&
-        candidate.hasDoor &&
-        !candidate.isDoorOpen,
-    );
+    const connection = this.boardService
+      .getClosedDoorConnections(this.zones(), survivor)
+      .some((candidate) => candidate.targetZoneId === targetZoneId);
     const hasDoorTool = survivor.equipped.some(
       (weapon) => weapon?.canOpenDoors === true,
     );
@@ -310,22 +346,13 @@ export class GameStateService {
     if (!connection || !hasDoorTool) return false;
 
     this.zones.update((zones) =>
-      zones.map((zone) => {
-        if (zone.id !== survivor.zoneId && zone.id !== targetZoneId) return zone;
-
-        return {
-          ...zone,
-          noiseTokens: zone.id === targetZoneId ? zone.noiseTokens + 1 : zone.noiseTokens,
-          connections: zone.connections.map((candidate) => {
-            const isSelectedConnection =
-              (zone.id === survivor.zoneId && candidate.targetZoneId === targetZoneId) ||
-              (zone.id === targetZoneId && candidate.targetZoneId === survivor.zoneId);
-            return isSelectedConnection
-              ? { ...candidate, isDoorOpen: true }
-              : candidate;
-          }),
-        };
-      }),
+      this.boardService
+        .openDoor(zones, survivor.zoneId, targetZoneId)
+        .map((zone) =>
+          zone.id === targetZoneId
+            ? { ...zone, noiseTokens: zone.noiseTokens + 1 }
+            : zone,
+        ),
     );
 
     this.survivors.update((survivors) =>

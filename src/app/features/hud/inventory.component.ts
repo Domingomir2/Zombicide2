@@ -56,6 +56,11 @@ export class InventoryComponent {
     return selected !== null && this.draft()[selected] !== null;
   }
 
+  protected weaponTooltip(weapon: Weapon | null): string {
+    if (!weapon) return 'Espacio vacío';
+    return `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
+  }
+
   protected confirm(): void {
     const slots = this.draft();
     if (slots.length !== 5) return;

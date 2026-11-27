@@ -72,14 +72,7 @@ export class BoardComponent {
         return;
       }
 
-      const dice = result.roll.length ? ` Dados: ${result.roll.join(', ')}.` : '';
-      const impact = result.damageDealt > 0
-        ? `${result.damageDealt} de daño${result.killed ? ', eliminado' : ''}.`
-        : 'Sin daño; el arma no supera el daño mínimo requerido.';
-      this.state.addCombatLog(
-        `${result.targetName}: ${result.hits} impacto(s). ${impact}${dice}`,
-      );
-      this.inspectedZombieId.set(null);
+      this.logAttackResult(result);
       return;
     }
 
@@ -96,6 +89,15 @@ export class BoardComponent {
 
   protected isValidMovementZone(zoneId: string): boolean {
     return this.state.validMovementZoneIds().includes(zoneId);
+  }
+
+  protected isUnaffordableMovementZone(zoneId: string): boolean {
+    return this.state.unaffordableMovementZoneIds().includes(zoneId);
+  }
+
+  protected missingMovementActions(zoneId: string): number {
+    const cost = this.state.movementCostForZone(zoneId);
+    return cost === null ? 0 : Math.max(0, cost - this.state.activeSurvivor().actionsLeft);
   }
 
   protected isClosedDoorZone(zoneId: string): boolean {
@@ -115,14 +117,24 @@ export class BoardComponent {
     const targeting = this.state.targetingMode();
     if (targeting?.stage === 'ZONE') {
       this.state.selectTargetZone(zone.id, this.attackZoneIds());
-      if (this.state.targetingMode()?.stage === 'ZOMBIE') {
+      const selectedTargeting = this.state.targetingMode();
+      if (selectedTargeting?.stage === 'ZOMBIE') {
         this.state.addCombatLog(`Zona ${zone.id.replace('z-', '')} seleccionada. Elige un zombi.`);
+      } else if (selectedTargeting?.stage === 'RESOLVE') {
+        const result = this.combat.resolveTargetedAttack();
+        if (result) this.logAttackResult(result);
+        else this.state.addCombatLog('No se pudo resolver el ataque; comprueba el arma y el objetivo.');
       }
       return;
     }
-    if (targeting?.stage === 'ZOMBIE') return;
+    if (targeting) return;
 
     if (this.isValidMovementZone(zone.id)) {
+      this.state.moveSurvivor(this.state.activeSurvivorId(), zone.id);
+      return;
+    }
+
+    if (this.isUnaffordableMovementZone(zone.id)) {
       this.state.moveSurvivor(this.state.activeSurvivorId(), zone.id);
       return;
     }
@@ -130,5 +142,18 @@ export class BoardComponent {
     if (this.isClosedDoorZone(zone.id) && this.canOpenDoors()) {
       this.state.openDoor(zone.id);
     }
+  }
+
+  private logAttackResult(result: NonNullable<ReturnType<CombatService['resolveTargetedAttack']>>): void {
+    const impact = result.damageDealt > 0
+      ? `${result.damageDealt} de daño${result.killedTargets.length ? `; eliminado(s): ${result.killedTargets.join(', ')}` : ''}.`
+      : result.hits > 0
+        ? 'Sin daño; el objetivo absorbe los impactos.'
+        : 'Ningún dado alcanzó la precisión necesaria.';
+    const dice = result.roll.length ? ` Dados: ${result.roll.join(', ')}.` : '';
+    this.state.addCombatLog(
+      `${result.targetName}: ${result.hits} impacto(s). ${impact}${dice}`,
+    );
+    this.inspectedZombieId.set(null);
   }
 }

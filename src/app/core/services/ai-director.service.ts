@@ -1,12 +1,13 @@
 import { Injectable, inject, signal } from '@angular/core';
-import type { Zone } from '../models/board.models';
-import type { Survivor, Zombie } from '../models/entity.models';
+import type { Zombie } from '../models/entity.models';
 import type { DangerLevel, ZombieType } from '../models/game.models';
+import { BoardService } from './board.service';
 import { GameStateService } from './game-state.service';
 
 @Injectable({ providedIn: 'root' })
 export class AiDirectorService {
   private readonly state = inject(GameStateService);
+  private readonly boardService = inject(BoardService);
   readonly isRunning = signal(false);
 
   async executeZombiePhase(): Promise<void> {
@@ -54,7 +55,10 @@ export class AiDirectorService {
 
     const visibleSurvivors = this.state
       .survivors()
-      .filter((survivor) => survivor.hp > 0 && this.hasLineOfSight(zombie.zoneId, survivor.zoneId));
+      .filter((survivor) =>
+        survivor.hp > 0 &&
+        this.boardService.hasLineOfSight(this.state.zones(), zombie.zoneId, survivor.zoneId),
+      );
 
     const targetZoneIds = visibleSurvivors.length > 0
       ? visibleSurvivors.map((survivor) => survivor.zoneId)
@@ -63,7 +67,9 @@ export class AiDirectorService {
     if (targetZoneIds.length === 0) return;
 
     const routes = targetZoneIds
-      .map((targetZoneId) => this.findShortestRoute(zombie.zoneId, targetZoneId))
+      .map((targetZoneId) =>
+        this.boardService.findShortestPath(this.state.zones(), zombie.zoneId, targetZoneId),
+      )
       .filter((route) => route.length > 1);
 
     if (routes.length === 0) return;
@@ -82,19 +88,6 @@ export class AiDirectorService {
     );
   }
 
-  private hasLineOfSight(originZoneId: string, targetZoneId: string): boolean {
-    const zones = this.state.zones();
-    const origin = zones.find((zone) => zone.id === originZoneId);
-    const target = zones.find((zone) => zone.id === targetZoneId);
-    if (!origin || !target) return false;
-
-    if (origin.type === 'STREET' && target.type === 'STREET') {
-      return origin.x === target.x || origin.y === target.y;
-    }
-
-    return origin.id === target.id;
-  }
-
   private getNoisiestZoneIds(): string[] {
     const zones = this.state.zones();
     const highestNoise = Math.max(0, ...zones.map((zone) => zone.noiseTokens));
@@ -104,35 +97,6 @@ export class AiDirectorService {
     return zones
       .filter((zone) => zone.noiseTokens === highestNoise)
       .map((zone) => zone.id);
-  }
-
-  private findShortestRoute(startZoneId: string, targetZoneId: string): string[] {
-    if (startZoneId === targetZoneId) return [startZoneId];
-    const zones = this.state.zones();
-    const queue: Array<{ zoneId: string; route: string[] }> = [
-      { zoneId: startZoneId, route: [startZoneId] },
-    ];
-    const visited = new Set<string>([startZoneId]);
-
-    while (queue.length > 0) {
-      const current = queue.shift();
-      if (!current) break;
-      const zone = zones.find((candidate) => candidate.id === current.zoneId);
-      if (!zone) continue;
-
-      for (const connection of zone.connections) {
-        if (connection.hasDoor && !connection.isDoorOpen) continue;
-        if (visited.has(connection.targetZoneId)) continue;
-
-        const route = [...current.route, connection.targetZoneId];
-        if (connection.targetZoneId === targetZoneId) return route;
-
-        visited.add(connection.targetZoneId);
-        queue.push({ zoneId: connection.targetZoneId, route });
-      }
-    }
-
-    return [];
   }
 
   private spawnZombies(): void {

@@ -14,6 +14,8 @@ export interface CombatResult {
   hits: number;
   targetId: string | null;
   targetName: string;
+  targetNames: string[];
+  killedTargets: string[];
   damageDealt: number;
   killed: boolean;
 }
