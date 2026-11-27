@@ -44,13 +44,27 @@ Estructura recomendada dentro de `src/app/`:
 3. **Gordo (Fatty):** 1 acción, 2 HP (requiere arma de Daño 2+), 1 XP.
 4. **Abominación (Abomination):** 1 acción, 3 HP (requiere Daño 3 o Cóctel Molotov), 5 XP.
 
-### 3.4. Estructura del Turno
+* **Distinción Visual e Inspección:** En cada zona del tablero, los zombis deben agruparse o mostrarse con iconos/badges distintos según su `ZombieType` (indicando cantidad por tipo). Al hacer hover o clic sobre un zombi (o su icono en el tablero), se debe mostrar un panel o tooltip con sus estadísticas actuales (HP, Acciones, Daño requerido para matarlo y XP que otorga).
+
+### 3.4. Estructura del Turno (Detalle de Acciones Nuevas)
+* **Reorganizar Inventario (1 Acción):** Abre un modal o panel en el HUD que permite intercambiar libremente armas entre los 2 huecos de mano (`equipped`) y los 3 huecos de mochila (`backpack`), así como descartar objetos. Toda la reorganización realizada en esa ventana consume **1 única acción** al confirmar.
+* **Selección de Objetivo en Combate:**
+  * **Alcance (Rango):** Al seleccionar un arma equipada y pulsar "Atacar", el tablero debe resaltar en rojo/naranja las zonas válidas según el `range: [min, max]` del arma y la Línea de Visión (LoS). El jugador hace clic en la zona objetivo.
+  * **Selección de Zombi:** Dentro de la zona objetivo elegida (tanto en cuerpo a cuerpo como a distancia), el jugador puede seleccionar específicamente a qué zombi o tipo de zombi dirigir el ataque (nota: si hay reglas de prioridad de disparo a distancia, aplicarlas o permitir selección manual según el modo de arma).
+
 1. **Fase de Jugadores:** Se activan los supervivientes en el orden que elija el jugador.
    * *Acciones disponibles:* Moverse (1 zona), Buscar (solo en edificios sin zombis, 1 vez por turno), Abrir Puerta (genera ruido y revela zombis dentro del edificio), Combate Cuerpo a Cuerpo, Combate a Distancia, Reorganizar Inventario, Hacer Ruido, Interactuar con Objetivo.
 2. **Fase de Zombis:**
    * **Activación:** Todos los zombis atacan (si están en la misma zona que un superviviente, hacen 1 herida automática) o se mueven 1 zona hacia el superviviente visible o hacia la zona con más **Fichas de Ruido**. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
    * **Aparición (Spawn):** Por cada `SPAWN_ZONE`, se roba una carta de aparición que genera zombis según el color del nivel de peligro más alto del equipo.
 3. **Fase Final:** Se limpian las fichas de ruido y comienza el siguiente turno.
+
+### Fase 3.5: Gestión de Inventario, Apuntado Táctico e Inspección de Zombis
+* **Objetivo:** Mejorar la interacción táctica en el tablero y el HUD sin romper la reactividad basada en Signals.
+* **Tareas:**
+  1. **Inventario:** Crear un componente/modal de gestión de inventario en `features/hud/` para mover items entre `equipped` y `backpack` gastando 1 acción al guardar cambios.
+  2. **Apuntado de Zona y Zombi:** Añadir un estado de "Modo Apuntado" (`targetingMode` Signal) en `GameStateService` que guarde el arma activa, resalte las zonas en rango válido en `BoardComponent`, permita elegir la zona destino y luego elegir la instancia concreta del zombi a atacar.
+  3. **Visualización e Info de Zombis:** Renderizar fichas diferenciadas por `ZombieType` dentro de cada zona (ej. color/icono/etiqueta distinta para Walker, Runner, Fatty, Abomination) y habilitar un tooltip o panel de inspección leyendo `ZOMBIE_CATALOG`.
 
 ---
 
@@ -92,6 +106,25 @@ export interface Zombie {
   zoneId: string;
   hp: number;
 }
+
+// Añadir debajo de la interfaz Zombie en la Sección 4:
+export interface ZombieStats {
+  type: ZombieType;
+  name: string;
+  maxHp: number;
+  actionsPerTurn: number;
+  minDamageRequired: number;
+  xpReward: number;
+  description: string;
+}
+
+export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
+  WALKER: { type: 'WALKER', name: 'Caminante', maxHp: 1, actionsPerTurn: 1, minDamageRequired: 1, xpReward: 1, description: 'Zombi estándar lento.' },
+  RUNNER: { type: 'RUNNER', name: 'Corredor', maxHp: 1, actionsPerTurn: 2, minDamageRequired: 1, xpReward: 1, description: 'Se activa dos veces por turno.' },
+  FATTY: { type: 'FATTY', name: 'Gordo', maxHp: 2, actionsPerTurn: 1, minDamageRequired: 2, xpReward: 1, description: 'Requiere armas de daño 2 o superior.' },
+  ABOMINATION: { type: 'ABOMINATION', name: 'Abominación', maxHp: 3, actionsPerTurn: 1, minDamageRequired: 3, xpReward: 5, description: 'Monstruo imparable. Requiere daño 3 o Molotov.' }
+};
+
 
 export interface Zone {
   id: string;

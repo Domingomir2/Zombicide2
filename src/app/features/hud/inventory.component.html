@@ -1,0 +1,73 @@
+@if (open()) {
+  <div class="inventory-overlay" (click)="closed.emit()">
+    <section
+      class="inventory-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="inventory-title"
+      (click)="$event.stopPropagation()"
+    >
+      <header>
+        <div>
+          <span>Gestión de equipo / 1 acción</span>
+          <h2 id="inventory-title">Inventario de {{ state.activeSurvivor().name }}</h2>
+        </div>
+        <button type="button" class="close-button" aria-label="Cerrar" (click)="closed.emit()">×</button>
+      </header>
+
+      <p class="inventory-help">Selecciona dos espacios para intercambiar. Puedes descartar un objeto antes de confirmar.</p>
+
+      <div class="inventory-groups">
+        <section>
+          <h3>Manos equipadas</h3>
+          <div class="slot-list">
+            @for (weapon of draft().slice(0, 2); track $index) {
+              <button
+                type="button"
+                class="inventory-slot"
+                [class.selected]="selectedSlot() === $index"
+                (click)="selectSlot($index)"
+              >
+                <span>MANO {{ $index + 1 }}</span>
+                <strong>{{ weapon?.name ?? 'Vacía' }}</strong>
+              </button>
+            }
+          </div>
+        </section>
+
+        <section>
+          <h3>Mochila</h3>
+          <div class="slot-list">
+            @for (weapon of draft().slice(2); track $index) {
+              <button
+                type="button"
+                class="inventory-slot"
+                [class.selected]="selectedSlot() === $index + 2"
+                (click)="selectSlot($index + 2)"
+              >
+                <span>ESPACIO {{ $index + 1 }}</span>
+                <strong>{{ weapon?.name ?? 'Vacío' }}</strong>
+              </button>
+            }
+          </div>
+        </section>
+      </div>
+
+      @if (errorMessage()) {
+        <p class="inventory-error" role="alert">{{ errorMessage() }}</p>
+      }
+
+      <footer>
+        <button type="button" class="discard-button" [disabled]="!canDiscardSelected()" (click)="discardSelected()">
+          Descartar seleccionado
+        </button>
+        <div>
+          <button type="button" class="cancel-button" (click)="closed.emit()">Cancelar</button>
+          <button type="button" class="confirm-button" [disabled]="state.activeSurvivor().actionsLeft < 1" (click)="confirm()">
+            Confirmar · gastar 1 acción
+          </button>
+        </div>
+      </footer>
+    </section>
+  </div>
+}

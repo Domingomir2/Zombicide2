@@ -3,7 +3,7 @@
   height: auto;
   overflow: visible;
   display: grid;
-  grid-template-rows: 44px minmax(0, 1fr);
+  grid-template-rows: 44px auto auto;
   padding: 18px 22px 24px;
   background:
     linear-gradient(135deg, rgba(213,239,99,.025), transparent 38%),
@@ -46,7 +46,7 @@
   background:
     linear-gradient(145deg, rgba(255,255,255,.025), transparent 50%),
     #242925;
-  cursor: default;
+  cursor: pointer;
   transition: border-color .16s, filter .16s, transform .16s;
 }
 
@@ -90,6 +90,22 @@
   cursor: pointer;
 }
 
+.zone.attack-zone {
+  border-color: #fa704d;
+  box-shadow: inset 0 0 0 2px rgba(250,112,77,.28), 0 0 18px rgba(250,112,77,.12);
+  cursor: crosshair;
+}
+
+.zone.attack-zone:hover,
+.zone.selected-target-zone {
+  filter: brightness(1.25);
+}
+
+.zone.selected-target-zone {
+  border-color: #ff9a52;
+  box-shadow: inset 0 0 0 3px rgba(255,154,82,.35);
+}
+
 .zone-number {
   position: absolute;
   left: 8px;
@@ -129,6 +145,21 @@
   color: #f0a35b;
 }
 
+.attack-marker {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 4px 6px;
+  border: 1px solid #fa704d;
+  background: #261b17;
+  color: #ff9a84;
+  font-size: 7px;
+  letter-spacing: .08em;
+  pointer-events: none;
+}
+
 .unit {
   position: absolute;
   z-index: 2;
@@ -150,14 +181,134 @@
   color: #f4f7ef;
 }
 
+.zombie-stack {
+  position: absolute;
+  z-index: 3;
+  right: 7px;
+  bottom: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: calc(100% - 14px);
+  gap: 3px;
+}
+
 .zombie-unit {
-  right: 8px;
-  bottom: 8px;
-  width: 30px;
-  height: 30px;
+  width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  position: relative;
+  border: 2px solid rgba(255,255,255,.62);
   border-radius: 50%;
-  background: #f05b43;
   color: white;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 5px 12px rgba(0,0,0,.4);
+  transition: transform .14s, outline .14s;
+}
+
+.zombie-unit small {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 13px;
+  height: 13px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #171b18;
+  color: white;
+  font: 8px 'IBM Plex Mono', monospace;
+}
+
+.zombie-unit:hover,
+.zombie-unit.inspected {
+  z-index: 5;
+  outline: 2px solid #f1e7a5;
+  transform: scale(1.16);
+}
+
+.zombie-walker,
+.inspection-icon.zombie-walker { background: #d16a4e; }
+.zombie-runner,
+.inspection-icon.zombie-runner { background: #d18d3e; }
+.zombie-fatty,
+.inspection-icon.zombie-fatty { background: #8c694d; }
+.zombie-abomination,
+.inspection-icon.zombie-abomination { background: #873e3d; }
+
+.zombie-inspection {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px solid #4a524b;
+  background: #1a1e1b;
+}
+
+.inspection-icon {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  display: grid;
+  place-items: center;
+  border: 2px solid rgba(255,255,255,.55);
+  border-radius: 50%;
+  color: #fff;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 800;
+}
+
+.inspection-copy {
+  min-width: 120px;
+  flex: 1;
+}
+
+.inspection-copy strong,
+.inspection-copy span {
+  display: block;
+}
+
+.inspection-copy strong {
+  color: #d8ddd7;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 15px;
+  text-transform: uppercase;
+}
+
+.inspection-copy span {
+  margin-top: 3px;
+  color: #8d968f;
+  font-size: 8px;
+}
+
+.inspection-stat {
+  min-width: 46px;
+  padding-left: 9px;
+  border-left: 1px solid #3b433d;
+}
+
+.inspection-stat small,
+.inspection-stat b {
+  display: block;
+}
+
+.inspection-stat small {
+  color: #8d968f;
+  font-size: 7px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+
+.inspection-stat b {
+  margin-top: 4px;
+  color: #d5ef63;
+  font-size: 10px;
 }
 
 .noise {
@@ -179,4 +330,6 @@
 @media (max-width: 680px) {
   :host { min-height: 520px; padding: 12px; }
   .board-caption span:last-child { display: none; }
+  .zombie-inspection { flex-wrap: wrap; }
+  .inspection-copy { min-width: calc(100% - 60px); }
 }

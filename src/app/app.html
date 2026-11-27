@@ -148,9 +148,25 @@
             </button>
           }
         }
-        <button class="action-button attack" type="button" (click)="attack()">Atacar</button>
+        @if (state.targetingMode()) {
+          <p class="targeting-prompt">
+            {{ state.targetingMode()?.stage === 'ZONE' ? 'Elige una zona objetivo resaltada.' : 'Elige un zombi de la zona seleccionada.' }}
+          </p>
+          <button class="action-button cancel-aim" type="button" (click)="cancelAttack()">Cancelar apuntado</button>
+        } @else {
+          <button class="action-button attack" type="button" (click)="attack()">Atacar</button>
+        }
         <button class="action-button search" type="button" [disabled]="!canSearch()" (click)="search()">Buscar</button>
+        <button
+          class="action-button inventory"
+          type="button"
+          [disabled]="state.activeSurvivor().actionsLeft < 1"
+          (click)="inventoryOpen.set(true)"
+        >
+          Reorganizar inventario
+        </button>
       </div>
+      <app-inventory [open]="inventoryOpen()" (closed)="inventoryOpen.set(false)" />
 
       <button class="reset-button" type="button" (click)="resetToMenu()">Salir al menú</button>
       <button

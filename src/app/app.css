@@ -623,6 +623,23 @@
   color: var(--acid);
 }
 
+.action-button.inventory {
+  border-color: #637287;
+  color: #b7c9df;
+}
+
+.action-button.cancel-aim {
+  border-color: #fa704d;
+  color: #ff9a84;
+}
+
+.targeting-prompt {
+  margin: 7px 0;
+  color: #ff9a84;
+  font-size: 8px;
+  line-height: 1.5;
+}
+
 .action-button:disabled {
   opacity: .38;
   cursor: not-allowed;

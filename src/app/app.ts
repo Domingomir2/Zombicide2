@@ -4,12 +4,13 @@ import { GameStateService } from './core/services/game-state.service';
 import { BoardComponent } from './features/board/board.component';
 import { CombatService } from './core/services/combat.service';
 import { AiDirectorService } from './core/services/ai-director.service';
-import type { CombatResult, Weapon } from './core/models/card.models';
+import type { Weapon } from './core/models/card.models';
 import type { Mission } from './core/models/game.models';
+import { InventoryComponent } from './features/hud/inventory.component';
 
 @Component({
   selector: 'app-root',
-  imports: [BoardComponent],
+  imports: [BoardComponent, InventoryComponent],
   styleUrl: './app.css',
   templateUrl: './app.html',
 })
@@ -22,6 +23,7 @@ export class App implements OnInit {
   protected readonly missions = signal<Mission[]>([]);
   protected readonly selectedMissionId = signal('sector-4');
   protected readonly boardZoom = signal(100);
+  protected readonly inventoryOpen = signal(false);
 
   protected setBoardZoom(delta: number): void {
     this.boardZoom.update((zoom) => Math.min(180, Math.max(60, zoom + delta)));
@@ -58,16 +60,23 @@ export class App implements OnInit {
 
   protected attack(): void {
     const survivor = this.state.activeSurvivor();
-    const weapon = this.selectedWeapon() ?? survivor.equipped.find((item) => item !== null) ?? null;
-    if (!weapon || !this.state.spendAction(survivor.id)) return;
+    const equipped = survivor.equipped.filter((weapon): weapon is Weapon => weapon !== null);
+    const weapon =
+      equipped.find((item) => item.id === this.selectedWeapon()?.id) ?? equipped[0];
+    if (!weapon) return;
 
-    const result: CombatResult = this.combat.rollAttack(weapon, survivor);
-    const rollText = result.roll.length > 0 ? ` Dados: ${result.roll.join(', ')}.` : '';
-    const outcome = result.targetId
-      ? ` Impacta ${result.targetName}${result.killed ? ' y lo elimina' : ` por ${result.damageDealt} daño`}.${rollText}`
-      : ` No hay objetivos válidos.${rollText}`;
+    if (this.combat.getValidTargetZones(weapon, survivor).length === 0) {
+      this.state.addCombatLog(`No hay zombis en rango y con línea de visión para ${weapon.name}.`);
+      return;
+    }
 
-    this.state.addCombatLog(`${survivor.name} usa ${weapon.name}.${outcome}`);
+    if (this.state.beginTargeting(weapon)) {
+      this.state.addCombatLog(`${survivor.name} apunta con ${weapon.name}. Selecciona una zona.`);
+    }
+  }
+
+  protected cancelAttack(): void {
+    this.state.cancelTargeting();
   }
 
   protected search(): void {

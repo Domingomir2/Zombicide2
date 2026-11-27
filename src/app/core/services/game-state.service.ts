@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, signal } from '@angular/core';
 import type { Zone } from '../models/board.models';
 import type { Weapon } from '../models/card.models';
-import type { CombatLogEntry, DangerLevel, GamePhase, GameStatus, Mission, ZombieType } from '../models/game.models';
+import type { CombatLogEntry, DangerLevel, GamePhase, GameStatus, Mission, TargetingMode, ZombieType } from '../models/game.models';
 import type { Survivor, Zombie } from '../models/entity.models';
 
 const PAN: Weapon = {
@@ -106,6 +106,7 @@ export class GameStateService {
   ]);
   readonly equipmentDeck = signal<Weapon[]>([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
   readonly activeSurvivorId = signal('survivor-1');
+  readonly targetingMode = signal<TargetingMode | null>(null);
   readonly combatLog = signal<CombatLogEntry[]>([
     { id: 1, turn: 1, message: 'El equipo ha entrado en el Sector 4.' },
   ]);
@@ -197,9 +198,68 @@ export class GameStateService {
   }
 
   activateSurvivor(survivorId: string): void {
+    this.cancelTargeting();
     if (this.survivors().some((survivor) => survivor.id === survivorId)) {
       this.activeSurvivorId.set(survivorId);
     }
+  }
+
+  beginTargeting(weapon: Weapon): boolean {
+    const survivor = this.activeSurvivor();
+    const isEquipped = survivor.equipped.some((item) => item?.id === weapon.id);
+    if (
+      !isEquipped ||
+      survivor.actionsLeft < 1 ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING'
+    ) {
+      return false;
+    }
+
+    this.targetingMode.set({ weapon, stage: 'ZONE', zoneId: null });
+    return true;
+  }
+
+  selectTargetZone(zoneId: string, validZoneIds: string[]): void {
+    const mode = this.targetingMode();
+    if (mode?.stage !== 'ZONE' || !validZoneIds.includes(zoneId)) return;
+    this.targetingMode.set({ ...mode, stage: 'ZOMBIE', zoneId });
+  }
+
+  cancelTargeting(): void {
+    this.targetingMode.set(null);
+  }
+
+  commitInventory(
+    survivorId: string,
+    equipped: [Weapon | null, Weapon | null],
+    backpack: (Weapon | null)[],
+  ): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (
+      !survivor ||
+      survivor.actionsLeft < 1 ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING' ||
+      backpack.length !== 3
+    ) {
+      return false;
+    }
+
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivorId
+          ? {
+              ...candidate,
+              equipped,
+              backpack,
+              actionsLeft: candidate.actionsLeft - 1,
+            }
+          : candidate,
+      ),
+    );
+    this.addCombatLog(`${survivor.name} reorganiza su inventario.`);
+    return true;
   }
 
   moveSurvivor(survivorId: string, targetZoneId: string): boolean {
@@ -336,6 +396,7 @@ export class GameStateService {
   }
 
   beginZombiePhase(): void {
+    this.cancelTargeting();
     this.phase.set('ZOMBIES');
   }
 
@@ -418,6 +479,7 @@ export class GameStateService {
   }
 
   resetGame(): void {
+    this.cancelTargeting();
     this.turn.set(1);
     this.phase.set('PLAYERS');
     this.status.set('PLAYING');

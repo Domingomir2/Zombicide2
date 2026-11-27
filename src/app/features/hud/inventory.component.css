@@ -1,0 +1,158 @@
+:host {
+  display: contents;
+}
+
+.inventory-overlay {
+  position: fixed;
+  z-index: 120;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(7, 10, 8, .78);
+  backdrop-filter: blur(5px);
+}
+
+.inventory-dialog {
+  width: min(620px, 100%);
+  border: 1px solid #59634f;
+  background:
+    linear-gradient(135deg, rgba(213,239,99,.04), transparent 35%),
+    #171b18;
+  color: #d8ddd7;
+  box-shadow: 0 30px 90px rgba(0,0,0,.55);
+}
+
+.inventory-dialog > header,
+.inventory-dialog footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+}
+
+.inventory-dialog > header {
+  border-bottom: 1px solid #3b433d;
+}
+
+.inventory-dialog header span,
+.inventory-dialog h3,
+.inventory-slot span {
+  color: #8d968f;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+}
+
+.inventory-dialog h2 {
+  margin: 4px 0 0;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 26px;
+  text-transform: uppercase;
+}
+
+.close-button {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #3b433d;
+  background: transparent;
+  color: #d8ddd7;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.inventory-help {
+  padding: 0 18px;
+  color: #a7afa8;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.inventory-groups {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 18px;
+  padding: 8px 18px 18px;
+}
+
+.inventory-dialog h3 {
+  margin: 0 0 8px;
+}
+
+.slot-list {
+  display: grid;
+  gap: 7px;
+}
+
+.inventory-slot {
+  min-height: 54px;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid #3b433d;
+  background: #1d221e;
+  color: #d8ddd7;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inventory-slot.selected,
+.inventory-slot:hover {
+  border-color: #d5ef63;
+  background: #252b22;
+}
+
+.inventory-slot strong {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 15px;
+  text-transform: uppercase;
+}
+
+.inventory-dialog footer {
+  border-top: 1px solid #3b433d;
+  flex-wrap: wrap;
+}
+
+.inventory-dialog footer div {
+  display: flex;
+  gap: 7px;
+}
+
+.inventory-dialog footer button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #505850;
+  background: transparent;
+  color: #d8ddd7;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  cursor: pointer;
+}
+
+.inventory-dialog footer .confirm-button {
+  border-color: #d5ef63;
+  background: #d5ef63;
+  color: #171a16;
+  font-weight: 700;
+}
+
+.inventory-dialog footer button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+.inventory-error {
+  padding: 0 18px;
+  color: #ff9a84;
+  font-size: 10px;
+}
+
+@media (max-width: 520px) {
+  .inventory-groups {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+}

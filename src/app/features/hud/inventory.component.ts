@@ -1,0 +1,78 @@
+import { Component, effect, inject, input, output, signal } from '@angular/core';
+import type { Weapon } from '../../core/models/card.models';
+import { GameStateService } from '../../core/services/game-state.service';
+
+@Component({
+  selector: 'app-inventory',
+  standalone: true,
+  templateUrl: './inventory.component.html',
+  styleUrl: './inventory.component.css',
+})
+export class InventoryComponent {
+  readonly open = input(false);
+  readonly closed = output<void>();
+  protected readonly state = inject(GameStateService);
+  protected readonly draft = signal<(Weapon | null)[]>([]);
+  protected readonly selectedSlot = signal<number | null>(null);
+  protected readonly errorMessage = signal('');
+
+  constructor() {
+    effect(() => {
+      if (this.open()) this.resetDraft();
+    });
+  }
+
+  protected selectSlot(slotIndex: number): void {
+    const selected = this.selectedSlot();
+    if (selected === null) {
+      this.selectedSlot.set(slotIndex);
+      return;
+    }
+    if (selected === slotIndex) {
+      this.selectedSlot.set(null);
+      return;
+    }
+
+    this.draft.update((slots) => {
+      const next = [...slots];
+      [next[selected], next[slotIndex]] = [next[slotIndex], next[selected]];
+      return next;
+    });
+    this.selectedSlot.set(null);
+    this.errorMessage.set('');
+  }
+
+  protected discardSelected(): void {
+    const selected = this.selectedSlot();
+    if (selected === null || !this.draft()[selected]) return;
+
+    this.draft.update((slots) => slots.map((weapon, index) => index === selected ? null : weapon));
+    this.selectedSlot.set(null);
+    this.errorMessage.set('');
+  }
+
+  protected canDiscardSelected(): boolean {
+    const selected = this.selectedSlot();
+    return selected !== null && this.draft()[selected] !== null;
+  }
+
+  protected confirm(): void {
+    const slots = this.draft();
+    if (slots.length !== 5) return;
+    const equipped: [Weapon | null, Weapon | null] = [slots[0], slots[1]];
+    const backpack = slots.slice(2);
+    if (!this.state.commitInventory(this.state.activeSurvivorId(), equipped, backpack)) {
+      this.errorMessage.set('No quedan acciones para reorganizar el inventario.');
+      return;
+    }
+
+    this.closed.emit();
+  }
+
+  private resetDraft(): void {
+    const survivor = this.state.activeSurvivor();
+    this.draft.set([...survivor.equipped, ...survivor.backpack]);
+    this.selectedSlot.set(null);
+    this.errorMessage.set('');
+  }
+}

@@ -1,3 +1,5 @@
+import type { Weapon } from './card.models';
+
 export type DangerLevel = 'BLUE' | 'YELLOW' | 'ORANGE' | 'RED';
 export type ZombieType = 'WALKER' | 'RUNNER' | 'FATTY' | 'ABOMINATION';
 export type GamePhase = 'PLAYERS' | 'ZOMBIES' | 'FINAL';
@@ -15,4 +17,10 @@ export interface CombatLogEntry {
   id: number;
   message: string;
   turn: number;
+}
+
+export interface TargetingMode {
+  weapon: Weapon;
+  stage: 'ZONE' | 'ZOMBIE';
+  zoneId: string | null;
 }
