@@ -36,6 +36,12 @@ ng build
 
 This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
 
+## Publicar en GitHub Pages
+
+El workflow de GitHub Actions en `.github/workflows/deploy.yml` compila y publica la aplicación al subir cambios a `main` o `master`, o al ejecutarlo manualmente desde la pestaña **Actions**.
+
+En GitHub, abre **Settings > Pages** y selecciona **GitHub Actions** como método de publicación. Cuando termine el workflow, la URL de Pages aparecerá en esa sección. El build configura automáticamente la ruta base para repositorios de proyecto y repositorios `usuario.github.io`.
+
 ## Running unit tests
 
 To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:

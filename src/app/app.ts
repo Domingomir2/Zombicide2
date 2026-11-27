@@ -33,7 +33,7 @@ export class App implements OnInit {
   }
 
   ngOnInit(): void {
-    this.http.get<Mission[]>('/missions.json').subscribe({
+    this.http.get<Mission[]>('missions.json').subscribe({
       next: (missions) => {
         this.missions.set(missions);
         if (missions.length > 0) this.selectedMissionId.set(missions[0].id);
