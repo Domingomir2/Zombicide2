@@ -1,0 +1,189 @@
+@if (state.status() === 'START') {
+  <section class="start-screen">
+    <div class="start-grid"></div>
+    <div class="start-brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <p>Protocolo de cuarentena // 04</p>
+      <h1>DEAD <strong>SECTOR</strong></h1>
+    </div>
+
+    <div class="mission-selector">
+      <div class="mission-heading">
+        <span>Selección de misión</span>
+        <b>{{ missions().length }} disponibles</b>
+      </div>
+
+      @for (mission of missions(); track mission.id) {
+        <button
+          type="button"
+          class="mission-card"
+          [class.selected]="selectedMissionId() === mission.id"
+          (click)="selectedMissionId.set(mission.id)"
+        >
+          <span>{{ mission.difficulty }}</span>
+          <div>
+            <strong>{{ mission.name }}</strong>
+            <p>{{ mission.description }}</p>
+            <small>{{ mission.objective }}</small>
+          </div>
+        </button>
+      }
+
+      @if (state.hasSavedGame()) {
+        <button type="button" class="continue-button" (click)="continueGame()">Continuar partida guardada</button>
+      }
+      <button type="button" class="start-button" (click)="startSelectedMission()">Iniciar operación</button>
+    </div>
+  </section>
+}
+
+@if (state.status() !== 'START') {
+<main class="game-shell">
+  <header class="topbar">
+    <div class="brand-lockup">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <p>SECTOR DE CUARENTENA // 04</p>
+        <h1>DEAD <strong>SECTOR</strong></h1>
+      </div>
+    </div>
+
+    <div class="turn-status">
+      <div><span>Turno</span><b>{{ state.turn() }}</b></div>
+      <div><span>Fase</span><b>{{ state.phase() === 'PLAYERS' ? 'Jugadores' : state.phase() === 'ZOMBIES' ? 'Zombis' : 'Final' }}</b></div>
+      <div class="danger"><span>Peligro</span><b>{{ state.dangerLevel() }}</b></div>
+    </div>
+  </header>
+
+  <section class="operation-grid">
+    <aside class="survivor-list panel">
+      <div class="panel-heading"><span>01</span><h2>Equipo</h2></div>
+      @for (survivor of state.survivors(); track survivor.id) {
+        <button
+          class="survivor-card"
+          [class.active]="survivor.id === state.activeSurvivorId()"
+          (click)="state.activateSurvivor(survivor.id)"
+          type="button"
+        >
+          <span class="portrait">{{ survivor.name.charAt(0) }}</span>
+          <span class="survivor-info">
+            <strong>{{ survivor.name }}</strong>
+            <span class="health-row">
+              <span class="health-track"><span [style.width.%]="survivor.hp / survivor.maxHp * 100"></span></span>
+              <small>{{ survivor.hp }}/{{ survivor.maxHp }} HP</small>
+            </span>
+          </span>
+          <span class="action-pips" [attr.aria-label]="survivor.actionsLeft + ' acciones'">
+            @for (action of [1, 2, 3, 4]; track action) {
+              <i [class.ready]="action <= survivor.actionsLeft"></i>
+            }
+          </span>
+        </button>
+      }
+    </aside>
+
+    <section class="board-panel">
+      <div class="board-toolbar">
+        <span>Vista táctica</span>
+        <div>
+          <button type="button" (click)="setBoardZoom(-10)" aria-label="Alejar tablero">−</button>
+          <strong>{{ boardZoom() }}%</strong>
+          <button type="button" (click)="setBoardZoom(10)" aria-label="Acercar tablero">+</button>
+        </div>
+      </div>
+      <div class="board-viewport" (wheel)="onBoardWheel($event)">
+        <app-board
+          [zoom]="boardZoom()"
+          [style.width.px]="724 * boardZoom() / 100"
+          [style.height.px]="768 * boardZoom() / 100"
+        />
+      </div>
+    </section>
+
+    <aside class="loadout-panel panel">
+      <div class="panel-heading"><span>02</span><h2>Activo</h2></div>
+      <div class="active-profile">
+        <span class="large-portrait">{{ state.activeSurvivor().name.charAt(0) }}</span>
+        <div>
+          <small>Superviviente</small>
+          <h3>{{ state.activeSurvivor().name }}</h3>
+          <p>{{ state.activeSurvivor().xp }} XP / {{ state.dangerLevel() }}</p>
+        </div>
+      </div>
+
+      <div class="equipment">
+        <h4>Equipo equipado</h4>
+        @for (weapon of state.activeSurvivor().equipped; track $index) {
+          <div class="weapon-slot">
+            @if (weapon) {
+              <span class="weapon-icon">{{ weapon.isNoisy ? 'P' : weapon.canOpenDoors ? 'W' : 'S' }}</span>
+              <div><strong>{{ weapon.name }}</strong><small>{{ weapon.range[0] }}–{{ weapon.range[1] }} casillas · {{ weapon.damage }} daño</small></div>
+            } @else {
+              <span class="weapon-icon empty">—</span><div><strong>Mano libre</strong></div>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="backpack">
+        <h4>Mochila</h4>
+        <div class="backpack-slots">
+          @for (weapon of state.activeSurvivor().backpack; track $index) {
+            <span [class.filled]="weapon !== null">{{ weapon?.name ?? '+' }}</span>
+          }
+        </div>
+      </div>
+
+      <div class="action-console">
+        <h4>Acciones de combate</h4>
+        @for (weapon of state.activeSurvivor().equipped; track $index) {
+          @if (weapon) {
+            <button
+              type="button"
+              class="weapon-action"
+              [class.selected]="selectedWeapon()?.id === weapon.id"
+              (click)="selectWeapon(weapon)"
+            >
+              {{ weapon.name }} · {{ weapon.dice }} dado{{ weapon.dice === 1 ? '' : 's' }}
+            </button>
+          }
+        }
+        <button class="action-button attack" type="button" (click)="attack()">Atacar</button>
+        <button class="action-button search" type="button" [disabled]="!canSearch()" (click)="search()">Buscar</button>
+      </div>
+
+      <button class="reset-button" type="button" (click)="resetToMenu()">Salir al menú</button>
+      <button
+        class="zombie-phase-button"
+        type="button"
+        [disabled]="aiDirector.isRunning() || state.phase() !== 'PLAYERS'"
+        (click)="executeZombiePhase()"
+      >
+        {{ aiDirector.isRunning() ? 'Dirección activa...' : 'Activar fase de zombis' }}
+      </button>
+    </aside>
+  </section>
+
+  <footer class="combat-log">
+    <div class="log-label"><span>03</span><b>Registro</b></div>
+    <div class="log-entries" aria-live="polite">
+      @for (entry of state.combatLog().slice(-3); track entry.id) {
+        <p><span>T{{ entry.turn }}</span>{{ entry.message }}</p>
+      }
+    </div>
+  </footer>
+</main>
+}
+
+@if (state.status() === 'VICTORY' || state.status() === 'DEFEAT') {
+  <section class="result-overlay" [class.defeat]="state.status() === 'DEFEAT'">
+    <span>Operación terminada</span>
+    <h2>{{ state.status() === 'VICTORY' ? 'EXTRACCIÓN COMPLETADA' : 'SUPERVIVIENTE PERDIDO' }}</h2>
+    <p>
+      {{ state.status() === 'VICTORY'
+        ? 'El objetivo fue recuperado y el equipo alcanzó la salida.'
+        : 'La misión ha sido declarada pérdida.' }}
+    </p>
+    <button type="button" (click)="resetToMenu()">Volver al menú</button>
+  </section>
+}

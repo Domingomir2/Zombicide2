@@ -1,0 +1,557 @@
+import { Injectable, computed, effect, signal } from '@angular/core';
+import type { Zone } from '../models/board.models';
+import type { Weapon } from '../models/card.models';
+import type { CombatLogEntry, DangerLevel, GamePhase, GameStatus, Mission, ZombieType } from '../models/game.models';
+import type { Survivor, Zombie } from '../models/entity.models';
+
+const PAN: Weapon = {
+  id: 'pan',
+  name: 'Sartén',
+  range: [0, 0],
+  dice: 1,
+  accuracy: 4,
+  damage: 1,
+  isNoisy: false,
+  canOpenDoors: false,
+};
+
+const PISTOL: Weapon = {
+  id: 'pistol',
+  name: 'Pistola',
+  range: [1, 2],
+  dice: 1,
+  accuracy: 4,
+  damage: 1,
+  isNoisy: true,
+  canOpenDoors: false,
+};
+
+const CROWBAR: Weapon = {
+  id: 'crowbar',
+  name: 'Palanca',
+  range: [0, 0],
+  dice: 1,
+  accuracy: 3,
+  damage: 1,
+  isNoisy: false,
+  canOpenDoors: true,
+};
+
+const AXE: Weapon = {
+  id: 'axe',
+  name: 'Hacha',
+  range: [0, 0],
+  dice: 1,
+  accuracy: 4,
+  damage: 2,
+  isNoisy: false,
+  canOpenDoors: false,
+};
+
+const SHOTGUN: Weapon = {
+  id: 'shotgun',
+  name: 'Escopeta',
+  range: [1, 3],
+  dice: 2,
+  accuracy: 4,
+  damage: 2,
+  isNoisy: true,
+  canOpenDoors: false,
+};
+
+@Injectable({ providedIn: 'root' })
+export class GameStateService {
+  readonly turn = signal(1);
+  readonly phase = signal<GamePhase>('PLAYERS');
+  readonly status = signal<GameStatus>('START');
+  readonly mission = signal<Mission | null>(null);
+  readonly objectiveCollected = signal(false);
+  readonly zombieStock = signal<Record<ZombieType, number>>({
+    WALKER: 20,
+    RUNNER: 12,
+    FATTY: 8,
+    ABOMINATION: 4,
+  });
+  readonly zones = signal<Zone[]>(this.createMap());
+  readonly survivors = signal<Survivor[]>([
+    {
+      id: 'survivor-1',
+      name: 'Ada Reyes',
+      hp: 5,
+      maxHp: 5,
+      xp: 0,
+      actionsLeft: 3,
+      zoneId: 'z-1-1',
+      equipped: [PAN, CROWBAR],
+      backpack: [PISTOL, null, null],
+      hasSearchedThisTurn: false,
+    },
+    {
+      id: 'survivor-2',
+      name: 'Niko Vale',
+      hp: 5,
+      maxHp: 5,
+      xp: 7,
+      actionsLeft: 4,
+      zoneId: 'z-2-2',
+      equipped: [PISTOL, null],
+      backpack: [PAN, null, null],
+      hasSearchedThisTurn: false,
+    },
+  ]);
+  readonly zombies = signal<Zombie[]>([
+    { id: 'zombie-1', type: 'WALKER', zoneId: 'z-2-1', hp: 1 },
+    { id: 'zombie-2', type: 'RUNNER', zoneId: 'z-3-2', hp: 1 },
+    { id: 'zombie-3', type: 'FATTY', zoneId: 'z-2-2', hp: 2 },
+  ]);
+  readonly equipmentDeck = signal<Weapon[]>([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
+  readonly activeSurvivorId = signal('survivor-1');
+  readonly combatLog = signal<CombatLogEntry[]>([
+    { id: 1, turn: 1, message: 'El equipo ha entrado en el Sector 4.' },
+  ]);
+
+  constructor() {
+    effect(() => {
+      const snapshot = {
+        turn: this.turn(),
+        phase: this.phase(),
+        status: this.status(),
+        mission: this.mission(),
+        objectiveCollected: this.objectiveCollected(),
+        zombieStock: this.zombieStock(),
+        zones: this.zones(),
+        survivors: this.survivors(),
+        zombies: this.zombies(),
+        equipmentDeck: this.equipmentDeck(),
+        activeSurvivorId: this.activeSurvivorId(),
+        combatLog: this.combatLog(),
+      };
+
+      if (this.status() !== 'START') {
+        localStorage.setItem('dead-sector-save', JSON.stringify(snapshot));
+      }
+    });
+  }
+
+  readonly activeSurvivor = computed(
+    () =>
+      this.survivors().find((survivor) => survivor.id === this.activeSurvivorId()) ??
+      this.survivors()[0],
+  );
+
+  readonly validMovementZoneIds = computed(() => {
+    const survivor = this.activeSurvivor();
+    if (!survivor) return [];
+
+    const current = this.zones().find((zone) => zone.id === survivor.zoneId);
+    if (!current) return [];
+
+    return current.connections
+      .filter((connection) => !connection.hasDoor || connection.isDoorOpen)
+      .map((connection) => connection.targetZoneId);
+  });
+
+  readonly dangerLevel = computed<DangerLevel>(() => {
+    const highestXp = Math.max(0, ...this.survivors().map((survivor) => survivor.xp));
+    if (highestXp >= 43) return 'RED';
+    if (highestXp >= 19) return 'ORANGE';
+    if (highestXp >= 7) return 'YELLOW';
+    return 'BLUE';
+  });
+
+  readonly victoryProgress = computed(() => {
+    const objectiveDone = this.objectiveCollected();
+    const survivorsAtExit = this.survivors()
+      .filter((survivor) => survivor.hp > 0)
+      .every((survivor) => {
+        const zone = this.zones().find((candidate) => candidate.id === survivor.zoneId);
+        return zone?.type === 'EXIT';
+      });
+    return { objectiveDone, survivorsAtExit };
+  });
+
+  startMission(mission: Mission): void {
+    this.resetGame();
+    this.mission.set(mission);
+    this.status.set('PLAYING');
+    this.objectiveCollected.set(mission.objective.toLowerCase().includes('supervivencia'));
+    this.addCombatLog(`Misión iniciada: ${mission.name}.`);
+  }
+
+  continueSavedGame(): void {
+    if (this.status() !== 'START') return;
+    this.restore();
+  }
+
+  hasSavedGame(): boolean {
+    return localStorage.getItem('dead-sector-save') !== null;
+  }
+
+  clearSavedGame(): void {
+    localStorage.removeItem('dead-sector-save');
+  }
+
+  returnToMenu(): void {
+    this.status.set('START');
+    this.phase.set('PLAYERS');
+  }
+
+  activateSurvivor(survivorId: string): void {
+    if (this.survivors().some((survivor) => survivor.id === survivorId)) {
+      this.activeSurvivorId.set(survivorId);
+    }
+  }
+
+  moveSurvivor(survivorId: string, targetZoneId: string): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (!survivor || survivor.actionsLeft < 1) return false;
+
+    const validZoneIds = this.validMovementZoneIds();
+    if (!validZoneIds.includes(targetZoneId)) return false;
+
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivorId
+          ? {
+              ...candidate,
+              zoneId: targetZoneId,
+              actionsLeft: candidate.actionsLeft - 1,
+            }
+          : candidate,
+      ),
+    );
+
+    const targetZone = this.zones().find((zone) => zone.id === targetZoneId);
+    if (targetZone?.hasObjective) {
+      this.objectiveCollected.set(true);
+      this.addCombatLog('Objetivo recuperado. Lleva al equipo hasta la salida.');
+    }
+    this.evaluateVictory();
+
+    this.addCombatLog(`${survivor.name} se mueve a la zona ${targetZoneId.replace('z-', '')}.`);
+    return true;
+  }
+
+  openDoor(targetZoneId: string): boolean {
+    const survivor = this.activeSurvivor();
+    if (!survivor || survivor.actionsLeft < 1) return false;
+
+    const source = this.zones().find((zone) => zone.id === survivor.zoneId);
+    const connection = source?.connections.find(
+      (candidate) =>
+        candidate.targetZoneId === targetZoneId &&
+        candidate.hasDoor &&
+        !candidate.isDoorOpen,
+    );
+    const hasDoorTool = survivor.equipped.some(
+      (weapon) => weapon?.canOpenDoors === true,
+    );
+
+    if (!connection || !hasDoorTool) return false;
+
+    this.zones.update((zones) =>
+      zones.map((zone) => {
+        if (zone.id !== survivor.zoneId && zone.id !== targetZoneId) return zone;
+
+        return {
+          ...zone,
+          noiseTokens: zone.id === targetZoneId ? zone.noiseTokens + 1 : zone.noiseTokens,
+          connections: zone.connections.map((candidate) => {
+            const isSelectedConnection =
+              (zone.id === survivor.zoneId && candidate.targetZoneId === targetZoneId) ||
+              (zone.id === targetZoneId && candidate.targetZoneId === survivor.zoneId);
+            return isSelectedConnection
+              ? { ...candidate, isDoorOpen: true }
+              : candidate;
+          }),
+        };
+      }),
+    );
+
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivor.id
+          ? { ...candidate, actionsLeft: candidate.actionsLeft - 1 }
+          : candidate,
+      ),
+    );
+    this.addCombatLog(`${survivor.name} abre una puerta y genera ruido.`);
+    return true;
+  }
+
+  spendAction(survivorId: string): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (!survivor || survivor.actionsLeft < 1) return false;
+
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivorId
+          ? { ...candidate, actionsLeft: candidate.actionsLeft - 1 }
+          : candidate,
+      ),
+    );
+    return true;
+  }
+
+  searchBuilding(): Weapon | null {
+    const survivor = this.activeSurvivor();
+    const zone = this.zones().find((candidate) => candidate.id === survivor.zoneId);
+    if (
+      !survivor ||
+      !zone ||
+      zone.type !== 'BUILDING' ||
+      survivor.hasSearchedThisTurn ||
+      survivor.actionsLeft < 1 ||
+      this.zombies().some((zombie) => zombie.zoneId === zone.id)
+    ) {
+      return null;
+    }
+
+    const deck = this.equipmentDeck();
+    if (deck.length === 0) return null;
+
+    const deckIndex = Math.floor(Math.random() * deck.length);
+    const foundWeapon = deck[deckIndex];
+    const nextDeck = [...deck.slice(0, deckIndex), ...deck.slice(deckIndex + 1)];
+    this.equipmentDeck.set(nextDeck);
+
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) => {
+        if (candidate.id !== survivor.id) return candidate;
+        const backpackIndex = candidate.backpack.findIndex((weapon) => weapon === null);
+        const backpack = [...candidate.backpack];
+        if (backpackIndex >= 0) backpack[backpackIndex] = foundWeapon;
+
+        return {
+          ...candidate,
+          backpack,
+          actionsLeft: candidate.actionsLeft - 1,
+          hasSearchedThisTurn: true,
+        };
+      }),
+    );
+
+    this.addCombatLog(`${survivor.name} busca y encuentra ${foundWeapon.name}.`);
+    return foundWeapon;
+  }
+
+  beginZombiePhase(): void {
+    this.phase.set('ZOMBIES');
+  }
+
+  moveZombie(zombieId: string, targetZoneId: string): void {
+    this.zombies.update((zombies) =>
+      zombies.map((zombie) =>
+        zombie.id === zombieId ? { ...zombie, zoneId: targetZoneId } : zombie,
+      ),
+    );
+  }
+
+  damageSurvivor(survivorId: string, damage = 1): void {
+    this.survivors.update((survivors) =>
+      survivors.map((survivor) =>
+        survivor.id === survivorId
+          ? { ...survivor, hp: Math.max(0, survivor.hp - damage) }
+          : survivor,
+      ),
+    );
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (survivor && survivor.hp <= 0) {
+      this.status.set('DEFEAT');
+      this.addCombatLog(`${survivor.name} ha muerto. La misión ha terminado.`);
+    }
+  }
+
+  consumeZombieMiniature(type: ZombieType): boolean {
+    const remaining = this.zombieStock()[type];
+    if (remaining <= 0) {
+      this.status.set('DEFEAT');
+      this.addCombatLog(`Se han agotado las miniaturas de ${type}. La misión ha terminado.`);
+      return false;
+    }
+
+    this.zombieStock.update((stock) => ({
+      ...stock,
+      [type]: stock[type] - 1,
+    }));
+    return true;
+  }
+
+  evaluateVictory(): void {
+    if (this.status() !== 'PLAYING') return;
+    const progress = this.victoryProgress();
+    if (progress.objectiveDone && progress.survivorsAtExit) {
+      this.status.set('VICTORY');
+      this.addCombatLog('Victoria: objetivo recuperado y todos los supervivientes han escapado.');
+    }
+  }
+
+  finishZombiePhase(): void {
+    this.phase.set('FINAL');
+
+    this.zones.update((zones) =>
+      zones.map((zone) => ({ ...zone, noiseTokens: 0 })),
+    );
+
+    this.survivors.update((survivors) =>
+      survivors.map((survivor) => ({
+        ...survivor,
+        actionsLeft: survivor.xp >= 7 ? 4 : 3,
+        hasSearchedThisTurn: false,
+      })),
+    );
+
+    this.phase.set('PLAYERS');
+    this.turn.update((turn) => turn + 1);
+  }
+
+  addCombatLog(message: string): void {
+    const entries = this.combatLog();
+    this.combatLog.set([
+      ...entries,
+      {
+        id: entries.length + 1,
+        turn: this.turn(),
+        message,
+      },
+    ]);
+  }
+
+  resetGame(): void {
+    this.turn.set(1);
+    this.phase.set('PLAYERS');
+    this.status.set('PLAYING');
+    this.objectiveCollected.set(false);
+    this.mission.set(null);
+    this.zombieStock.set({
+      WALKER: 20,
+      RUNNER: 12,
+      FATTY: 8,
+      ABOMINATION: 4,
+    });
+    this.zones.set(this.createMap());
+    this.zombies.set([
+      { id: 'zombie-1', type: 'WALKER', zoneId: 'z-2-1', hp: 1 },
+      { id: 'zombie-2', type: 'RUNNER', zoneId: 'z-3-2', hp: 1 },
+      { id: 'zombie-3', type: 'FATTY', zoneId: 'z-2-2', hp: 2 },
+    ]);
+    this.equipmentDeck.set([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
+    this.activeSurvivorId.set('survivor-1');
+    this.combatLog.set([
+      { id: 1, turn: 1, message: 'El equipo ha entrado en el Sector 4.' },
+    ]);
+
+    this.survivors.set([
+      {
+        id: 'survivor-1',
+        name: 'Ada Reyes',
+        hp: 5,
+        maxHp: 5,
+        xp: 0,
+        actionsLeft: 3,
+        zoneId: 'z-1-1',
+        equipped: [PAN, CROWBAR],
+        backpack: [PISTOL, null, null],
+        hasSearchedThisTurn: false,
+      },
+      {
+        id: 'survivor-2',
+        name: 'Niko Vale',
+        hp: 5,
+        maxHp: 5,
+        xp: 7,
+        actionsLeft: 4,
+        zoneId: 'z-2-2',
+        equipped: [PISTOL, null],
+        backpack: [PAN, null, null],
+        hasSearchedThisTurn: false,
+      },
+    ]);
+  }
+
+  private restore(): void {
+    try {
+      const raw = localStorage.getItem('dead-sector-save');
+      if (!raw) return;
+
+      const saved = JSON.parse(raw) as {
+        turn: number;
+        phase: GamePhase;
+        status: GameStatus;
+        mission: Mission | null;
+        objectiveCollected: boolean;
+        zombieStock: Record<ZombieType, number>;
+        zones: Zone[];
+        survivors: Survivor[];
+        zombies: Zombie[];
+        equipmentDeck: Weapon[];
+        activeSurvivorId: string;
+        combatLog: CombatLogEntry[];
+      };
+
+      this.turn.set(saved.turn);
+      this.phase.set(saved.phase);
+      this.status.set(saved.status);
+      this.mission.set(saved.mission);
+      this.objectiveCollected.set(saved.objectiveCollected);
+      this.zombieStock.set(saved.zombieStock);
+      this.zones.set(saved.zones);
+      this.survivors.set(saved.survivors);
+      this.zombies.set(saved.zombies);
+      this.equipmentDeck.set(saved.equipmentDeck);
+      this.activeSurvivorId.set(saved.activeSurvivorId);
+      this.combatLog.set(saved.combatLog);
+    } catch {
+      localStorage.removeItem('dead-sector-save');
+    }
+  }
+
+  private createMap(): Zone[] {
+    const zones: Zone[] = [];
+
+    for (let y = 0; y < 4; y += 1) {
+      for (let x = 0; x < 4; x += 1) {
+        const isBuilding =
+          (x === 1 && y === 1) ||
+          (x === 2 && y === 1) ||
+          (x === 1 && y === 2) ||
+          (x === 2 && y === 2);
+
+        zones.push({
+          id: `z-${x}-${y}`,
+          x,
+          y,
+          type: x === 3 && y === 3 ? 'EXIT' : isBuilding ? 'BUILDING' : 'STREET',
+          noiseTokens: 0,
+          hasObjective: x === 3 && y === 1,
+          isSpawnZone: (x === 0 && y === 0) || (x === 3 && y === 0),
+          connections: [],
+        });
+      }
+    }
+
+    for (const zone of zones) {
+      const neighbors = zones.filter(
+        (candidate) =>
+          (candidate.x === zone.x && Math.abs(candidate.y - zone.y) === 1) ||
+          (candidate.y === zone.y && Math.abs(candidate.x - zone.x) === 1),
+      );
+
+      zone.connections = neighbors.map((neighbor) => {
+        const isBuildingDoor =
+          zone.type === 'BUILDING' || neighbor.type === 'BUILDING';
+        const isSpecificDoor =
+          (zone.id === 'z-1-1' && neighbor.id === 'z-1-2') ||
+          (zone.id === 'z-2-1' && neighbor.id === 'z-3-1');
+
+        return {
+          targetZoneId: neighbor.id,
+          hasDoor: isBuildingDoor || isSpecificDoor,
+          isDoorOpen: false,
+        };
+      });
+    }
+
+    return zones;
+  }
+}

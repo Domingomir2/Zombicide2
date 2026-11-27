@@ -1,0 +1,44 @@
+<div class="board-caption">
+  <span>Mapa operativo / Cuadrícula 4×4</span>
+  <span>Zona activa: {{ state.activeSurvivor().zoneId }}</span>
+</div>
+
+<div class="board" [style.width.px]="680 * zoom() / 100" aria-label="Tablero de juego">
+  @for (zone of state.zones(); track zone.id) {
+    <button
+      type="button"
+      class="zone"
+      [class.building]="zone.type === 'BUILDING'"
+      [class.exit]="zone.type === 'EXIT'"
+      [class.spawn]="zone.isSpawnZone"
+      [class.objective]="zone.hasObjective"
+      [class.active-zone]="zone.id === state.activeSurvivor().zoneId"
+      [class.valid-zone]="isValidMovementZone(zone.id)"
+      [class.closed-door-zone]="isClosedDoorZone(zone.id)"
+      [attr.aria-label]="zoneLabel(zone)"
+      (click)="onZoneClick(zone)"
+    >
+      <span class="zone-number">{{ zone.id.replace('z-', '') }}</span>
+      <span class="zone-label">{{ zoneLabel(zone) }}</span>
+
+      @if (isValidMovementZone(zone.id)) {
+        <span class="movement-marker" aria-hidden="true">MOVER</span>
+      }
+      @if (isClosedDoorZone(zone.id) && canOpenDoors()) {
+        <span class="door-marker" aria-hidden="true">PUERTA</span>
+      }
+
+      @for (survivorName of survivorsInZone(zone.id); track survivorName) {
+        <span class="unit survivor-unit" [attr.title]="survivorName">{{ survivorName.charAt(0) }}</span>
+      }
+
+      @if (zombieCountInZone(zone.id) > 0) {
+        <span class="unit zombie-unit">{{ zombieCountInZone(zone.id) }}</span>
+      }
+
+      @if (zone.noiseTokens > 0) {
+        <span class="noise">{{ zone.noiseTokens }}</span>
+      }
+    </button>
+  }
+</div>
