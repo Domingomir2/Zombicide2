@@ -10,6 +10,7 @@ import { GameStateService } from '../../core/services/game-state.service';
 })
 export class InventoryComponent {
   readonly open = input(false);
+  readonly pendingWeapon = input<Weapon | null>(null);
   readonly closed = output<void>();
   protected readonly state = inject(GameStateService);
   protected readonly draft = signal<(Weapon | null)[]>([]);
@@ -42,6 +43,14 @@ export class InventoryComponent {
     this.errorMessage.set('');
   }
 
+  protected requestClose(): void {
+    if (this.pendingWeapon()) {
+      this.errorMessage.set('Asigna o descarta el arma encontrada, o deshaz la búsqueda.');
+      return;
+    }
+    this.closed.emit();
+  }
+
   protected discardSelected(): void {
     const selected = this.selectedSlot();
     if (selected === null || !this.draft()[selected]) return;
@@ -61,11 +70,27 @@ export class InventoryComponent {
     return `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
   }
 
+  protected canConfirm(): boolean {
+    if (this.pendingWeapon()) {
+      return this.draft().length === 6 && this.draft()[5] === null;
+    }
+    return this.state.activeSurvivor().actionsLeft >= 1;
+  }
+
+  protected undoPendingSearch(): void {
+    if (this.state.nextUndoAction() !== 'buscar equipo') return;
+    if (this.state.undoLastAction()) this.closed.emit();
+  }
+
   protected confirm(): void {
     const slots = this.draft();
-    if (slots.length !== 5) return;
+    if (slots.length !== (this.pendingWeapon() ? 6 : 5)) return;
+    if (this.pendingWeapon() && slots[5] !== null) {
+      this.errorMessage.set('Mueve el arma encontrada a un espacio libre o descártala antes de confirmar.');
+      return;
+    }
     const equipped: [Weapon | null, Weapon | null] = [slots[0], slots[1]];
-    const backpack = slots.slice(2);
+    const backpack = slots.slice(2, 5);
     if (!this.state.commitInventory(this.state.activeSurvivorId(), equipped, backpack)) {
       this.errorMessage.set('No quedan acciones para reorganizar el inventario.');
       return;
@@ -76,7 +101,11 @@ export class InventoryComponent {
 
   private resetDraft(): void {
     const survivor = this.state.activeSurvivor();
-    this.draft.set([...survivor.equipped, ...survivor.backpack]);
+    this.draft.set([
+      ...survivor.equipped,
+      ...survivor.backpack,
+      ...(this.pendingWeapon() ? [this.pendingWeapon()] : []),
+    ]);
     this.selectedSlot.set(null);
     this.errorMessage.set('');
   }

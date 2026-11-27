@@ -80,6 +80,14 @@
   margin: 0 0 8px;
 }
 
+.pending-loot {
+  padding: 0 18px 18px;
+}
+
+.pending-loot .inventory-slot {
+  width: 100%;
+}
+
 .slot-list {
   display: grid;
   gap: 7px;

@@ -87,13 +87,21 @@ export class App implements OnInit {
     const foundWeapon = this.state.searchBuilding();
     if (!foundWeapon) {
       this.state.addCombatLog('La búsqueda no encuentra ningún objeto válido.');
+      return;
     }
+    if (this.state.pendingSearchWeapon()) this.inventoryOpen.set(true);
+  }
+
+  protected makeNoise(): void {
+    this.state.makeNoise();
   }
 
   protected canSearch(): boolean {
     const survivor = this.state.activeSurvivor();
     const zone = this.state.zones().find((candidate) => candidate.id === survivor.zoneId);
     return (
+      this.state.phase() === 'PLAYERS' &&
+      this.state.status() === 'PLAYING' &&
       zone?.type === 'BUILDING' &&
       !survivor.hasSearchedThisTurn &&
       survivor.actionsLeft > 0 &&
@@ -112,6 +120,7 @@ export class App implements OnInit {
 
   protected continueGame(): void {
     this.state.continueSavedGame();
+    if (this.state.pendingSearchWeapon()) this.inventoryOpen.set(true);
   }
 
   protected resetToMenu(): void {

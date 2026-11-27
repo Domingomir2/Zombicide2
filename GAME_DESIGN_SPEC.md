@@ -48,6 +48,9 @@ Estructura recomendada dentro de `src/app/`:
 * **Distinción Visual e Inspección:** En cada zona del tablero, los zombis deben agruparse o mostrarse con iconos/badges distintos según su `ZombieType` (indicando cantidad por tipo). Al hacer hover o clic sobre un zombi (o su icono en el tablero), se debe mostrar un panel o tooltip con sus estadísticas actuales (HP, Acciones, Daño requerido para matarlo y XP que otorga).
 
 ### 3.4. Estructura del Turno (Detalle de Reglas y Acciones)
+* **Auto-equipar al Buscar:** Al ejecutar la acción **Buscar** en un edificio sin zombis y obtener un arma (`Weapon`), el sistema debe comprobar si el superviviente tiene algún hueco libre (`null`) en sus manos (`equipped` o `equipped`). Si hay espacio libre, se equipa automáticamente en el primer hueco disponible sin gastar acciones adicionales; solo si ambas manos están llenas pasa a la mochila (`backpack`) o abre el modal de inventario si también está llena.
+* **Deshacer Acciones (Undo paso a paso):** Durante la **Fase de Jugadores**, el jugador dispone de un botón **"Deshacer Acción"** en el HUD que revierte las acciones realizadas **una a una en orden inverso** (LIFO) dentro del turno actual (movimientos, apertura de puertas, ataques, reorganización de inventario, búsquedas, ruido). El historial de deshacer se limpia automáticamente al finalizar la Fase de Jugadores e iniciar la Fase de Zombis.
+
 * **Coste de Movimiento y Escape:** Moverse a una zona adyacente ortogonal cuesta **1 acción base**, más **1 acción adicional por cada zombi presente en la zona de origen** (ej. salir de una casilla con 2 zombis cuesta `1 + 2 = 3 acciones`). Si el superviviente no tiene `actionsLeft` suficientes para cubrir el coste total, no puede abandonar la zona.
 * **Reorganizar Inventario e Inspección de Equipo (1 Acción):**
   * Abre un modal o panel en el HUD que permite intercambiar libremente armas entre los 2 huecos de mano (`equipped`) y los 3 huecos de mochila (`backpack`), así como descartar objetos. Toda la reorganización realizada en esa ventana consume **1 única acción** al confirmar.
@@ -74,6 +77,12 @@ Estructura recomendada dentro de `src/app/`:
   3. **Inventario y Tooltips de Armas (`features/hud/`):** Implementar el modal de reorganización (1 acción al confirmar) y añadir tooltips detallados al pasar el cursor sobre cualquier arma en `equipped` o `backpack` mostrando rango, dados, precisión, daño, ruido y apertura de puertas.
   4. **Visualización e Info de Zombis (`BoardComponent`):** Renderizar fichas diferenciadas por `ZombieType` dentro de cada zona y habilitar un tooltip/panel leyendo `ZOMBIE_CATALOG`.
 
+### Fase 3.6: Auto-equipamiento en Búsqueda e Historial de Deshacer (Undo)
+* **Objetivo:** Agilizar la gestión de equipo tras buscar y permitir revertir errores tácticos paso a paso durante el turno del jugador.
+* **Tareas:**
+  1. **Auto-equipamiento (`GameStateService` / `CombatService`):** Al resolver la acción `search()`, verificar `equipped.findIndex(slot => slot === null)`. Si existe índice válido (`0` o `1`), asignar ahí la carta robada; de lo contrario, buscar hueco en `backpack` o disparar el modal de descarte/intercambio.
+  2. **Pila de Deshacer (`GameStateService`):** Mantener un Signal `actionHistory = signal<GameSnapshot[]>([])`. Antes de ejecutar cada acción válida del jugador, clonar de forma inmutable el estado relevante (`structuredClone`) y apilarlo. Implementar `undoLastAction()` para restaurar el último snapshot y actualizar el log. Vaciar `actionHistory` al pasar a la Fase de Zombis.
+  3. **Botón en el HUD (`features/hud/`):** Añadir el botón "Deshacer" deshabilitado cuando `actionHistory().length === 0` o fuera de la Fase de Jugadores, mostrando en su tooltip qué acción se va a revertir.
 
 ---
 
@@ -149,6 +158,16 @@ export interface Zone {
     isDoorOpen: boolean;
   }[];
 }
+
+export interface GameSnapshot {
+  survivors: Survivor[];
+  zombies: Zombie[];
+  zones: Zone[];
+  equipmentDeck: Weapon[];
+  combatLog: string[];
+  actionDescription: string;
+}
+
 ```
 
 ---

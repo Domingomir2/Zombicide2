@@ -1,4 +1,6 @@
 import type { Weapon } from './card.models';
+import type { Zone } from './board.models';
+import type { Survivor, Zombie } from './entity.models';
 
 export type DangerLevel = 'BLUE' | 'YELLOW' | 'ORANGE' | 'RED';
 export type ZombieType = 'WALKER' | 'RUNNER' | 'FATTY' | 'ABOMINATION';
@@ -23,4 +25,19 @@ export interface TargetingMode {
   weapon: Weapon;
   stage: 'ZONE' | 'ZOMBIE' | 'RESOLVE';
   zoneId: string | null;
+}
+
+export interface GameSnapshot {
+  survivors: Survivor[];
+  zombies: Zombie[];
+  zones: Zone[];
+  equipmentDeck: Weapon[];
+  combatLog: string[];
+  combatLogEntries: CombatLogEntry[];
+  actionDescription: string;
+  zombieStock: Record<ZombieType, number>;
+  objectiveCollected: boolean;
+  status: GameStatus;
+  activeSurvivorId: string;
+  pendingSearchWeapon: Weapon | null;
 }

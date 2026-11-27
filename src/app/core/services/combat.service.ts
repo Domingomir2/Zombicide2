@@ -62,7 +62,7 @@ export class CombatService {
     let targetId: string | null = null;
     let damageDealt = 0;
 
-    if (!this.state.spendAction(survivor.id)) return null;
+    if (!this.state.spendAction(survivor.id, `atacar con ${mode.weapon.name}`)) return null;
 
     if (isRanged) {
       const rangedResult = this.resolveRangedHits(mode.zoneId, mode.weapon, hits);

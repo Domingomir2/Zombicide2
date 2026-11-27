@@ -161,15 +161,36 @@
         }
         <button class="action-button search" type="button" [disabled]="!canSearch()" (click)="search()">Buscar</button>
         <button
+          class="action-button"
+          type="button"
+          [disabled]="state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'"
+          (click)="makeNoise()"
+        >
+          Hacer ruido
+        </button>
+        <button
           class="action-button inventory"
           type="button"
-          [disabled]="state.activeSurvivor().actionsLeft < 1"
+          [disabled]="state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'"
           (click)="inventoryOpen.set(true)"
         >
           Reorganizar inventario
         </button>
+        <button
+          class="action-button undo"
+          type="button"
+          [disabled]="state.phase() !== 'PLAYERS' || state.actionHistory().length === 0"
+          [attr.title]="state.nextUndoAction() ? 'Deshacer: ' + state.nextUndoAction() : 'No hay acciones para deshacer'"
+          (click)="state.undoLastAction()"
+        >
+          Deshacer
+        </button>
       </div>
-      <app-inventory [open]="inventoryOpen()" (closed)="inventoryOpen.set(false)" />
+      <app-inventory
+        [open]="inventoryOpen()"
+        [pendingWeapon]="state.pendingSearchWeapon()"
+        (closed)="inventoryOpen.set(false)"
+      />
 
       <button class="reset-button" type="button" (click)="resetToMenu()">Salir al menú</button>
       <button
@@ -203,6 +224,15 @@
         ? 'El objetivo fue recuperado y el equipo alcanzó la salida.'
         : 'La misión ha sido declarada pérdida.' }}
     </p>
+    @if (state.phase() === 'PLAYERS' && state.actionHistory().length > 0) {
+      <button
+        type="button"
+        [attr.title]="'Deshacer: ' + state.nextUndoAction()"
+        (click)="state.undoLastAction()"
+      >
+        Deshacer · {{ state.nextUndoAction() }}
+      </button>
+    }
     <button type="button" (click)="resetToMenu()">Volver al menú</button>
   </section>
 }

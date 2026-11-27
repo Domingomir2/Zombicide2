@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import type { Zone } from '../models/board.models';
 import type { Weapon } from '../models/card.models';
-import type { CombatLogEntry, DangerLevel, GamePhase, GameStatus, Mission, TargetingMode, ZombieType } from '../models/game.models';
+import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, TargetingMode, ZombieType } from '../models/game.models';
 import type { Survivor, Zombie } from '../models/entity.models';
 import { BoardService } from './board.service';
 
@@ -109,6 +109,8 @@ export class GameStateService {
   readonly equipmentDeck = signal<Weapon[]>([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
   readonly activeSurvivorId = signal('survivor-1');
   readonly targetingMode = signal<TargetingMode | null>(null);
+  readonly pendingSearchWeapon = signal<Weapon | null>(null);
+  readonly actionHistory = signal<GameSnapshot[]>([]);
   readonly combatLog = signal<CombatLogEntry[]>([
     { id: 1, turn: 1, message: 'El equipo ha entrado en el Sector 4.' },
   ]);
@@ -128,6 +130,7 @@ export class GameStateService {
         equipmentDeck: this.equipmentDeck(),
         activeSurvivorId: this.activeSurvivorId(),
         combatLog: this.combatLog(),
+        pendingSearchWeapon: this.pendingSearchWeapon(),
       };
 
       if (this.status() !== 'START') {
@@ -140,6 +143,9 @@ export class GameStateService {
     () =>
       this.survivors().find((survivor) => survivor.id === this.activeSurvivorId()) ??
       this.survivors()[0],
+  );
+  readonly nextUndoAction = computed(
+    () => this.actionHistory().at(-1)?.actionDescription ?? null,
   );
 
   readonly adjacentMoveCosts = computed(() => {
@@ -215,6 +221,8 @@ export class GameStateService {
   }
 
   returnToMenu(): void {
+    this.actionHistory.set([]);
+    this.pendingSearchWeapon.set(null);
     this.status.set('START');
     this.phase.set('PLAYERS');
   }
@@ -262,9 +270,10 @@ export class GameStateService {
     backpack: (Weapon | null)[],
   ): boolean {
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    const resolvesPendingSearch = this.pendingSearchWeapon() !== null;
     if (
       !survivor ||
-      survivor.actionsLeft < 1 ||
+      (!resolvesPendingSearch && survivor.actionsLeft < 1) ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING' ||
       backpack.length !== 3
@@ -272,6 +281,7 @@ export class GameStateService {
       return false;
     }
 
+    if (!resolvesPendingSearch) this.recordActionSnapshot('reorganizar el inventario');
     this.survivors.update((survivors) =>
       survivors.map((candidate) =>
         candidate.id === survivorId
@@ -279,11 +289,14 @@ export class GameStateService {
               ...candidate,
               equipped,
               backpack,
-              actionsLeft: candidate.actionsLeft - 1,
+              actionsLeft: resolvesPendingSearch
+                ? candidate.actionsLeft
+                : candidate.actionsLeft - 1,
             }
           : candidate,
       ),
     );
+    if (resolvesPendingSearch) this.pendingSearchWeapon.set(null);
     this.addCombatLog(`${survivor.name} reorganiza su inventario.`);
     return true;
   }
@@ -309,6 +322,7 @@ export class GameStateService {
       return false;
     }
 
+    this.recordActionSnapshot(`mover a la zona ${targetZoneId.replace('z-', '')}`);
     this.survivors.update((survivors) =>
       survivors.map((candidate) =>
         candidate.id === survivorId
@@ -334,7 +348,14 @@ export class GameStateService {
 
   openDoor(targetZoneId: string): boolean {
     const survivor = this.activeSurvivor();
-    if (!survivor || survivor.actionsLeft < 1) return false;
+    if (
+      !survivor ||
+      survivor.actionsLeft < 1 ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING'
+    ) {
+      return false;
+    }
 
     const connection = this.boardService
       .getClosedDoorConnections(this.zones(), survivor)
@@ -345,6 +366,7 @@ export class GameStateService {
 
     if (!connection || !hasDoorTool) return false;
 
+    this.recordActionSnapshot('abrir una puerta');
     this.zones.update((zones) =>
       this.boardService
         .openDoor(zones, survivor.zoneId, targetZoneId)
@@ -366,10 +388,18 @@ export class GameStateService {
     return true;
   }
 
-  spendAction(survivorId: string): boolean {
+  spendAction(survivorId: string, actionDescription = 'realizar una acción'): boolean {
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
-    if (!survivor || survivor.actionsLeft < 1) return false;
+    if (
+      !survivor ||
+      survivor.actionsLeft < 1 ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING'
+    ) {
+      return false;
+    }
 
+    this.recordActionSnapshot(actionDescription);
     this.survivors.update((survivors) =>
       survivors.map((candidate) =>
         candidate.id === survivorId
@@ -380,11 +410,43 @@ export class GameStateService {
     return true;
   }
 
+  makeNoise(): boolean {
+    const survivor = this.activeSurvivor();
+    if (
+      !survivor ||
+      survivor.actionsLeft < 1 ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING'
+    ) {
+      return false;
+    }
+
+    this.recordActionSnapshot('hacer ruido');
+    this.zones.update((zones) =>
+      zones.map((zone) =>
+        zone.id === survivor.zoneId
+          ? { ...zone, noiseTokens: zone.noiseTokens + 1 }
+          : zone,
+      ),
+    );
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivor.id
+          ? { ...candidate, actionsLeft: candidate.actionsLeft - 1 }
+          : candidate,
+      ),
+    );
+    this.addCombatLog(`${survivor.name} hace ruido en su zona.`);
+    return true;
+  }
+
   searchBuilding(): Weapon | null {
     const survivor = this.activeSurvivor();
     const zone = this.zones().find((candidate) => candidate.id === survivor.zoneId);
     if (
       !survivor ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING' ||
       !zone ||
       zone.type !== 'BUILDING' ||
       survivor.hasSearchedThisTurn ||
@@ -399,18 +461,29 @@ export class GameStateService {
 
     const deckIndex = Math.floor(Math.random() * deck.length);
     const foundWeapon = deck[deckIndex];
+    const equippedIndex = survivor.equipped.findIndex((weapon) => weapon === null);
+    const backpackIndex = survivor.backpack.findIndex((weapon) => weapon === null);
+    const destination = equippedIndex >= 0
+      ? 'hand'
+      : backpackIndex >= 0
+        ? 'backpack'
+        : 'pending';
+    this.recordActionSnapshot('buscar equipo');
+
     const nextDeck = [...deck.slice(0, deckIndex), ...deck.slice(deckIndex + 1)];
     this.equipmentDeck.set(nextDeck);
 
     this.survivors.update((survivors) =>
       survivors.map((candidate) => {
         if (candidate.id !== survivor.id) return candidate;
-        const backpackIndex = candidate.backpack.findIndex((weapon) => weapon === null);
+        const equipped: [Weapon | null, Weapon | null] = [...candidate.equipped];
         const backpack = [...candidate.backpack];
-        if (backpackIndex >= 0) backpack[backpackIndex] = foundWeapon;
+        if (destination === 'hand') equipped[equippedIndex] = foundWeapon;
+        if (destination === 'backpack') backpack[backpackIndex] = foundWeapon;
 
         return {
           ...candidate,
+          equipped,
           backpack,
           actionsLeft: candidate.actionsLeft - 1,
           hasSearchedThisTurn: true,
@@ -418,13 +491,41 @@ export class GameStateService {
       }),
     );
 
-    this.addCombatLog(`${survivor.name} busca y encuentra ${foundWeapon.name}.`);
+    if (destination === 'pending') this.pendingSearchWeapon.set(foundWeapon);
+    const resultText = destination === 'hand'
+      ? `la equipa en la mano ${equippedIndex + 1}`
+      : destination === 'backpack'
+        ? 'la guarda en la mochila'
+        : 'no tiene espacio y debe reorganizar el inventario';
+    this.addCombatLog(`${survivor.name} busca, encuentra ${foundWeapon.name} y ${resultText}.`);
     return foundWeapon;
   }
 
   beginZombiePhase(): void {
     this.cancelTargeting();
+    this.actionHistory.set([]);
     this.phase.set('ZOMBIES');
+  }
+
+  undoLastAction(): boolean {
+    const history = this.actionHistory();
+    const snapshot = history.at(-1);
+    if (!snapshot || this.phase() !== 'PLAYERS') return false;
+
+    this.actionHistory.set(history.slice(0, -1));
+    this.survivors.set(structuredClone(snapshot.survivors));
+    this.zombies.set(structuredClone(snapshot.zombies));
+    this.zones.set(structuredClone(snapshot.zones));
+    this.equipmentDeck.set(structuredClone(snapshot.equipmentDeck));
+    this.combatLog.set(structuredClone(snapshot.combatLogEntries));
+    this.zombieStock.set(structuredClone(snapshot.zombieStock));
+    this.objectiveCollected.set(snapshot.objectiveCollected);
+    this.status.set(snapshot.status);
+    this.activeSurvivorId.set(snapshot.activeSurvivorId);
+    this.pendingSearchWeapon.set(structuredClone(snapshot.pendingSearchWeapon));
+    this.cancelTargeting();
+    this.addCombatLog(`Acción deshecha: ${snapshot.actionDescription}.`);
+    return true;
   }
 
   moveZombie(zombieId: string, targetZoneId: string): void {
@@ -476,6 +577,7 @@ export class GameStateService {
 
   finishZombiePhase(): void {
     this.phase.set('FINAL');
+    this.actionHistory.set([]);
 
     this.zones.update((zones) =>
       zones.map((zone) => ({ ...zone, noiseTokens: 0 })),
@@ -505,8 +607,28 @@ export class GameStateService {
     ]);
   }
 
+  private recordActionSnapshot(actionDescription: string): void {
+    const snapshot: GameSnapshot = structuredClone({
+      survivors: this.survivors(),
+      zombies: this.zombies(),
+      zones: this.zones(),
+      equipmentDeck: this.equipmentDeck(),
+      combatLog: this.combatLog().map((entry) => entry.message),
+      combatLogEntries: this.combatLog(),
+      actionDescription,
+      zombieStock: this.zombieStock(),
+      objectiveCollected: this.objectiveCollected(),
+      status: this.status(),
+      activeSurvivorId: this.activeSurvivorId(),
+      pendingSearchWeapon: this.pendingSearchWeapon(),
+    });
+    this.actionHistory.update((history) => [...history, snapshot]);
+  }
+
   resetGame(): void {
     this.cancelTargeting();
+    this.actionHistory.set([]);
+    this.pendingSearchWeapon.set(null);
     this.turn.set(1);
     this.phase.set('PLAYERS');
     this.status.set('PLAYING');
@@ -576,6 +698,7 @@ export class GameStateService {
         equipmentDeck: Weapon[];
         activeSurvivorId: string;
         combatLog: CombatLogEntry[];
+        pendingSearchWeapon?: Weapon | null;
       };
 
       this.turn.set(saved.turn);
@@ -590,6 +713,7 @@ export class GameStateService {
       this.equipmentDeck.set(saved.equipmentDeck);
       this.activeSurvivorId.set(saved.activeSurvivorId);
       this.combatLog.set(saved.combatLog);
+      this.pendingSearchWeapon.set(saved.pendingSearchWeapon ?? null);
     } catch {
       localStorage.removeItem('dead-sector-save');
     }

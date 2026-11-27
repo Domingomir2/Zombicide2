@@ -628,6 +628,11 @@
   color: #b7c9df;
 }
 
+.action-button.undo {
+  border-color: #d0935a;
+  color: #f0b879;
+}
+
 .action-button.cancel-aim {
   border-color: #fa704d;
   color: #ff9a84;

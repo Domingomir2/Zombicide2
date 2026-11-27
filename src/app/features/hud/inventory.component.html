@@ -1,5 +1,5 @@
 @if (open()) {
-  <div class="inventory-overlay" (click)="closed.emit()">
+  <div class="inventory-overlay" (click)="requestClose()">
     <section
       class="inventory-dialog"
       role="dialog"
@@ -9,13 +9,19 @@
     >
       <header>
         <div>
-          <span>Gestión de equipo / 1 acción</span>
+          <span>{{ pendingWeapon() ? 'Arma encontrada / sin coste adicional' : 'Gestión de equipo / 1 acción' }}</span>
           <h2 id="inventory-title">Inventario de {{ state.activeSurvivor().name }}</h2>
         </div>
-        <button type="button" class="close-button" aria-label="Cerrar" (click)="closed.emit()">×</button>
+        <button type="button" class="close-button" aria-label="Cerrar" (click)="requestClose()">×</button>
       </header>
 
-      <p class="inventory-help">Selecciona dos espacios para intercambiar. Puedes descartar un objeto antes de confirmar.</p>
+      <p class="inventory-help">
+        @if (pendingWeapon()) {
+          El arma encontrada está temporalmente fuera de los huecos. Asígnala intercambiando espacios o descártala; esta gestión forma parte de la búsqueda.
+        } @else {
+          Selecciona dos espacios para intercambiar. Puedes descartar un objeto antes de confirmar.
+        }
+      </p>
 
       <div class="inventory-groups">
         <section>
@@ -39,7 +45,7 @@
         <section>
           <h3>Mochila</h3>
           <div class="slot-list">
-            @for (weapon of draft().slice(2); track $index) {
+            @for (weapon of draft().slice(2, 5); track $index) {
               <button
                 type="button"
                 class="inventory-slot"
@@ -55,6 +61,22 @@
         </section>
       </div>
 
+      @if (pendingWeapon()) {
+        <section class="pending-loot">
+          <h3>Objeto pendiente</h3>
+          <button
+            type="button"
+            class="inventory-slot"
+            [class.selected]="selectedSlot() === 5"
+            [attr.title]="weaponTooltip(draft()[5] ?? null)"
+            (click)="selectSlot(5)"
+          >
+            <span>FUERA DEL INVENTARIO</span>
+            <strong>{{ draft()[5]?.name ?? 'Hueco libre' }}</strong>
+          </button>
+        </section>
+      }
+
       @if (errorMessage()) {
         <p class="inventory-error" role="alert">{{ errorMessage() }}</p>
       }
@@ -64,9 +86,13 @@
           Descartar seleccionado
         </button>
         <div>
-          <button type="button" class="cancel-button" (click)="closed.emit()">Cancelar</button>
-          <button type="button" class="confirm-button" [disabled]="state.activeSurvivor().actionsLeft < 1" (click)="confirm()">
-            Confirmar · gastar 1 acción
+          @if (pendingWeapon()) {
+            <button type="button" class="cancel-button" (click)="undoPendingSearch()">Deshacer búsqueda</button>
+          } @else {
+            <button type="button" class="cancel-button" (click)="requestClose()">Cancelar</button>
+          }
+          <button type="button" class="confirm-button" [disabled]="!canConfirm()" (click)="confirm()">
+            {{ pendingWeapon() ? 'Confirmar asignación' : 'Confirmar · gastar 1 acción' }}
           </button>
         </div>
       </footer>
