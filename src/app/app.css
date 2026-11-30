@@ -91,7 +91,7 @@
 
 .turn-status {
   display: grid;
-  grid-template-columns: 76px 116px 110px;
+  grid-template-columns: 76px 116px 110px 184px;
   height: 40px;
   border: 1px solid var(--line);
   background: var(--panel);
@@ -130,6 +130,14 @@
 
 .turn-status .danger b {
   color: #72a6ff;
+}
+
+.turn-status .cloud-status b {
+  color: var(--acid);
+}
+
+.turn-status .cloud-status.cloud-error b {
+  color: var(--danger);
 }
 
 .operation-grid {
@@ -218,6 +226,20 @@
   min-width: 0;
 }
 
+.controller-badge {
+  display: block;
+  margin-top: 5px;
+  color: #c4d28a;
+  font-size: 8px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.controller-line {
+  margin-top: 5px !important;
+  color: #c4d28a !important;
+}
+
 .survivor-info strong {
   display: block;
   margin-bottom: 12px;
@@ -272,7 +294,7 @@
   min-height: 0;
   overflow: hidden;
   display: grid;
-  grid-template-rows: 38px minmax(0, 1fr);
+  grid-template-rows: auto 38px minmax(0, 1fr);
   background:
     linear-gradient(135deg, rgba(213,239,99,.025), transparent 38%),
     #141713;
@@ -658,6 +680,12 @@
   color: #ff9a84;
 }
 
+.action-button:disabled,
+.weapon-action:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+
 .targeting-prompt {
   margin: 7px 0;
   color: #ff9a84;
@@ -992,7 +1020,7 @@
 
 @media (max-width: 680px) {
   .game-shell {
-    grid-template-rows: 56px auto 70px;
+    grid-template-rows: 56px minmax(0, 1fr) 70px;
   }
 
   .topbar {
@@ -1006,7 +1034,11 @@
   }
 
   .turn-status {
-    grid-template-columns: 92px 100px;
+    grid-template-columns: 72px 142px;
+  }
+
+  .turn-status > .danger {
+    display: none;
   }
 
   .operation-grid {

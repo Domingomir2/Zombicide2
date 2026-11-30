@@ -42,6 +42,35 @@ El workflow de GitHub Actions en `.github/workflows/deploy.yml` compila y public
 
 En GitHub, abre **Settings > Pages** y selecciona **GitHub Actions** como método de publicación. Cuando termine el workflow, la URL de Pages aparecerá en esa sección. El build configura automáticamente la ruta base para repositorios de proyecto y repositorios `usuario.github.io`.
 
+## Multijugador con Neon Data API
+
+La aplicación realiza peticiones REST desde el navegador a la tabla `games`. Para configurar el endpoint, copia la URL de **Data API** de la consola de Neon (incluye `/rest/v1`) en `neonApiUrl` de `src/environments/environment.ts`.
+
+Aunque el nombre del ajuste existente sea `neonApiKey`, el valor debe ser un **JWT válido emitido por un proveedor de autenticación** compatible con la Data API; el cliente lo envía en `Authorization: Bearer ...` y `apikey`. Un JWT puede caducar; la aplicación actualmente no implementa inicio de sesión ni renovación automática. No pegues una Neon API key de administración, una cadena de conexión PostgreSQL, una contraseña ni el secreto de firma del JWT: todo lo incluido en el frontend es visible para sus usuarios. Las peticiones también incluyen `x-room-code` con el código de sala en mayúsculas para que una política RLS pueda usarlo como dato de contexto.
+
+### Esquema de la tabla
+
+Ejecuta el esquema requerido en el SQL Editor de Neon y habilita RLS:
+
+```sql
+CREATE TABLE games (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  room_code VARCHAR(10) UNIQUE NOT NULL,
+  version INT NOT NULL DEFAULT 1,
+  players JSONB NOT NULL DEFAULT '[]'::jsonb,
+  state JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE games ENABLE ROW LEVEL SECURITY;
+```
+
+Tras crear o modificar la tabla, refresca la caché del esquema de Data API desde la consola de Neon. La API también requiere que el rol PostgreSQL indicado por el claim `role` del JWT tenga permisos de tabla; la autorización de filas debe definirse mediante políticas RLS.
+
+**`x-room-code` no es una credencial ni demuestra que el jugador pertenezca a la sala.** Cualquier cliente puede enviar o cambiar esa cabecera. RLS puede leerla como selector/contexto de sala, pero debe además validar la identidad autenticada (`sub` del JWT) y su membresía; una política que confíe únicamente en la cabecera permitiría suplantar otro código. El identificador de jugador de esta aplicación se guarda en `sessionStorage` y no autentica a nadie. Antes de habilitar escrituras para usuarios no confiables, integra autenticación que emita JWT y diseña políticas RLS que validen la identidad y el acceso a cada sala. Sin esas políticas, RLS no permitirá el acceso a la tabla; con permisos indiscriminados, cualquiera podría leer o alterar partidas.
+
+Con la configuración actual tampoco se renueva un JWT automáticamente. Si expira, vuelve a autenticarte o implementa un proveedor de tokens antes de depender de la sincronización.
+
 ## Running unit tests
 
 To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:

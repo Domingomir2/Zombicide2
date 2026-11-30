@@ -25,17 +25,23 @@
 
       @if (required() && current.pendingLevelUpTier; as pendingTier) {
         <p class="level-up-prompt">
-          Has alcanzado el nivel {{ tierLabel(pendingTier) }}. Elige una habilidad para continuar.
-        </p>
-        <div class="skill-options">
-          @for (skill of current.skillTree[pendingTier]; track skill.id) {
-            <button type="button" class="skill-choice" (click)="skillChosen.emit(skill.id)">
-              <span>{{ skill.name }}</span>
-              <small>{{ skill.description }}</small>
-              <b>Elegir habilidad →</b>
-            </button>
+          @if (canChooseSkills()) {
+            Has alcanzado el nivel {{ tierLabel(pendingTier) }}. Elige una habilidad para continuar.
+          } @else {
+            Esperando a que {{ waitingFor() ?? 'el jugador asignado' }} elija una habilidad para continuar.
           }
-        </div>
+        </p>
+        @if (canChooseSkills()) {
+          <div class="skill-options">
+            @for (skill of current.skillTree[pendingTier]; track skill.id) {
+              <button type="button" class="skill-choice" (click)="skillChosen.emit(skill.id)">
+                <span>{{ skill.name }}</span>
+                <small>{{ skill.description }}</small>
+                <b>Elegir habilidad →</b>
+              </button>
+            }
+          </div>
+        }
       } @else {
         <section class="skill-section active-skills">
           <h3>Habilidades activas</h3>

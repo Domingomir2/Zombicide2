@@ -202,6 +202,25 @@
   outline: 0;
 }
 
+.survivor-unit:not(.locally-controlled) {
+  filter: saturate(.55);
+}
+
+.controller-mark {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #d5ef63;
+  border-radius: 50%;
+  background: #171b18;
+  color: #d5ef63;
+  font: 8px 'IBM Plex Mono', monospace;
+}
+
 .zombie-stack {
   position: absolute;
   z-index: 3;

@@ -52,10 +52,16 @@
         <button
           type="button"
           class="unit survivor-unit"
-          [attr.title]="'Inspeccionar a ' + survivor.name"
-          [attr.aria-label]="'Inspeccionar a ' + survivor.name"
+          [class.locally-controlled]="state.canControlSurvivor(survivor.id)"
+          [attr.title]="'Inspeccionar a ' + survivor.name + (state.playerNameForSurvivor(survivor.id) ? ' · Controla: ' + state.playerNameForSurvivor(survivor.id) : '')"
+          [attr.aria-label]="'Inspeccionar a ' + survivor.name + (state.playerNameForSurvivor(survivor.id) ? ' · Controla: ' + state.playerNameForSurvivor(survivor.id) : '')"
           (click)="inspectSurvivor($event, survivor)"
-        >{{ survivor.name.charAt(0) }}</button>
+        >
+          {{ survivor.name.charAt(0) }}
+          @if (state.localPlayerId()) {
+            <small class="controller-mark">{{ state.playerNameForSurvivor(survivor.id)?.charAt(0) ?? '—' }}</small>
+          }
+        </button>
       }
 
       @if (zombiesInZone(zone.id).length > 0) {

@@ -19,6 +19,8 @@ export type DangerTier = keyof typeof TIER_LABELS;
 export class SurvivorSkillsComponent {
   readonly survivor = input<Survivor | null>(null);
   readonly required = input(false);
+  readonly canChooseSkills = input(true);
+  readonly waitingFor = input<string | null>(null);
   readonly closed = output<void>();
   readonly skillChosen = output<SkillId>();
   protected readonly tiers: DangerTier[] = ['BLUE', 'YELLOW', 'ORANGE', 'RED'];

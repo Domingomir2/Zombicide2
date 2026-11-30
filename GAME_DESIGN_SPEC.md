@@ -118,12 +118,15 @@ Estructura recomendada dentro de `src/app/`:
   3. **Árbol de Habilidades y Modal de Nivel (`features/hud/` y `CombatService`):** Definir perfiles distintos de `SurvivorSkillTree` para cada personaje. Al sumar XP, detectar cambio de tier (`BLUE` -> `YELLOW` -> `ORANGE` -> `RED`); desbloquear automáticamente `YELLOW` (+1 acción) y abrir modal obligatorio de elección en `ORANGE` y `RED`. Aplicar los modificadores de `unlockedSkills` (`+1 dado`, `+1 daño`, `+1 precisión`, etc.) en `CombatService`.
   4. **Inspección de Superviviente:** Al hacer clic en un superviviente (en tablero o HUD), abrir el panel con sus habilidades desbloqueadas y futuras opciones por nivel.
 
-### 3.8. Multijugador Cooperativo y Sincronización (Neon Data API)
-* **Salas por Código:** Un jugador crea una partida (generando un `room_code` de 6 caracteres) y la guarda en Neon. Otros jugadores en distintos ordenadores introducen ese código en el Lobby para unirse y reclamar el control de uno o varios supervivientes.
-* **Control por Jugador:** Cada jugador tiene un `playerId` local (guardado en `sessionStorage`) asociado a sus `controlledSurvivorIds`. La interfaz solo permite mover, atacar o gestionar inventario de los supervivientes asignados a ese jugador.
-* **Guardado y Actualización en Tiempo Real (Polling + Control Optimista):**
-  1. **Escritura:** Tras cada acción del jugador local, `NeonSyncService` envía un `PATCH` a la API REST de Neon exigiendo `version = currentVersion` y actualizando `version = currentVersion + 1`, `state` (JSONB) y `players` (JSONB). Si otro jugador escribió milisegundos antes (HTTP `409`/0 filas actualizadas), recarga el último estado de Neon y avisa al usuario.
-  2. **Lectura Continua:** Un bucle reactivo consulta cada `1.5 segundos` los campos `version, state, players` de la sala en Neon. Si `remoteVersion > localVersion`, actualiza automáticamente los Signals de `GameStateService` y refresca el tablero y el log de combate en todos los navegadores conectados.
+### 3.8. Multijugador Cooperativo, Seguridad RLS y Sincronización (Neon Data API)
+* **Seguridad RLS en Neon mediante Cabecera HTTP:** Toda petición HTTPS desde Angular (`GET`, `POST`, `PATCH`) debe enviar la cabecera personalizada `'x-room-code'` con el código de sala en mayúsculas. Las políticas **Row-Level Security (RLS)** en PostgreSQL validan `room_code = get_request_room_code()`, bloqueando el listado global de partidas (`SELECT *`) y prohibiendo cualquier `DELETE` desde el navegador.
+* **Salas y Lobby Cooperativo:**
+  * Antes de entrar al tablero, el jugador pasa por un **Lobby** donde introduce su nombre y elige entre **Crear Sala** (genera código de 6 caracteres y crea la partida en Neon) o **Unirse a Sala** (introduce un código existente).
+  * Dentro de la sala de espera (o desde el panel superior en partida), se muestran los jugadores conectados y la lista de supervivientes disponibles para que cada jugador reclame o ceda el control de los supervivientes que manejará.
+* **Control por Jugador:** Cada jugador tiene un `playerId` único guardado en `sessionStorage` asociado a sus `controlledSurvivorIds`. En el tablero y el HUD, solo se pueden ejecutar acciones con los supervivientes asignados al `playerId` local.
+* **Guardado y Sincronización Continua:**
+  1. **Escritura Optimista:** Tras cada acción válida del jugador local, `NeonSyncService` envía un `PATCH /games?room_code=eq.X&version=eq.Y` incrementando `version + 1`. Si otro jugador actuó antes (0 filas actualizadas), recarga el estado remoto y notifica el conflicto.
+  2. **Polling Automático (`1500ms`):** Consulta periódicamente `version, players, state`. Si `remoteVersion > localVersion`, actualiza los Signals de `GameStateService` y refresca el tablero y el log en todos los navegadores.
 * **Esquema SQL requerido en Neon:**
   ```sql
   CREATE TABLE games (
