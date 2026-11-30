@@ -34,6 +34,8 @@ export class CombatService {
     const mode = this.state.targetingMode();
     const survivor = this.state.activeSurvivor();
     const isRanged = mode !== null && mode.weapon.range[1] >= 1;
+    const skills = survivor.unlockedSkills.map((skill) => skill.id);
+    const freeCombatAction = this.state.hasAvailableFreeCombatAction(survivor);
     const stageIsValid = isRanged
       ? mode?.stage === 'RESOLVE'
       : mode?.stage === 'ZOMBIE' && zombieId !== undefined;
@@ -46,32 +48,49 @@ export class CombatService {
       !stageIsValid ||
       !mode.zoneId ||
       (!isRanged && (!zombie || zombie.zoneId !== mode.zoneId)) ||
-      survivor.actionsLeft < 1 ||
+      (survivor.actionsLeft < 1 && !freeCombatAction) ||
       !survivor.equipped.some((weapon) => weapon?.id === mode.weapon.id) ||
       !this.getValidTargetZones(mode.weapon, survivor).some((zone) => zone.id === mode.zoneId)
     ) {
       return null;
     }
 
-    const roll = Array.from({ length: mode.weapon.dice }, () =>
+    const diceCount = mode.weapon.dice + Number(skills.includes('PLUS_ONE_DICE'));
+    const accuracy = Math.max(
+      2,
+      mode.weapon.accuracy - Number(skills.includes('PLUS_ONE_TO_HIT')),
+    );
+    const damage = mode.weapon.damage + Number(skills.includes('PLUS_ONE_DAMAGE'));
+    const roll = Array.from({ length: diceCount }, () =>
       Math.floor(Math.random() * 6) + 1,
     );
-    const hits = roll.filter((die) => die >= mode.weapon.accuracy).length;
+    if (skills.includes('LUCKY_REROLL')) {
+      roll.forEach((die, index) => {
+        if (die < accuracy) roll[index] = Math.floor(Math.random() * 6) + 1;
+      });
+    }
+    const hits = roll.filter((die) => die >= accuracy).length;
     const targetNames: string[] = [];
     const killedTargets: string[] = [];
     let targetId: string | null = null;
     let damageDealt = 0;
 
-    if (!this.state.spendAction(survivor.id, `atacar con ${mode.weapon.name}`)) return null;
+    if (
+      !this.state.spendAction(
+        survivor.id,
+        `atacar con ${mode.weapon.name}`,
+        freeCombatAction,
+      )
+    ) return null;
 
     if (isRanged) {
-      const rangedResult = this.resolveRangedHits(mode.zoneId, mode.weapon, hits);
+      const rangedResult = this.resolveRangedHits(mode.zoneId, mode.weapon, damage, hits);
       targetNames.push(...rangedResult.targetNames);
       killedTargets.push(...rangedResult.killedTargets);
       targetId = rangedResult.targetId;
       damageDealt = rangedResult.damageDealt;
     } else if (zombie) {
-      const meleeResult = this.resolveMeleeHits(zombie, mode.weapon, hits, survivor);
+      const meleeResult = this.resolveMeleeHits(zombie, damage, hits, survivor);
       targetNames.push(meleeResult.targetName);
       if (meleeResult.killed) killedTargets.push(meleeResult.targetName);
       targetId = zombie.id;
@@ -94,13 +113,13 @@ export class CombatService {
 
   private resolveMeleeHits(
     zombie: Zombie,
-    weapon: Weapon,
+    damage: number,
     hits: number,
     survivor: Survivor,
   ): { targetName: string; damageDealt: number; killed: boolean } {
     const stats = ZOMBIE_CATALOG[zombie.type];
-    const damageDealt = weapon.damage >= stats.minDamageRequired
-      ? hits * weapon.damage
+    const damageDealt = damage >= stats.minDamageRequired
+      ? hits * damage
       : 0;
     const remainingHp = zombie.hp - damageDealt;
     const killed = damageDealt > 0 && remainingHp <= 0;
@@ -121,6 +140,7 @@ export class CombatService {
   private resolveRangedHits(
     zoneId: string,
     weapon: Weapon,
+    damage: number,
     hits: number,
   ): { targetId: string | null; targetNames: string[]; killedTargets: string[]; damageDealt: number } {
     const targetNames: string[] = [];
@@ -146,10 +166,10 @@ export class CombatService {
       const stats = ZOMBIE_CATALOG[target.type];
       targetId ??= target.id;
       targetNames.push(stats.name);
-      if (weapon.damage < stats.minDamageRequired) break;
+      if (damage < stats.minDamageRequired) break;
 
-      damageDealt += weapon.damage;
-      const remainingHp = target.hp - weapon.damage;
+      damageDealt += damage;
+      const remainingHp = target.hp - damage;
       if (remainingHp <= 0) {
         killedTargets.push(stats.name);
         this.removeZombie(target, this.state.activeSurvivorId());
@@ -183,12 +203,6 @@ export class CombatService {
       ...stock,
       [zombie.type]: stock[zombie.type] + 1,
     }));
-    this.state.survivors.update((survivors) =>
-      survivors.map((candidate) =>
-        candidate.id === survivorId
-          ? { ...candidate, xp: candidate.xp + stats.xpReward }
-          : candidate,
-      ),
-    );
+    this.state.addExperience(survivorId, stats.xpReward);
   }
 }

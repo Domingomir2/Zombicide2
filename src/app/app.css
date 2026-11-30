@@ -488,6 +488,21 @@
   border-bottom: 1px solid var(--line);
 }
 
+.profile-button {
+  width: 100%;
+  color: var(--ink);
+  background: transparent;
+  border-top: 0;
+  border-inline: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile-button:hover .large-portrait,
+.profile-button:focus-visible .large-portrait {
+  border-color: var(--acid);
+}
+
 .large-portrait {
   width: 68px;
   height: 82px;
@@ -626,6 +641,11 @@
 .action-button.inventory {
   border-color: #637287;
   color: #b7c9df;
+}
+
+.action-button.trade {
+  border-color: #b48b55;
+  color: #e5c28c;
 }
 
 .action-button.undo {

@@ -2,7 +2,8 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import type { Zone } from '../models/board.models';
 import type { Weapon } from '../models/card.models';
 import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, TargetingMode, ZombieType } from '../models/game.models';
-import type { Survivor, Zombie } from '../models/entity.models';
+import { SURVIVOR_SKILL_TREES } from '../models/entity.models';
+import type { SkillId, Survivor, Zombie } from '../models/entity.models';
 import { BoardService } from './board.service';
 
 const PAN: Weapon = {
@@ -87,6 +88,10 @@ export class GameStateService {
       equipped: [PAN, CROWBAR],
       backpack: [PISTOL, null, null],
       hasSearchedThisTurn: false,
+      skillTree: SURVIVOR_SKILL_TREES['survivor-1'],
+      unlockedSkills: [...SURVIVOR_SKILL_TREES['survivor-1'].BLUE],
+      pendingLevelUpTier: null,
+      freeCombatActionUsedThisTurn: false,
     },
     {
       id: 'survivor-2',
@@ -99,6 +104,13 @@ export class GameStateService {
       equipped: [PISTOL, null],
       backpack: [PAN, null, null],
       hasSearchedThisTurn: false,
+      skillTree: SURVIVOR_SKILL_TREES['survivor-2'],
+      unlockedSkills: [
+        ...SURVIVOR_SKILL_TREES['survivor-2'].BLUE,
+        ...SURVIVOR_SKILL_TREES['survivor-2'].YELLOW,
+      ],
+      pendingLevelUpTier: null,
+      freeCombatActionUsedThisTurn: false,
     },
   ]);
   readonly zombies = signal<Zombie[]>([
@@ -109,7 +121,7 @@ export class GameStateService {
   readonly equipmentDeck = signal<Weapon[]>([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
   readonly activeSurvivorId = signal('survivor-1');
   readonly targetingMode = signal<TargetingMode | null>(null);
-  readonly pendingSearchWeapon = signal<Weapon | null>(null);
+  readonly pendingFoundItem = signal<Weapon | null>(null);
   readonly actionHistory = signal<GameSnapshot[]>([]);
   readonly combatLog = signal<CombatLogEntry[]>([
     { id: 1, turn: 1, message: 'El equipo ha entrado en el Sector 4.' },
@@ -130,7 +142,7 @@ export class GameStateService {
         equipmentDeck: this.equipmentDeck(),
         activeSurvivorId: this.activeSurvivorId(),
         combatLog: this.combatLog(),
-        pendingSearchWeapon: this.pendingSearchWeapon(),
+        pendingFoundItem: this.pendingFoundItem(),
       };
 
       if (this.status() !== 'START') {
@@ -146,6 +158,18 @@ export class GameStateService {
   );
   readonly nextUndoAction = computed(
     () => this.actionHistory().at(-1)?.actionDescription ?? null,
+  );
+  readonly survivorNeedingLevelUp = computed(
+    () => this.survivors().find((survivor) => survivor.pendingLevelUpTier !== null) ?? null,
+  );
+  readonly nearbySurvivor = computed(
+    () =>
+      this.survivors().find(
+        (survivor) =>
+          survivor.id !== this.activeSurvivorId() &&
+          survivor.zoneId === this.activeSurvivor().zoneId &&
+          survivor.hp > 0,
+      ) ?? null,
   );
 
   readonly adjacentMoveCosts = computed(() => {
@@ -222,12 +246,13 @@ export class GameStateService {
 
   returnToMenu(): void {
     this.actionHistory.set([]);
-    this.pendingSearchWeapon.set(null);
+    this.pendingFoundItem.set(null);
     this.status.set('START');
     this.phase.set('PLAYERS');
   }
 
   activateSurvivor(survivorId: string): void {
+    if (this.survivorNeedingLevelUp()) return;
     this.cancelTargeting();
     if (this.survivors().some((survivor) => survivor.id === survivorId)) {
       this.activeSurvivorId.set(survivorId);
@@ -239,7 +264,8 @@ export class GameStateService {
     const isEquipped = survivor.equipped.some((item) => item?.id === weapon.id);
     if (
       !isEquipped ||
-      survivor.actionsLeft < 1 ||
+      (survivor.actionsLeft < 1 && !this.hasAvailableFreeCombatAction(survivor)) ||
+      this.survivorNeedingLevelUp() !== null ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
     ) {
@@ -270,12 +296,13 @@ export class GameStateService {
     backpack: (Weapon | null)[],
   ): boolean {
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
-    const resolvesPendingSearch = this.pendingSearchWeapon() !== null;
+    const resolvesPendingSearch = this.pendingFoundItem() !== null;
     if (
       !survivor ||
       (!resolvesPendingSearch && survivor.actionsLeft < 1) ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING' ||
+      this.survivorNeedingLevelUp() !== null ||
       backpack.length !== 3
     ) {
       return false;
@@ -296,7 +323,7 @@ export class GameStateService {
           : candidate,
       ),
     );
-    if (resolvesPendingSearch) this.pendingSearchWeapon.set(null);
+    if (resolvesPendingSearch) this.pendingFoundItem.set(null);
     this.addCombatLog(`${survivor.name} reorganiza su inventario.`);
     return true;
   }
@@ -305,6 +332,7 @@ export class GameStateService {
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
     if (
       !survivor ||
+      this.survivorNeedingLevelUp() !== null ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
     ) {
@@ -350,6 +378,7 @@ export class GameStateService {
     const survivor = this.activeSurvivor();
     if (
       !survivor ||
+      this.survivorNeedingLevelUp() !== null ||
       survivor.actionsLeft < 1 ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
@@ -388,11 +417,21 @@ export class GameStateService {
     return true;
   }
 
-  spendAction(survivorId: string, actionDescription = 'realizar una acción'): boolean {
+  spendAction(
+    survivorId: string,
+    actionDescription = 'realizar una acción',
+    free = false,
+  ): boolean {
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    const usesFreeCombatAction =
+      free &&
+      actionDescription.startsWith('atacar con ') &&
+      survivor !== undefined &&
+      this.hasAvailableFreeCombatAction(survivor);
     if (
       !survivor ||
-      survivor.actionsLeft < 1 ||
+      (!usesFreeCombatAction && survivor.actionsLeft < 1) ||
+      this.survivorNeedingLevelUp() !== null ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
     ) {
@@ -403,17 +442,34 @@ export class GameStateService {
     this.survivors.update((survivors) =>
       survivors.map((candidate) =>
         candidate.id === survivorId
-          ? { ...candidate, actionsLeft: candidate.actionsLeft - 1 }
+          ? {
+              ...candidate,
+              actionsLeft: usesFreeCombatAction
+                ? candidate.actionsLeft
+                : candidate.actionsLeft - 1,
+              freeCombatActionUsedThisTurn:
+                usesFreeCombatAction
+                  ? true
+                  : candidate.freeCombatActionUsedThisTurn,
+            }
           : candidate,
       ),
     );
     return true;
   }
 
+  hasAvailableFreeCombatAction(survivor: Survivor): boolean {
+    return (
+      survivor.unlockedSkills.some((skill) => skill.id === 'FREE_COMBAT_ACTION') &&
+      !survivor.freeCombatActionUsedThisTurn
+    );
+  }
+
   makeNoise(): boolean {
     const survivor = this.activeSurvivor();
     if (
       !survivor ||
+      this.survivorNeedingLevelUp() !== null ||
       survivor.actionsLeft < 1 ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
@@ -443,14 +499,16 @@ export class GameStateService {
   searchBuilding(): Weapon | null {
     const survivor = this.activeSurvivor();
     const zone = this.zones().find((candidate) => candidate.id === survivor.zoneId);
+    const freeSearch = survivor.unlockedSkills.some((skill) => skill.id === 'FREE_SEARCH');
     if (
       !survivor ||
+      this.survivorNeedingLevelUp() !== null ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING' ||
       !zone ||
       zone.type !== 'BUILDING' ||
       survivor.hasSearchedThisTurn ||
-      survivor.actionsLeft < 1 ||
+      (!freeSearch && survivor.actionsLeft < 1) ||
       this.zombies().some((zombie) => zombie.zoneId === zone.id)
     ) {
       return null;
@@ -485,26 +543,154 @@ export class GameStateService {
           ...candidate,
           equipped,
           backpack,
-          actionsLeft: candidate.actionsLeft - 1,
+          actionsLeft: freeSearch ? candidate.actionsLeft : candidate.actionsLeft - 1,
           hasSearchedThisTurn: true,
         };
       }),
     );
 
-    if (destination === 'pending') this.pendingSearchWeapon.set(foundWeapon);
+    if (destination === 'pending') this.pendingFoundItem.set(foundWeapon);
     const resultText = destination === 'hand'
       ? `la equipa en la mano ${equippedIndex + 1}`
       : destination === 'backpack'
         ? 'la guarda en la mochila'
         : 'no tiene espacio y debe reorganizar el inventario';
-    this.addCombatLog(`${survivor.name} busca, encuentra ${foundWeapon.name} y ${resultText}.`);
+    this.addCombatLog(
+      `${survivor.name} busca${freeSearch ? ' sin gastar acción' : ''}, encuentra ${foundWeapon.name} y ${resultText}.`,
+    );
     return foundWeapon;
   }
 
-  beginZombiePhase(): void {
+  chooseLevelUpSkill(survivorId: string, skillId: SkillId): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    const tier = survivor?.pendingLevelUpTier;
+    const selectedSkill = tier
+      ? survivor.skillTree[tier].find((skill) => skill.id === skillId)
+      : undefined;
+    if (!survivor || !tier || !selectedSkill) return false;
+
+    const pendingLevelUpTier =
+      tier === 'ORANGE' && survivor.xp >= 43
+        ? 'RED'
+        : null;
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivorId
+          ? {
+              ...candidate,
+              unlockedSkills: [...candidate.unlockedSkills, selectedSkill],
+              pendingLevelUpTier,
+            }
+          : candidate,
+      ),
+    );
+    this.addCombatLog(`${survivor.name} desbloquea ${selectedSkill.name}.`);
+    return true;
+  }
+
+  addExperience(survivorId: string, amount: number): void {
+    if (amount <= 0) return;
+    this.survivors.update((survivors) =>
+      survivors.map((survivor) => {
+        if (survivor.id !== survivorId) return survivor;
+
+        const xp = survivor.xp + amount;
+        const unlockedSkills = [...survivor.unlockedSkills];
+        const reachedYellow =
+          xp >= 7 && !unlockedSkills.some((unlocked) => unlocked.tier === 'YELLOW');
+        if (reachedYellow) unlockedSkills.push(...survivor.skillTree.YELLOW);
+        const pendingLevelUpTier =
+          survivor.pendingLevelUpTier ??
+          (xp >= 19 && !unlockedSkills.some((unlocked) => unlocked.tier === 'ORANGE')
+            ? 'ORANGE'
+            : xp >= 43 && !unlockedSkills.some((unlocked) => unlocked.tier === 'RED')
+              ? 'RED'
+              : null);
+
+        return {
+          ...survivor,
+          xp,
+          unlockedSkills,
+          pendingLevelUpTier,
+          actionsLeft: reachedYellow ? survivor.actionsLeft + 1 : survivor.actionsLeft,
+        };
+      }),
+    );
+  }
+
+  commitTrade(
+    survivorId: string,
+    partnerId: string,
+    survivorSlots: (Weapon | null)[],
+    partnerSlots: (Weapon | null)[],
+  ): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    const partner = this.survivors().find((candidate) => candidate.id === partnerId);
+    if (
+      !survivor ||
+      !partner ||
+      survivorId !== this.activeSurvivorId() ||
+      survivor.zoneId !== partner.zoneId ||
+      survivorSlots.length !== 5 ||
+      partnerSlots.length !== 5 ||
+      survivor.actionsLeft < 1 ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING' ||
+      this.survivorNeedingLevelUp() !== null
+    ) {
+      return false;
+    }
+
+    const inventoryIds = (weapons: (Weapon | null)[]) =>
+      weapons
+        .filter((weapon): weapon is Weapon => weapon !== null)
+        .map((weapon) => weapon.id)
+        .sort();
+    const originalIds = inventoryIds([
+      ...survivor.equipped,
+      ...survivor.backpack,
+      ...partner.equipped,
+      ...partner.backpack,
+    ]);
+    const updatedIds = inventoryIds([...survivorSlots, ...partnerSlots]);
+    if (
+      originalIds.length !== updatedIds.length ||
+      originalIds.some((id, index) => id !== updatedIds[index])
+    ) {
+      return false;
+    }
+
+    this.recordActionSnapshot('intercambiar objetos');
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) => {
+        if (candidate.id === survivorId) {
+          return {
+            ...candidate,
+            equipped: [survivorSlots[0], survivorSlots[1]],
+            backpack: survivorSlots.slice(2),
+            actionsLeft: candidate.actionsLeft - 1,
+          };
+        }
+        if (candidate.id === partnerId) {
+          return {
+            ...candidate,
+            equipped: [partnerSlots[0], partnerSlots[1]],
+            backpack: partnerSlots.slice(2),
+          };
+        }
+        return candidate;
+      }),
+    );
+    this.addCombatLog(`${survivor.name} intercambia objetos con ${partner.name}.`);
+    return true;
+  }
+
+  beginZombiePhase(): boolean {
+    if (this.survivorNeedingLevelUp()) return false;
     this.cancelTargeting();
     this.actionHistory.set([]);
     this.phase.set('ZOMBIES');
+    return true;
   }
 
   undoLastAction(): boolean {
@@ -522,7 +708,7 @@ export class GameStateService {
     this.objectiveCollected.set(snapshot.objectiveCollected);
     this.status.set(snapshot.status);
     this.activeSurvivorId.set(snapshot.activeSurvivorId);
-    this.pendingSearchWeapon.set(structuredClone(snapshot.pendingSearchWeapon));
+    this.pendingFoundItem.set(structuredClone(snapshot.pendingFoundItem));
     this.cancelTargeting();
     this.addCombatLog(`Acción deshecha: ${snapshot.actionDescription}.`);
     return true;
@@ -588,6 +774,7 @@ export class GameStateService {
         ...survivor,
         actionsLeft: survivor.xp >= 7 ? 4 : 3,
         hasSearchedThisTurn: false,
+        freeCombatActionUsedThisTurn: false,
       })),
     );
 
@@ -620,7 +807,7 @@ export class GameStateService {
       objectiveCollected: this.objectiveCollected(),
       status: this.status(),
       activeSurvivorId: this.activeSurvivorId(),
-      pendingSearchWeapon: this.pendingSearchWeapon(),
+      pendingFoundItem: this.pendingFoundItem(),
     });
     this.actionHistory.update((history) => [...history, snapshot]);
   }
@@ -628,7 +815,7 @@ export class GameStateService {
   resetGame(): void {
     this.cancelTargeting();
     this.actionHistory.set([]);
-    this.pendingSearchWeapon.set(null);
+    this.pendingFoundItem.set(null);
     this.turn.set(1);
     this.phase.set('PLAYERS');
     this.status.set('PLAYING');
@@ -664,6 +851,10 @@ export class GameStateService {
         equipped: [PAN, CROWBAR],
         backpack: [PISTOL, null, null],
         hasSearchedThisTurn: false,
+        skillTree: SURVIVOR_SKILL_TREES['survivor-1'],
+        unlockedSkills: [...SURVIVOR_SKILL_TREES['survivor-1'].BLUE],
+        pendingLevelUpTier: null,
+        freeCombatActionUsedThisTurn: false,
       },
       {
         id: 'survivor-2',
@@ -676,6 +867,13 @@ export class GameStateService {
         equipped: [PISTOL, null],
         backpack: [PAN, null, null],
         hasSearchedThisTurn: false,
+        skillTree: SURVIVOR_SKILL_TREES['survivor-2'],
+        unlockedSkills: [
+          ...SURVIVOR_SKILL_TREES['survivor-2'].BLUE,
+          ...SURVIVOR_SKILL_TREES['survivor-2'].YELLOW,
+        ],
+        pendingLevelUpTier: null,
+        freeCombatActionUsedThisTurn: false,
       },
     ]);
   }
@@ -698,6 +896,7 @@ export class GameStateService {
         equipmentDeck: Weapon[];
         activeSurvivorId: string;
         combatLog: CombatLogEntry[];
+        pendingFoundItem?: Weapon | null;
         pendingSearchWeapon?: Weapon | null;
       };
 
@@ -708,12 +907,27 @@ export class GameStateService {
       this.objectiveCollected.set(saved.objectiveCollected);
       this.zombieStock.set(saved.zombieStock);
       this.zones.set(saved.zones);
-      this.survivors.set(saved.survivors);
+      this.survivors.set(
+        saved.survivors.map((survivor) => {
+          const skillTree =
+            SURVIVOR_SKILL_TREES[survivor.id] ?? SURVIVOR_SKILL_TREES['survivor-1'];
+          return {
+            ...survivor,
+            skillTree,
+            unlockedSkills: survivor.unlockedSkills ?? [
+              ...skillTree.BLUE,
+              ...(survivor.xp >= 7 ? skillTree.YELLOW : []),
+            ],
+            pendingLevelUpTier: survivor.pendingLevelUpTier ?? null,
+            freeCombatActionUsedThisTurn: survivor.freeCombatActionUsedThisTurn ?? false,
+          };
+        }),
+      );
       this.zombies.set(saved.zombies);
       this.equipmentDeck.set(saved.equipmentDeck);
       this.activeSurvivorId.set(saved.activeSurvivorId);
       this.combatLog.set(saved.combatLog);
-      this.pendingSearchWeapon.set(saved.pendingSearchWeapon ?? null);
+      this.pendingFoundItem.set(saved.pendingFoundItem ?? saved.pendingSearchWeapon ?? null);
     } catch {
       localStorage.removeItem('dead-sector-save');
     }

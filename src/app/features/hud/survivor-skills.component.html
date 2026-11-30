@@ -1,0 +1,85 @@
+@if (survivor(); as current) {
+  <div class="skills-overlay" (click)="required() ? null : closed.emit()">
+    <section
+      class="skills-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="skills-title"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="skills-header">
+        <div>
+          <span>{{ required() ? 'Ascenso de nivel · elección obligatoria' : 'Expediente del superviviente' }}</span>
+          <h2 id="skills-title">{{ current.name }}</h2>
+        </div>
+        @if (!required()) {
+          <button type="button" class="skills-close" aria-label="Cerrar" (click)="closed.emit()">×</button>
+        }
+      </header>
+
+      <div class="survivor-stats">
+        <span><small>Experiencia</small><b>{{ current.xp }} XP</b></span>
+        <span><small>Salud</small><b>{{ current.hp }} / {{ current.maxHp }} HP</b></span>
+        <span><small>Acciones por turno</small><b>{{ current.xp >= 7 ? 4 : 3 }}</b></span>
+      </div>
+
+      @if (required() && current.pendingLevelUpTier; as pendingTier) {
+        <p class="level-up-prompt">
+          Has alcanzado el nivel {{ tierLabel(pendingTier) }}. Elige una habilidad para continuar.
+        </p>
+        <div class="skill-options">
+          @for (skill of current.skillTree[pendingTier]; track skill.id) {
+            <button type="button" class="skill-choice" (click)="skillChosen.emit(skill.id)">
+              <span>{{ skill.name }}</span>
+              <small>{{ skill.description }}</small>
+              <b>Elegir habilidad →</b>
+            </button>
+          }
+        </div>
+      } @else {
+        <section class="skill-section active-skills">
+          <h3>Habilidades activas</h3>
+          <div class="active-skill-list">
+            @for (skill of current.unlockedSkills; track skill.id) {
+              <article class="active-skill">
+                <span class="tier-stamp">{{ tierLabel(skill.tier) }}</span>
+                <div><strong>{{ skill.name }}</strong><small>{{ skill.description }}</small></div>
+              </article>
+            }
+          </div>
+        </section>
+
+        <section class="skill-section skill-progression">
+          <h3>Progresión de habilidades</h3>
+          @for (tier of tiers; track tier) {
+            @if (tier === 'ORANGE' || tier === 'RED') {
+              <div class="tier-row" [class.tier-pending]="current.pendingLevelUpTier === tier">
+                <div class="tier-heading">
+                  <strong>{{ tierLabel(tier) }}</strong>
+                  <span>{{ tierStatus(current, tier) }}</span>
+                </div>
+                <div class="future-skill-list">
+                  @for (skill of current.skillTree[tier]; track skill.id) {
+                    <div class="future-skill" [class.skill-active]="isUnlocked(current, skill.id)">
+                      <b>{{ skill.name }}</b>
+                      <small>{{ skill.description }}</small>
+                      @if (isUnlocked(current, skill.id)) {
+                        <em>Activa</em>
+                      } @else if (tierIsUnlocked(current, tier)) {
+                        <em>No elegida</em>
+                      }
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+          }
+        </section>
+
+        @if (!required()) {
+          <footer><button type="button" class="skills-confirm" (click)="closed.emit()">Cerrar expediente</button></footer>
+        }
+      }
+    </section>
+  </div>
+}

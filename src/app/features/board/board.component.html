@@ -48,8 +48,14 @@
         <span class="attack-marker" aria-hidden="true">OBJETIVO</span>
       }
 
-      @for (survivorName of survivorsInZone(zone.id); track survivorName) {
-        <span class="unit survivor-unit" [attr.title]="survivorName">{{ survivorName.charAt(0) }}</span>
+      @for (survivor of survivorsInZone(zone.id); track survivor.id) {
+        <button
+          type="button"
+          class="unit survivor-unit"
+          [attr.title]="'Inspeccionar a ' + survivor.name"
+          [attr.aria-label]="'Inspeccionar a ' + survivor.name"
+          (click)="inspectSurvivor($event, survivor)"
+        >{{ survivor.name.charAt(0) }}</button>
       }
 
       @if (zombiesInZone(zone.id).length > 0) {

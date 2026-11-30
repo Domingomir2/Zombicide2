@@ -191,6 +191,15 @@
   border: 3px solid #dbe8d5;
   background: #697d63;
   color: #f4f7ef;
+  cursor: pointer;
+  transition: transform .16s, border-color .16s;
+}
+
+.survivor-unit:hover,
+.survivor-unit:focus-visible {
+  transform: scale(1.12);
+  border-color: #d5ef63;
+  outline: 0;
 }
 
 .zombie-stack {

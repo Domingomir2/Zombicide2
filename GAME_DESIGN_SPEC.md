@@ -2,8 +2,11 @@
 
 ## 1. Visión General del Proyecto
 * **Género:** Estrategia táctica por turnos (estilo juego de mesa *Zombicide*).
-* **Plataforma:** Web (100% Client-Side, sin backend).
-* **Stack Tecnológico:** Angular (Standalone Components, Signals para estado reactivo), TypeScript estricto, CSS Grid/Flexbox (o HTML5 Canvas/SVG para el tablero).
+* **Plataforma:** Web Multijugador Cooperativo (100% Client-Side en Angular conectado directamente a **Neon Data API** sin servidor backend intermedio).
+* **Stack Tecnológico:**
+  * **Frontend:** Angular (Standalone Components, Signals para estado reactivo, `HttpClient`), TypeScript estricto, CSS Grid/Flexbox.
+  * **Base de Datos y API (Cloud):** **PostgreSQL en Neon** utilizando **Neon Data API (REST)** para leer y actualizar el estado de la partida directamente desde el navegador mediante peticiones HTTPS (`GET`, `POST`, `PATCH`) con control de concurrencia optimista (`version`).
+
 * **Objetivo:** Crear un juego jugable por fases donde un equipo de supervivientes debe cumplir objetivos en un tablero modular mientras sobrevive a oleadas de zombis controlados por IA.
 
 ---
@@ -19,6 +22,22 @@ Estructura recomendada dentro de `src/app/`:
 * `features/board/`: Componentes visuales del tablero, casillas (zonas), fichas de supervivientes y zombis.
 * `features/hud/`: Panel de control del superviviente activo, inventario, botones de acción y log de eventos.
 
+### Frontend (`src/app/`)
+* `core/models/`: Añadir `multiplayer.models.ts` (`GameSession`, `PlayerSlot`, `WsMessage`).
+* `core/services/`:
+  * `game-state.service.ts`: Mantiene los Signals locales sincronizados con el estado recibido desde el servidor. Cada acción del jugador envía un comando al backend y actualiza el estado global.
+  * `multiplayer-sync.service.ts`: Gestiona la conexión WebSocket con el servidor, creación/unión a salas por código (`roomCode`), reconexión automática y recepción de eventos de otros jugadores en tiempo real.
+
+* `src/environments/`: `environment.ts` con `neonApiUrl` (endpoint REST de Neon Data API) y `neonApiKey` / token público.
+* `core/models/`: Añadir `multiplayer.models.ts` (`GameRecord`, `PlayerAssignment`, `MultiplayerState`).
+* `core/services/`:
+  * `game-state.service.ts`: Mantiene los Signals locales sincronizados con la nube. Cada vez que el jugador local ejecuta una acción, guarda el nuevo estado en Neon y aumenta `version`.
+  * `neon-sync.service.ts`: Servicio Angular (`HttpClient`) encargado de:
+    1. Crear partidas (`POST /games`) y unirse por código de sala (`GET /games?room_code=eq.XXXX`).
+    2. Persistir cambios (`PATCH /games?room_code=eq.XXXX&version=eq.N`) evitando colisiones simultáneas.
+    3. **Sincronización automática (Smart Polling):** Consultar cada `1500ms` (pausado mientras el usuario local está ejecutando una animación) si `version` en Neon es mayor que la versión local para descargar y aplicar los movimientos de otros jugadores en todos los navegadores.
+
+
 ---
 
 ## 3. Reglas y Mecánicas Core (Estilo Zombicide)
@@ -29,15 +48,17 @@ Estructura recomendada dentro de `src/app/`:
 * **Movimiento y Ataque Ortogonal Estricto:** Todas las adyacencias, cálculos de distancia, movimientos y ataques (tanto cuerpo a cuerpo como a distancia) son **estrictamente ortogonales** (Norte, Sur, Este, Oeste). **Está prohibido moverse o atacar en diagonal.**
 * **Línea de Visión (LoS):** En calles es infinita en línea recta ortogonal; dentro de edificios solo alcanza a la zona adyacente ortogonal si hay una puerta abierta.
 
-### 3.2. Supervivientes y Nivel de Peligro
+### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
 * El jugador controla de **2 a 4 supervivientes**.
-* Cada superviviente tiene **3 Acciones por turno** (aumentan al subir de nivel).
-* **Barra de Adrenalina (XP) y Niveles:**
-  * **Azul (0-6 XP):** Nivel inicial (3 acciones).
-  * **Amarillo (7-18 XP):** +1 Acción (4 acciones).
-  * **Naranja (19-42 XP):** Nueva habilidad (ej. +1 dado en combate).
-  * **Rojo (43+ XP):** Habilidad definitiva (ej. +1 daño).
+* Cada superviviente tiene un **árbol de habilidades único** dividido en 4 niveles de peligro:
+  * **Azul (0-6 XP):** Habilidad inicial automática (ej. *Esprintar*, *+1 Acción de Búsqueda gratis*, *Empieza con Katana*).
+  * **Amarillo (7-18 XP):** **+1 Acción** (pasa a 4 acciones por turno, fijo).
+  * **Naranja (19-42 XP):** **Elección de 1 entre 2 habilidades** (ej. *+1 Dado en combate* o *+1 a la tirada de dados*).
+  * **Rojo (43+ XP):** **Elección de 1 entre 3 habilidades definitivas** (ej. *+1 Daño*, *+1 Acción de combate gratis* o *Suerte: repetir tirada*).
+* **Selección al Subir de Nivel:** En el instante en que un superviviente alcanza los umbrales de XP **Naranja (19 XP)** o **Rojo (43 XP)** (y tiene más de una opción disponible), se abre automáticamente un modal de **Subida de Nivel** que pausa el flujo y obliga al jugador a elegir qué habilidad desbloquear para el resto de la partida.
+* **Ficha de Habilidades del Superviviente:** Al hacer clic sobre cualquier superviviente (en el tablero o en su retrato del HUD), se abre una ventana/panel (similar al modal de mochila) que muestra sus estadísticas, las **habilidades ya desbloqueadas** (activas) y las **habilidades bloqueadas/disponibles** para los siguientes niveles con su descripción.
 * *Regla de Oro de Zombicide:* El nivel de aparición de zombis se basa en el superviviente con el **nivel más alto** en el tablero.
+
 
 ### 3.3. Entidades Zombis
 1. **Caminante (Walker):** 1 acción, 1 HP (Daño 1 para matar), 1 XP.
@@ -48,6 +69,11 @@ Estructura recomendada dentro de `src/app/`:
 * **Distinción Visual e Inspección:** En cada zona del tablero, los zombis deben agruparse o mostrarse con iconos/badges distintos según su `ZombieType` (indicando cantidad por tipo). Al hacer hover o clic sobre un zombi (o su icono en el tablero), se debe mostrar un panel o tooltip con sus estadísticas actuales (HP, Acciones, Daño requerido para matarlo y XP que otorga).
 
 ### 3.4. Estructura del Turno (Detalle de Reglas y Acciones)
+* **Búsqueda con Inventario Lleno (Descarte / Reorganización):** Al ejecutar **Buscar** en un edificio sin zombis y robar una carta (`Weapon`), si tanto las 2 manos (`equipped`) como los 3 huecos de mochila (`backpack`) están llenos, se muestra un modal de **"Carta Encontrada (Inventario Lleno)"**. Desde ahí el jugador puede:
+  * Equipar o guardar la nueva carta descartando una existente (o usándola inmediatamente si es un consumible), o
+  * Descartar directamente la carta recién encontrada sin perder su efecto de búsqueda.
+* **Intercambiar Objetos entre Supervivientes (1 Acción):** Si el superviviente activo comparte la **misma zona** (`zoneId`) con otro superviviente, se habilita el botón **"Intercambiar"** en el HUD. Al pulsarlo, se abre una vista dual con los inventarios (`equipped` y `backpack`) de ambos supervivientes, permitiendo mover y reorganizar libremente objetos entre los dos por el coste de **1 única acción** para el superviviente activo al confirmar.
+
 * **Auto-equipar al Buscar:** Al ejecutar la acción **Buscar** en un edificio sin zombis y obtener un arma (`Weapon`), el sistema debe comprobar si el superviviente tiene algún hueco libre (`null`) en sus manos (`equipped` o `equipped`). Si hay espacio libre, se equipa automáticamente en el primer hueco disponible sin gastar acciones adicionales; solo si ambas manos están llenas pasa a la mochila (`backpack`) o abre el modal de inventario si también está llena.
 * **Deshacer Acciones (Undo paso a paso):** Durante la **Fase de Jugadores**, el jugador dispone de un botón **"Deshacer Acción"** en el HUD que revierte las acciones realizadas **una a una en orden inverso** (LIFO) dentro del turno actual (movimientos, apertura de puertas, ataques, reorganización de inventario, búsquedas, ruido). El historial de deshacer se limpia automáticamente al finalizar la Fase de Jugadores e iniciar la Fase de Zombis.
 
@@ -84,6 +110,33 @@ Estructura recomendada dentro de `src/app/`:
   2. **Pila de Deshacer (`GameStateService`):** Mantener un Signal `actionHistory = signal<GameSnapshot[]>([])`. Antes de ejecutar cada acción válida del jugador, clonar de forma inmutable el estado relevante (`structuredClone`) y apilarlo. Implementar `undoLastAction()` para restaurar el último snapshot y actualizar el log. Vaciar `actionHistory` al pasar a la Fase de Zombis.
   3. **Botón en el HUD (`features/hud/`):** Añadir el botón "Deshacer" deshabilitado cuando `actionHistory().length === 0` o fuera de la Fase de Jugadores, mostrando en su tooltip qué acción se va a revertir.
 
+### Fase 3.7: Intercambio entre Supervivientes, Búsqueda Llena y Árbol de Habilidades
+* **Objetivo:** Implementar el comercio entre supervivientes adyacentes, la gestión de inventario lleno al buscar y el sistema progresivo de habilidades estilo Zombicide.
+* **Tareas:**
+  1. **Intercambio entre Supervivientes (`features/hud/` y `GameStateService`):** Detectar mediante un `computed` si hay otro superviviente en la misma `zoneId`. Abrir un modal dual que permita mover items entre `equipped` y `backpack` de ambos personajes gastando 1 acción del personaje activo al guardar.
+  2. **Modal de Carta Encontrada con Inventario Lleno:** Si `search()` roba un objeto y no hay huecos `null` en manos ni mochila, guardar temporalmente `pendingFoundItem` en `GameStateService` y abrir el modal para intercambiar/descartar o usar el objeto.
+  3. **Árbol de Habilidades y Modal de Nivel (`features/hud/` y `CombatService`):** Definir perfiles distintos de `SurvivorSkillTree` para cada personaje. Al sumar XP, detectar cambio de tier (`BLUE` -> `YELLOW` -> `ORANGE` -> `RED`); desbloquear automáticamente `YELLOW` (+1 acción) y abrir modal obligatorio de elección en `ORANGE` y `RED`. Aplicar los modificadores de `unlockedSkills` (`+1 dado`, `+1 daño`, `+1 precisión`, etc.) en `CombatService`.
+  4. **Inspección de Superviviente:** Al hacer clic en un superviviente (en tablero o HUD), abrir el panel con sus habilidades desbloqueadas y futuras opciones por nivel.
+
+### 3.8. Multijugador Cooperativo y Sincronización (Neon Data API)
+* **Salas por Código:** Un jugador crea una partida (generando un `room_code` de 6 caracteres) y la guarda en Neon. Otros jugadores en distintos ordenadores introducen ese código en el Lobby para unirse y reclamar el control de uno o varios supervivientes.
+* **Control por Jugador:** Cada jugador tiene un `playerId` local (guardado en `sessionStorage`) asociado a sus `controlledSurvivorIds`. La interfaz solo permite mover, atacar o gestionar inventario de los supervivientes asignados a ese jugador.
+* **Guardado y Actualización en Tiempo Real (Polling + Control Optimista):**
+  1. **Escritura:** Tras cada acción del jugador local, `NeonSyncService` envía un `PATCH` a la API REST de Neon exigiendo `version = currentVersion` y actualizando `version = currentVersion + 1`, `state` (JSONB) y `players` (JSONB). Si otro jugador escribió milisegundos antes (HTTP `409`/0 filas actualizadas), recarga el último estado de Neon y avisa al usuario.
+  2. **Lectura Continua:** Un bucle reactivo consulta cada `1.5 segundos` los campos `version, state, players` de la sala en Neon. Si `remoteVersion > localVersion`, actualiza automáticamente los Signals de `GameStateService` y refresca el tablero y el log de combate en todos los navegadores conectados.
+* **Esquema SQL requerido en Neon:**
+  ```sql
+  CREATE TABLE games (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    room_code VARCHAR(10) UNIQUE NOT NULL,
+    version INT NOT NULL DEFAULT 1,
+    players JSONB NOT NULL DEFAULT '[]'::jsonb,
+    state JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  ```
+
+
 ---
 
 ## 4. Modelos de Datos Base (TypeScript)
@@ -105,6 +158,31 @@ export interface Weapon {
   canOpenDoors: boolean;
 }
 
+export type SkillId =
+  | 'START_WITH_WEAPON'
+  | 'FREE_SEARCH'
+  | 'PLUS_ONE_ACTION'
+  | 'PLUS_ONE_DICE'
+  | 'PLUS_ONE_TO_HIT'
+  | 'PLUS_ONE_DAMAGE'
+  | 'FREE_COMBAT_ACTION'
+  | 'LUCKY_REROLL';
+
+export interface Skill {
+  id: SkillId;
+  name: string;
+  description: string;
+  tier: DangerLevel;
+}
+
+export interface SurvivorSkillTree {
+  BLUE: Skill[];   // 1 habilidad inicial
+  YELLOW: Skill[]; // 1 habilidad (+1 Acción)
+  ORANGE: Skill[]; // 2 opciones a elegir 1
+  RED: Skill[];    // 3 opciones a elegir 1
+}
+
+// Actualizar la interfaz Survivor con estas propiedades:
 export interface Survivor {
   id: string;
   name: string;
@@ -116,6 +194,9 @@ export interface Survivor {
   equipped: [Weapon | null, Weapon | null]; // 2 manos
   backpack: (Weapon | null)[]; // 3 huecos
   hasSearchedThisTurn: boolean;
+  skillTree: SurvivorSkillTree;
+  unlockedSkills: Skill[];
+  pendingLevelUpTier: DangerLevel | null; // Dispara el modal de selección de habilidad
 }
 
 export interface Zombie {
@@ -168,6 +249,28 @@ export interface GameSnapshot {
   actionDescription: string;
 }
 
+export interface PlayerAssignment {
+  playerId: string;
+  playerName: string;
+  controlledSurvivorIds: string[];
+  lastSeenAt: string;
+}
+
+export interface PersistedGameState extends GameSnapshot {
+  currentPhase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';
+  turnNumber: number;
+  activeSurvivorId: string;
+}
+
+export interface NeonGameRow {
+  id?: string;
+  room_code: string;
+  version: number;
+  players: PlayerAssignment[];
+  state: PersistedGameState;
+  updated_at?: string;
+}
+
 ```
 
 ---
@@ -201,6 +304,14 @@ export interface GameSnapshot {
 * **Mecánica:**
   * **Victoria:** Recoger todos los objetivos y llevar a todos los supervivientes vivos a la zona `EXIT`.
   * **Derrota:** Muere cualquier superviviente (regla clásica hardcore) o se agotan las miniaturas de un tipo de zombi (activación extra).
+
+### Fase 6: Multijugador Cooperativo 100% Frontend con Neon Data API
+* **Objetivo:** Permitir partidas compartidas entre distintos ordenadores sin servidor backend, persistiendo el estado en PostgreSQL (Neon) mediante su API REST y sincronizando los navegadores cada 1.5 segundos.
+* **Tareas:**
+  1. **Configuración y Modelos (`environment.ts` y `multiplayer.models.ts`):** Configurar `neonApiUrl` y las cabeceras de autenticación HTTP, e implementar las interfaces `NeonGameRow`, `PlayerAssignment` y `PersistedGameState`.
+  2. **Servicio de Sincronización (`NeonSyncService`):** Implementar `createGame()`, `joinGame(roomCode)`, `claimSurvivor()`, `pushStateUpdate()` (con validación optimista `version=eq.${currentVersion}`) y el polling periódico cada `1500ms` con RxJS (`interval` + `switchMap` + `filter`) que actualiza `GameStateService` cuando detecta una `version` superior en Neon.
+  3. **Lobby Multijugador (`features/lobby/`):** Pantalla inicial donde el usuario introduce su nombre y elige **Crear Nueva Partida** (muestra el código de sala generado con botón de copiar) o **Unirse con Código**, además de seleccionar qué superviviente(s) controla cada jugador.
+  4. **Restricción de Turno y UI Cooperativa:** Bloquear los controles de acción cuando el superviviente seleccionado pertenezca a otro jugador conectado y mostrar en el HUD quién controla cada superviviente y el indicador de estado de sincronización con la nube.
 
 ---
 

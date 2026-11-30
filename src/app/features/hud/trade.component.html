@@ -1,0 +1,59 @@
+<div class="trade-overlay" (click)="closed.emit()">
+  <section class="trade-dialog" role="dialog" aria-modal="true" aria-labelledby="trade-title" (click)="$event.stopPropagation()">
+    <header>
+      <div>
+        <span>Intercambio · 1 acción de {{ survivor().name }}</span>
+        <h2 id="trade-title">Transferencia de equipo</h2>
+      </div>
+      <button type="button" class="trade-close" aria-label="Cerrar" (click)="closed.emit()">×</button>
+    </header>
+
+    <p class="trade-help">Selecciona dos espacios, incluso entre supervivientes, para intercambiar su contenido. Confirma para aplicar todos los cambios.</p>
+
+    <div class="trade-participants">
+      @for (participant of [
+        { name: survivor().name, slots: survivorSlots(), offset: 0 },
+        { name: partner().name, slots: partnerSlots(), offset: 5 }
+      ]; track participant.offset) {
+        <section class="trade-inventory">
+          <h3>{{ participant.name }}</h3>
+          <div class="trade-hands">
+            @for (weapon of participant.slots.slice(0, 2); track $index) {
+              <button
+                type="button"
+                class="trade-slot"
+                [class.selected]="selectedSlot() === participant.offset + $index"
+                [attr.title]="tooltip(weapon)"
+                (click)="selectSlot(participant.offset + $index)"
+              >
+                <small>MANO {{ $index + 1 }}</small><strong>{{ weapon?.name ?? 'Vacía' }}</strong>
+              </button>
+            }
+          </div>
+          <div class="trade-bag">
+            @for (weapon of participant.slots.slice(2); track $index) {
+              <button
+                type="button"
+                class="trade-slot"
+                [class.selected]="selectedSlot() === participant.offset + $index + 2"
+                [attr.title]="tooltip(weapon)"
+                (click)="selectSlot(participant.offset + $index + 2)"
+              >
+                <small>MOCHILA {{ $index + 1 }}</small><strong>{{ weapon?.name ?? 'Vacía' }}</strong>
+              </button>
+            }
+          </div>
+        </section>
+      }
+    </div>
+
+    <footer>
+      <button type="button" class="cancel-trade" (click)="closed.emit()">Cancelar</button>
+      <button
+        type="button"
+        class="confirm-trade"
+        (click)="confirmed.emit({ survivorSlots: survivorSlots(), partnerSlots: partnerSlots() })"
+      >Confirmar intercambio · gastar 1 acción</button>
+    </footer>
+  </section>
+</div>

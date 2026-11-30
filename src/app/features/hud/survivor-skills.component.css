@@ -1,0 +1,263 @@
+:host {
+  display: contents;
+}
+
+.skills-overlay {
+  position: fixed;
+  z-index: 150;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 20px;
+  background: rgba(7, 10, 8, .82);
+  backdrop-filter: blur(6px);
+}
+
+.skills-dialog {
+  width: min(660px, 100%);
+  max-height: min(88vh, 820px);
+  overflow: auto;
+  border: 1px solid #59634f;
+  background:
+    linear-gradient(135deg, rgba(213,239,99,.055), transparent 38%),
+    #171b18;
+  color: #d8ddd7;
+  box-shadow: 0 30px 90px rgba(0,0,0,.62);
+}
+
+.skills-header,
+.skills-dialog footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px;
+  border-bottom: 1px solid #3b433d;
+}
+
+.skills-header > div > span,
+.skills-section h3,
+.tier-heading span,
+.tier-stamp,
+.survivor-stats small {
+  color: #9aa397;
+  font-size: 9px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+.skills-header h2 {
+  margin: 4px 0 0;
+  font: 800 29px 'Barlow Condensed', sans-serif;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.skills-close {
+  width: 34px;
+  height: 34px;
+  border: 1px solid #4b554b;
+  background: transparent;
+  color: #d8ddd7;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.survivor-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-bottom: 1px solid #343c35;
+}
+
+.survivor-stats span {
+  display: grid;
+  gap: 6px;
+  padding: 14px 20px;
+  border-right: 1px solid #343c35;
+}
+
+.survivor-stats span:last-child {
+  border: 0;
+}
+
+.survivor-stats b {
+  color: #d5ef63;
+  font: 700 16px 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+}
+
+.level-up-prompt {
+  margin: 18px 22px 10px;
+  padding: 12px 14px;
+  border-left: 3px solid #d5ef63;
+  background: rgba(213,239,99,.07);
+  color: #e5e9dd;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.skill-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  padding: 8px 22px 22px;
+}
+
+.skill-choice {
+  min-height: 135px;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 15px;
+  border: 1px solid #687457;
+  background: #222820;
+  color: #d8ddd7;
+  text-align: left;
+  cursor: pointer;
+  transition: background .16s, border-color .16s, transform .16s;
+}
+
+.skill-choice:hover {
+  transform: translateY(-2px);
+  border-color: #d5ef63;
+  background: #2a3224;
+}
+
+.skill-choice > span {
+  font: 700 20px 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+}
+
+.skill-choice small,
+.active-skill small,
+.future-skill small {
+  color: #a7afa8;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.skill-choice b {
+  align-self: end;
+  color: #d5ef63;
+  font-size: 9px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.skill-section {
+  padding: 18px 22px 0;
+}
+
+.skill-section h3 {
+  margin: 0 0 10px;
+  color: #aeb7aa;
+}
+
+.active-skill-list,
+.future-skill-list {
+  display: grid;
+  gap: 7px;
+}
+
+.active-skill {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid #3b433d;
+  background: #1d221e;
+}
+
+.active-skill > div,
+.future-skill {
+  display: grid;
+  gap: 4px;
+}
+
+.active-skill strong,
+.future-skill b {
+  font: 700 15px 'Barlow Condensed', sans-serif;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+}
+
+.tier-stamp {
+  color: #d5ef63;
+}
+
+.tier-row {
+  margin: 8px 0;
+  padding: 11px;
+  border: 1px solid #343c35;
+  background: rgba(29,34,30,.72);
+}
+
+.tier-row.tier-pending {
+  border-color: #d5ef63;
+}
+
+.tier-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+
+.tier-heading strong {
+  color: #e2e8dd;
+  font: 700 15px 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+}
+
+.future-skill-list {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.future-skill {
+  position: relative;
+  padding: 9px;
+  border: 1px solid #303830;
+}
+
+.future-skill.skill-active {
+  border-color: #65704f;
+  background: rgba(213,239,99,.055);
+}
+
+.future-skill em {
+  color: #d5ef63;
+  font-size: 8px;
+  font-style: normal;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.skills-dialog footer {
+  justify-content: flex-end;
+  margin-top: 18px;
+  border-top: 1px solid #3b433d;
+  border-bottom: 0;
+}
+
+.skills-confirm {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid #d5ef63;
+  background: #d5ef63;
+  color: #171a16;
+  font-weight: 700;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+@media (max-width: 520px) {
+  .survivor-stats span {
+    padding: 12px 9px;
+  }
+
+  .survivor-stats small {
+    font-size: 8px;
+  }
+}

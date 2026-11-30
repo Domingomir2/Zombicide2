@@ -20,7 +20,7 @@
           [class.selected]="selectedMissionId() === mission.id"
           (click)="selectedMissionId.set(mission.id)"
         >
-          <span>{{ mission.difficulty }}</span>
+          <span>{{ dangerLabel(mission.difficulty) }}</span>
           <div>
             <strong>{{ mission.name }}</strong>
             <p>{{ mission.description }}</p>
@@ -51,7 +51,7 @@
     <div class="turn-status">
       <div><span>Turno</span><b>{{ state.turn() }}</b></div>
       <div><span>Fase</span><b>{{ state.phase() === 'PLAYERS' ? 'Jugadores' : state.phase() === 'ZOMBIES' ? 'Zombis' : 'Final' }}</b></div>
-      <div class="danger"><span>Peligro</span><b>{{ state.dangerLevel() }}</b></div>
+      <div class="danger"><span>Peligro</span><b>{{ dangerLabel(state.dangerLevel()) }}</b></div>
     </div>
   </header>
 
@@ -62,7 +62,7 @@
         <button
           class="survivor-card"
           [class.active]="survivor.id === state.activeSurvivorId()"
-          (click)="state.activateSurvivor(survivor.id)"
+          (click)="inspectFromHud(survivor.id)"
           type="button"
         >
           <span class="portrait">{{ survivor.name.charAt(0) }}</span>
@@ -94,6 +94,7 @@
       <div class="board-viewport" (wheel)="onBoardWheel($event)">
         <app-board
           [zoom]="boardZoom()"
+          (survivorSelected)="inspectSurvivor($event)"
           [style.width.px]="724 * boardZoom() / 100"
           [style.height.px]="768 * boardZoom() / 100"
         />
@@ -102,14 +103,14 @@
 
     <aside class="loadout-panel panel">
       <div class="panel-heading"><span>02</span><h2>Activo</h2></div>
-      <div class="active-profile">
+      <button type="button" class="active-profile profile-button" (click)="inspectSurvivor(state.activeSurvivorId())">
         <span class="large-portrait">{{ state.activeSurvivor().name.charAt(0) }}</span>
         <div>
           <small>Superviviente</small>
           <h3>{{ state.activeSurvivor().name }}</h3>
-          <p>{{ state.activeSurvivor().xp }} XP / {{ state.dangerLevel() }}</p>
+          <p>{{ state.activeSurvivor().xp }} XP / {{ dangerLabel(state.dangerLevel()) }}</p>
         </div>
-      </div>
+      </button>
 
       <div class="equipment">
         <h4>Equipo equipado</h4>
@@ -176,6 +177,16 @@
         >
           Reorganizar inventario
         </button>
+        @if (state.nearbySurvivor(); as partner) {
+          <button
+            class="action-button trade"
+            type="button"
+            [disabled]="state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null"
+            (click)="tradeOpen.set(true)"
+          >
+            Intercambiar con {{ partner.name }}
+          </button>
+        }
         <button
           class="action-button undo"
           type="button"
@@ -188,7 +199,7 @@
       </div>
       <app-inventory
         [open]="inventoryOpen()"
-        [pendingWeapon]="state.pendingSearchWeapon()"
+        [pendingWeapon]="state.pendingFoundItem()"
         (closed)="inventoryOpen.set(false)"
       />
 
@@ -213,6 +224,28 @@
     </div>
   </footer>
 </main>
+}
+
+@if (state.survivorNeedingLevelUp(); as levelUpSurvivor) {
+  <app-survivor-skills
+    [survivor]="levelUpSurvivor"
+    [required]="true"
+    (skillChosen)="chooseLevelUpSkill($event)"
+  />
+} @else if (inspectedSurvivor(); as survivor) {
+  <app-survivor-skills
+    [survivor]="survivor"
+    (closed)="inspectedSurvivorId.set(null)"
+  />
+}
+
+@if (tradeOpen() && state.nearbySurvivor(); as partner) {
+  <app-trade
+    [survivor]="state.activeSurvivor()"
+    [partner]="partner"
+    (closed)="tradeOpen.set(false)"
+    (confirmed)="confirmTrade($event)"
+  />
 }
 
 @if (state.status() === 'VICTORY' || state.status() === 'DEFEAT') {

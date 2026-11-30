@@ -39,5 +39,5 @@ export interface GameSnapshot {
   objectiveCollected: boolean;
   status: GameStatus;
   activeSurvivorId: string;
-  pendingSearchWeapon: Weapon | null;
+  pendingFoundItem: Weapon | null;
 }

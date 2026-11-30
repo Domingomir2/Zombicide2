@@ -1,8 +1,8 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, inject, input, output, signal } from '@angular/core';
 import { CombatService } from '../../core/services/combat.service';
 import type { Zone } from '../../core/models/board.models';
 import { ZOMBIE_CATALOG } from '../../core/models/entity.models';
-import type { Zombie } from '../../core/models/entity.models';
+import type { Survivor, Zombie } from '../../core/models/entity.models';
 import type { ZombieType } from '../../core/models/game.models';
 import { BoardService } from '../../core/services/board.service';
 import { GameStateService } from '../../core/services/game-state.service';
@@ -19,12 +19,17 @@ export class BoardComponent {
   protected readonly combat = inject(CombatService);
   protected readonly inspectedZombieId = signal<string | null>(null);
   readonly zoom = input(100);
+  readonly survivorSelected = output<string>();
 
-  protected survivorsInZone(zoneId: string): string[] {
+  protected survivorsInZone(zoneId: string): Survivor[] {
     return this.state
       .survivors()
-      .filter((survivor) => survivor.zoneId === zoneId)
-      .map((survivor) => survivor.name);
+      .filter((survivor) => survivor.zoneId === zoneId);
+  }
+
+  protected inspectSurvivor(event: MouseEvent, survivor: Survivor): void {
+    event.stopPropagation();
+    this.survivorSelected.emit(survivor.id);
   }
 
   protected zombieCountInZone(zoneId: string): number {

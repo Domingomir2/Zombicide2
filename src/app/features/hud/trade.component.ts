@@ -1,0 +1,62 @@
+import { Component, effect, input, output, signal } from '@angular/core';
+import type { Weapon } from '../../core/models/card.models';
+import type { Survivor } from '../../core/models/entity.models';
+
+@Component({
+  selector: 'app-trade',
+  standalone: true,
+  templateUrl: './trade.component.html',
+  styleUrl: './trade.component.css',
+})
+export class TradeComponent {
+  readonly survivor = input.required<Survivor>();
+  readonly partner = input.required<Survivor>();
+  readonly closed = output<void>();
+  readonly confirmed = output<{
+    survivorSlots: (Weapon | null)[];
+    partnerSlots: (Weapon | null)[];
+  }>();
+  protected readonly survivorSlots = signal<(Weapon | null)[]>([]);
+  protected readonly partnerSlots = signal<(Weapon | null)[]>([]);
+  protected readonly selectedSlot = signal<number | null>(null);
+
+  constructor() {
+    effect(() => {
+      this.survivorSlots.set([...this.survivor().equipped, ...this.survivor().backpack]);
+      this.partnerSlots.set([...this.partner().equipped, ...this.partner().backpack]);
+      this.selectedSlot.set(null);
+    });
+  }
+
+  protected selectSlot(slotIndex: number): void {
+    const selected = this.selectedSlot();
+    if (selected === null) {
+      this.selectedSlot.set(slotIndex);
+      return;
+    }
+    if (selected === slotIndex) {
+      this.selectedSlot.set(null);
+      return;
+    }
+
+    const nextSurvivor = [...this.survivorSlots()];
+    const nextPartner = [...this.partnerSlots()];
+    const getWeapon = (index: number) => index < 5
+      ? nextSurvivor[index]
+      : nextPartner[index - 5];
+    const firstWeapon = getWeapon(selected);
+    const secondWeapon = getWeapon(slotIndex);
+    if (selected < 5) nextSurvivor[selected] = secondWeapon;
+    else nextPartner[selected - 5] = secondWeapon;
+    if (slotIndex < 5) nextSurvivor[slotIndex] = firstWeapon;
+    else nextPartner[slotIndex - 5] = firstWeapon;
+    this.survivorSlots.set(nextSurvivor);
+    this.partnerSlots.set(nextPartner);
+    this.selectedSlot.set(null);
+  }
+
+  protected tooltip(weapon: Weapon | null): string {
+    if (!weapon) return 'Espacio vacío';
+    return `${weapon.name} · Rango ${weapon.range[0]}-${weapon.range[1]} · ${weapon.dice} dado(s) · Precisión ${weapon.accuracy}+ · Daño ${weapon.damage}`;
+  }
+}

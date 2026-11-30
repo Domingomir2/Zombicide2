@@ -13,7 +13,10 @@ export class AiDirectorService {
   async executeZombiePhase(): Promise<void> {
     if (this.isRunning()) return;
     this.isRunning.set(true);
-    this.state.beginZombiePhase();
+    if (!this.state.beginZombiePhase()) {
+      this.isRunning.set(false);
+      return;
+    }
     this.state.addCombatLog('Fase de zombis iniciada.');
 
     const zombies = [...this.state.zombies()];
