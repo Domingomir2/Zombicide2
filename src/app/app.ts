@@ -10,7 +10,7 @@ import { InventoryComponent } from './features/hud/inventory.component';
 import { SurvivorSkillsComponent } from './features/hud/survivor-skills.component';
 import { TradeComponent } from './features/hud/trade.component';
 import { LobbyComponent } from './features/lobby/lobby.component';
-import { NeonSyncService } from './core/services/neon-sync.service';
+import { SupabaseSyncService } from './core/services/supabase-sync.service';
 
 @Component({
   selector: 'app-root',
@@ -22,7 +22,7 @@ export class App {
   protected readonly state = inject(GameStateService);
   private readonly combat = inject(CombatService);
   protected readonly aiDirector = inject(AiDirectorService);
-  protected readonly neonSync = inject(NeonSyncService);
+  protected readonly supabaseSync = inject(SupabaseSyncService);
   protected readonly selectedWeapon = signal<Weapon | null>(null);
   protected readonly boardZoom = signal(100);
   protected readonly inventoryOpen = signal(false);
@@ -57,7 +57,7 @@ export class App {
   protected inspectFromHud(survivorId: string): void {
     if (this.state.survivorNeedingLevelUp()) return;
     this.state.activateSurvivor(survivorId);
-    this.inspectedSurvivorId.set(survivorId);
+    //this.inspectedSurvivorId.set(survivorId);
   }
 
   protected inspectSurvivor(survivorId: string): void {
@@ -153,16 +153,15 @@ export class App {
   }
 
   protected async executeZombiePhase(): Promise<void> {
-    this.neonSync.pausePolling(true);
+    this.supabaseSync.pausePolling(true);
     try {
       await this.aiDirector.executeZombiePhase();
     } finally {
-      this.neonSync.pausePolling(false);
+      this.supabaseSync.pausePolling(false);
     }
   }
 
   protected resetToMenu(): void {
-    if (this.neonSync.isInSession()) this.neonSync.leaveSession();
     this.state.clearSavedGame();
     this.state.returnToMenu();
   }

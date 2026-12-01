@@ -167,6 +167,27 @@
   border-color: #d5ef63;
 }
 
+.auth-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 18px 0 10px;
+}
+
+.auth-actions {
+  display: grid;
+  grid-template-columns: 1fr 118px;
+  gap: 9px;
+  margin-bottom: 18px;
+}
+
+.auth-signout {
+  margin: 14px 0;
+  border-color: #687365;
+  background: #252b25;
+  color: #d8ddd7;
+}
+
 .lobby-actions {
   display: grid;
   gap: 15px;
