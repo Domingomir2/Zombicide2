@@ -63,7 +63,7 @@ export class BoardComponent {
   }
 
   protected isAttackZone(zoneId: string): boolean {
-    return this.attackZoneIds().includes(zoneId);
+    return this.state.canControlActiveSurvivor() && this.attackZoneIds().includes(zoneId);
   }
 
   protected onZombieClick(event: MouseEvent, zombie: Zombie): void {
@@ -71,6 +71,7 @@ export class BoardComponent {
     const targeting = this.state.targetingMode();
 
     if (targeting?.stage === 'ZOMBIE' && targeting.zoneId === zombie.zoneId) {
+      if (!this.state.canControlActiveSurvivor()) return;
       const result = this.combat.resolveTargetedAttack(zombie.id);
       if (!result) {
         this.state.addCombatLog('No se pudo resolver el ataque; comprueba el arma y el objetivo.');
@@ -93,11 +94,13 @@ export class BoardComponent {
   }
 
   protected isValidMovementZone(zoneId: string): boolean {
-    return this.state.validMovementZoneIds().includes(zoneId);
+    return this.state.canControlActiveSurvivor() &&
+      this.state.validMovementZoneIds().includes(zoneId);
   }
 
   protected isUnaffordableMovementZone(zoneId: string): boolean {
-    return this.state.unaffordableMovementZoneIds().includes(zoneId);
+    return this.state.canControlActiveSurvivor() &&
+      this.state.unaffordableMovementZoneIds().includes(zoneId);
   }
 
   protected missingMovementActions(zoneId: string): number {
@@ -113,12 +116,14 @@ export class BoardComponent {
   }
 
   protected canOpenDoors(): boolean {
-    return this.state
+    return this.state.canControlActiveSurvivor() &&
+      this.state
       .activeSurvivor()
       .equipped.some((weapon) => weapon?.canOpenDoors === true);
   }
 
   protected onZoneClick(zone: Zone): void {
+    if (!this.state.canControlActiveSurvivor()) return;
     const targeting = this.state.targetingMode();
     if (targeting?.stage === 'ZONE') {
       this.state.selectTargetZone(zone.id, this.attackZoneIds());

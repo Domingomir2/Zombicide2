@@ -2,10 +2,10 @@
 
 ## 1. Visión General del Proyecto
 * **Género:** Estrategia táctica por turnos (estilo juego de mesa *Zombicide*).
-* **Plataforma:** Web Multijugador Cooperativo (100% Client-Side en Angular conectado directamente a **Neon Data API** sin servidor backend intermedio).
+* **Plataforma:** Web Multijugador Cooperativo (100% Client-Side en Angular conectado directamente a **Supabase** sin servidor backend propio).
 * **Stack Tecnológico:**
   * **Frontend:** Angular (Standalone Components, Signals para estado reactivo, `HttpClient`), TypeScript estricto, CSS Grid/Flexbox.
-  * **Base de Datos y API (Cloud):** **PostgreSQL en Neon** utilizando **Neon Data API (REST)** para leer y actualizar el estado de la partida directamente desde el navegador mediante peticiones HTTPS (`GET`, `POST`, `PATCH`) con control de concurrencia optimista (`version`).
+  * **Base de Datos y API (Cloud):** **PostgreSQL administrado por Supabase** utilizando PostgREST, RPC PostgreSQL atómicas, Auth, Realtime y Row-Level Security (RLS). El navegador usa exclusivamente la clave pública `publishable`/`anon`.
 
 * **Objetivo:** Crear un juego jugable por fases donde un equipo de supervivientes debe cumplir objetivos en un tablero modular mientras sobrevive a oleadas de zombis controlados por IA.
 
@@ -28,14 +28,15 @@ Estructura recomendada dentro de `src/app/`:
   * `game-state.service.ts`: Mantiene los Signals locales sincronizados con el estado recibido desde el servidor. Cada acción del jugador envía un comando al backend y actualiza el estado global.
   * `multiplayer-sync.service.ts`: Gestiona la conexión WebSocket con el servidor, creación/unión a salas por código (`roomCode`), reconexión automática y recepción de eventos de otros jugadores en tiempo real.
 
-* `src/environments/`: `environment.ts` con `neonApiUrl` (endpoint REST de Neon Data API) y `neonApiKey` / token público.
+* `src/environments/`: `environment.ts` con `supabaseUrl`, `supabaseAnonKey` y la configuración de sincronización.
 * `core/models/`: Añadir `multiplayer.models.ts` (`GameRecord`, `PlayerAssignment`, `MultiplayerState`).
 * `core/services/`:
-  * `game-state.service.ts`: Mantiene los Signals locales sincronizados con la nube. Cada vez que el jugador local ejecuta una acción, guarda el nuevo estado en Neon y aumenta `version`.
-  * `neon-sync.service.ts`: Servicio Angular (`HttpClient`) encargado de:
-    1. Crear partidas (`POST /games`) y unirse por código de sala (`GET /games?room_code=eq.XXXX`).
-    2. Persistir cambios (`PATCH /games?room_code=eq.XXXX&version=eq.N`) evitando colisiones simultáneas.
-    3. **Sincronización automática (Smart Polling):** Consultar cada `1500ms` (pausado mientras el usuario local está ejecutando una animación) si `version` en Neon es mayor que la versión local para descargar y aplicar los movimientos de otros jugadores en todos los navegadores.
+  * `game-state.service.ts`: Mantiene los Signals locales sincronizados con la nube. Cada vez que el jugador local ejecuta una acción, invoca una función RPC y aumenta `version` de forma atómica.
+  * `supabase-sync.service.ts`: Servicio Angular basado en `@supabase/supabase-js` encargado de:
+    1. Crear partidas y unirse por código de sala mediante RPC.
+    2. Persistir cambios mediante `update_game_state`, usando `expected_version` para evitar colisiones simultáneas.
+    3. Suscribirse a cambios Realtime de la sala.
+    4. Usar una consulta periódica de respaldo cada `1500ms` solo si Realtime no ha recibido una revisión nueva.
 
 
 ---
@@ -118,23 +119,91 @@ Estructura recomendada dentro de `src/app/`:
   3. **Árbol de Habilidades y Modal de Nivel (`features/hud/` y `CombatService`):** Definir perfiles distintos de `SurvivorSkillTree` para cada personaje. Al sumar XP, detectar cambio de tier (`BLUE` -> `YELLOW` -> `ORANGE` -> `RED`); desbloquear automáticamente `YELLOW` (+1 acción) y abrir modal obligatorio de elección en `ORANGE` y `RED`. Aplicar los modificadores de `unlockedSkills` (`+1 dado`, `+1 daño`, `+1 precisión`, etc.) en `CombatService`.
   4. **Inspección de Superviviente:** Al hacer clic en un superviviente (en tablero o HUD), abrir el panel con sus habilidades desbloqueadas y futuras opciones por nivel.
 
-### 3.8. Multijugador Cooperativo y Sincronización (Neon Data API)
-* **Salas por Código:** Un jugador crea una partida (generando un `room_code` de 6 caracteres) y la guarda en Neon. Otros jugadores en distintos ordenadores introducen ese código en el Lobby para unirse y reclamar el control de uno o varios supervivientes.
-* **Control por Jugador:** Cada jugador tiene un `playerId` local (guardado en `sessionStorage`) asociado a sus `controlledSurvivorIds`. La interfaz solo permite mover, atacar o gestionar inventario de los supervivientes asignados a ese jugador.
-* **Guardado y Actualización en Tiempo Real (Polling + Control Optimista):**
-  1. **Escritura:** Tras cada acción del jugador local, `NeonSyncService` envía un `PATCH` a la API REST de Neon exigiendo `version = currentVersion` y actualizando `version = currentVersion + 1`, `state` (JSONB) y `players` (JSONB). Si otro jugador escribió milisegundos antes (HTTP `409`/0 filas actualizadas), recarga el último estado de Neon y avisa al usuario.
-  2. **Lectura Continua:** Un bucle reactivo consulta cada `1.5 segundos` los campos `version, state, players` de la sala en Neon. Si `remoteVersion > localVersion`, actualiza automáticamente los Signals de `GameStateService` y refresca el tablero y el log de combate en todos los navegadores conectados.
-* **Esquema SQL requerido en Neon:**
+### 3.8. Multijugador Cooperativo, Seguridad RLS y Sincronización (Supabase)
+* **Autenticación obligatoria:** Cada jugador debe tener una sesión Supabase Auth. `auth.uid()` identifica al propietario real de la acción. La clave pública del proyecto puede existir en el navegador, pero nunca una clave `service_role`.
+* **Pertenencia real a la sala:** Las cabeceras personalizadas no son autenticación. La tabla `game_players` relaciona `game_id` con `auth.uid()` y permite que las políticas RLS autoricen lectura y escritura.
+* **Salas y Lobby Cooperativo:**
+  * Antes de entrar al tablero, el jugador pasa por un **Lobby** donde introduce su nombre y elige entre **Crear Sala** (genera código de 6 caracteres mediante RPC) o **Unirse a Sala** (introduce un código existente).
+  * Dentro de la sala de espera (o desde el panel superior en partida), se muestran los jugadores conectados y la lista de supervivientes disponibles para que cada jugador reclame o ceda el control de los supervivientes que manejará.
+* **Control por Jugador:** Cada jugador tiene un `playerId` único guardado en `sessionStorage` asociado a sus `controlledSurvivorIds`. En el tablero y el HUD, solo se pueden ejecutar acciones con los supervivientes asignados al `playerId` local.
+* **Guardado y Sincronización Continua:**
+  1. **Escritura Optimista Atómica:** Tras cada acción válida, `supabase-sync.service.ts` invoca `update_game_state(game_id, expected_version, state)`. La función RPC comprueba `auth.uid()`, pertenencia a la sala y actualiza `version = version + 1` en una única transacción. Si falla por versión obsoleta, descarga el estado remoto, marca conflicto y vuelve a aplicar o rechaza la acción según la operación.
+  2. **Sincronización Realtime:** La aplicación se suscribe al canal de Postgres Changes de la sala (`games.id=eq.<uuid>`). Al recibir una revisión superior, aplica el estado remoto a los Signals. Como respaldo se mantiene Smart Polling cada `1500ms`.
+  3. **Presencia:** Supabase Realtime Presence mantiene jugadores conectados de forma inmediata. La tabla `game_players.last_seen_at` conserva la pertenencia persistente.
+* **Esquema SQL requerido en Supabase:**
   ```sql
-  CREATE TABLE games (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    room_code VARCHAR(10) UNIQUE NOT NULL,
-    version INT NOT NULL DEFAULT 1,
-    players JSONB NOT NULL DEFAULT '[]'::jsonb,
-    state JSONB NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  create table public.games (
+    id uuid primary key default gen_random_uuid(),
+    room_code text not null unique,
+    version bigint not null default 1,
+    state jsonb not null,
+    created_by uuid not null references auth.users(id),
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    constraint games_room_code_format
+      check (room_code ~ '^[A-Z0-9]{6}$')
   );
+
+  create table public.game_players (
+    game_id uuid not null references public.games(id) on delete cascade,
+    user_id uuid not null references auth.users(id) on delete cascade,
+    player_name text not null,
+    controlled_survivor_ids text[] not null default '{}',
+    last_seen_at timestamptz not null default now(),
+    primary key (game_id, user_id)
+  );
+
+  alter table public.games enable row level security;
+  alter table public.game_players enable row level security;
+
+  create policy games_select_member on public.games
+    for select to authenticated
+    using (exists (
+      select 1 from public.game_players gp
+      where gp.game_id = games.id and gp.user_id = auth.uid()
+    ));
+
+  create policy game_players_select_member on public.game_players
+    for select to authenticated
+    using (exists (
+      select 1 from public.game_players own
+      where own.game_id = game_players.game_id
+        and own.user_id = auth.uid()
+    ));
+
+  create or replace function public.update_game_state(
+    p_game_id uuid,
+    p_expected_version bigint,
+    p_state jsonb
+  ) returns table(id uuid, room_code text, version bigint, state jsonb, updated_at timestamptz)
+  language plpgsql security invoker set search_path = public as $$
+  begin
+    return query
+    update public.games g
+    set state = p_state,
+        version = g.version + 1,
+        updated_at = now()
+    where g.id = p_game_id
+      and g.version = p_expected_version
+      and exists (
+        select 1 from public.game_players gp
+        where gp.game_id = g.id and gp.user_id = auth.uid()
+      )
+    returning g.id, g.room_code, g.version, g.state, g.updated_at;
+
+    if not found then
+      raise exception 'conflict_or_forbidden';
+    end if;
+  end;
+  $$;
+
+  revoke all on function public.update_game_state(uuid, bigint, jsonb) from public;
+  grant execute on function public.update_game_state(uuid, bigint, jsonb) to authenticated;
+
+  alter publication supabase_realtime add table public.games;
   ```
+
+  También se deben crear RPC `create_game(p_room_code, p_state)`, `join_game(p_room_code, p_player_name)`, `claim_survivor(p_game_id, p_survivor_id, p_claim)` y `leave_game(p_game_id)`. Todas deben ejecutar dentro de una transacción, validar autenticación y revisar miembros y asignaciones. Las operaciones directas `INSERT`, `UPDATE` y `DELETE` sobre `games` y `game_players` deben quedar prohibidas fuera de RPC; no hay políticas abiertas de escritura para el cliente.
 
 
 ---
@@ -262,7 +331,7 @@ export interface PersistedGameState extends GameSnapshot {
   activeSurvivorId: string;
 }
 
-export interface NeonGameRow {
+export interface SupabaseGameRow {
   id?: string;
   room_code: string;
   version: number;
@@ -305,11 +374,11 @@ export interface NeonGameRow {
   * **Victoria:** Recoger todos los objetivos y llevar a todos los supervivientes vivos a la zona `EXIT`.
   * **Derrota:** Muere cualquier superviviente (regla clásica hardcore) o se agotan las miniaturas de un tipo de zombi (activación extra).
 
-### Fase 6: Multijugador Cooperativo 100% Frontend con Neon Data API
-* **Objetivo:** Permitir partidas compartidas entre distintos ordenadores sin servidor backend, persistiendo el estado en PostgreSQL (Neon) mediante su API REST y sincronizando los navegadores cada 1.5 segundos.
+### Fase 6: Multijugador Cooperativo 100% Frontend con Supabase
+* **Objetivo:** Permitir partidas compartidas entre distintos ordenadores sin servidor backend propio, persistiendo el estado en PostgreSQL (Supabase) mediante Auth, PostgREST/RPC, Realtime y sincronización con respaldo cada 1.5 segundos.
 * **Tareas:**
-  1. **Configuración y Modelos (`environment.ts` y `multiplayer.models.ts`):** Configurar `neonApiUrl` y las cabeceras de autenticación HTTP, e implementar las interfaces `NeonGameRow`, `PlayerAssignment` y `PersistedGameState`.
-  2. **Servicio de Sincronización (`NeonSyncService`):** Implementar `createGame()`, `joinGame(roomCode)`, `claimSurvivor()`, `pushStateUpdate()` (con validación optimista `version=eq.${currentVersion}`) y el polling periódico cada `1500ms` con RxJS (`interval` + `switchMap` + `filter`) que actualiza `GameStateService` cuando detecta una `version` superior en Neon.
+  1. **Configuración y Modelos (`environment.ts` y `multiplayer.models.ts`):** Instalar `@supabase/supabase-js`, configurar `supabaseUrl` y `supabaseAnonKey`, y crear `SupabaseGameRow`, `PlayerAssignment` y `PersistedGameState`.
+  2. **Servicio de Sincronización (`SupabaseSyncService`):** Implementar `createGame()`, `joinGame(roomCode)`, `claimSurvivor()`, `pushStateUpdate()` y suscripciones Realtime. Cada actualización se realizará mediante RPC atómica con `expectedVersion`.
   3. **Lobby Multijugador (`features/lobby/`):** Pantalla inicial donde el usuario introduce su nombre y elige **Crear Nueva Partida** (muestra el código de sala generado con botón de copiar) o **Unirse con Código**, además de seleccionar qué superviviente(s) controla cada jugador.
   4. **Restricción de Turno y UI Cooperativa:** Bloquear los controles de acción cuando el superviviente seleccionado pertenezca a otro jugador conectado y mostrar en el HUD quién controla cada superviviente y el indicador de estado de sincronización con la nube.
 
@@ -320,3 +389,46 @@ export interface NeonGameRow {
 2. Mantén la lógica de reglas pura dentro de los servicios (`BoardService`, `CombatService`) y deja los componentes solo para presentación e interacción UI.
 3. Añade comentarios JSDoc en funciones complejas (como cálculo de Línea de Visión y Pathfinding).
 4. Escribe toda la interfaz de usuario (textos, botones, logs) en **Español**, pero mantén el código (variables, clases, métodos) en **Inglés**.
+
+---
+
+## 7. Migración a Supabase y datos necesarios
+
+### Cambios de diseño
+* Sustituir llamadas REST manuales y cabecera `x-room-code` por el cliente oficial de Supabase.
+* Sustituir el campo `players` JSONB por la tabla relacional `game_players`, vinculada a `auth.uid()` y con clave primaria `(game_id, user_id)`.
+* Conservar `games.state` como JSONB para permitir iteración rápida de la simulación, pero controlar las escrituras con RPC atómicas y `version`.
+* Sustituir el polling exclusivo por Realtime Postgres Changes; mantener polling solo como mecanismo de resiliencia.
+* Sustituir el identificador `sessionStorage` como identidad por Supabase Auth; `playerId` puede ser el `auth.uid()` devuelto por la sesión.
+* Mantener prohibida cualquier API, tabla o bucket de administración con la clave `service_role`.
+
+### Dependencias previstas
+* Instalar `@supabase/supabase-js` en el proyecto Angular.
+* Configurar `src/environments/environment.ts` y, para build de GitHub Pages, variables de entorno o reemplazos de compilación que aporten `supabaseUrl` y la clave pública.
+* No introducir la `service_role_key` en código Angular ni variables públicas.
+
+### Configuración requerida en el proyecto Supabase
+1. Crear las tablas `games` y `game_players` con el SQL de la sección 3.8.
+2. Crear las RPC `create_game`, `join_game`, `claim_survivor`, `leave_game` y `update_game_state`.
+3. Habilitar Supabase Auth y al menos un proveedor compatible (Email/Password para una primera versión).
+4. Activar Realtime para `public.games` y configurar Presence en el canal de sala.
+5. Configurar RLS y desactivar permisos directos de escritura para el usuario `authenticated`, salvo en RPC `SECURITY INVOKER` correctamente protegidas.
+6. Añadir una URL permitida en **Authentication > URL Configuration** para `localhost` y el dominio de GitHub Pages.
+7. Si se usa Supabase Realtime con Realtime Authorization, habilitar la publicación y las políticas necesarias para que solo miembros autenticados reciban cambios.
+
+### Datos que el usuario debe proporcionar
+* URL del proyecto Supabase, por ejemplo `https://<project-ref>.supabase.co`.
+* Clave pública `publishable` o `anon` del proyecto.
+* Confirmación del método de autenticación inicial: Email/Contraseña, magic link, OAuth o invitación sin autenticación.
+* Política de usuario para nombres visibles y baja de salas.
+
+### Qué puede quedar sin datos adicionales
+* El esquema y las funciones pueden diseñarse sin nombres reales ni decisiones finales de UI.
+* El estado de partida (`state`), las reglas de juego y el árbol de habilidades continúan representándose con los modelos TypeScript actuales.
+
+### Criterios de aceptación
+* Un usuario autenticado solo puede crear una sala y convertirse en miembro de ella.
+* Solo miembros autenticados pueden leer o modificar una sala.
+* Dos jugadores no pueden reclamar el mismo superviviente.
+* Dos acciones simultáneas con la misma versión producen un conflicto, no dos escrituras silenciosas.
+* Realtime refleja una revisión nueva en los navegadores participantes.

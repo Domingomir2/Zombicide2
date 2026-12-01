@@ -1,34 +1,45 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { Component, effect, inject, signal } from '@angular/core';
 import { GameStateService } from './core/services/game-state.service';
 import { BoardComponent } from './features/board/board.component';
 import { CombatService } from './core/services/combat.service';
 import { AiDirectorService } from './core/services/ai-director.service';
 import type { Weapon } from './core/models/card.models';
-import type { DangerLevel, Mission } from './core/models/game.models';
+import type { DangerLevel } from './core/models/game.models';
 import type { SkillId, Survivor } from './core/models/entity.models';
 import { InventoryComponent } from './features/hud/inventory.component';
 import { SurvivorSkillsComponent } from './features/hud/survivor-skills.component';
 import { TradeComponent } from './features/hud/trade.component';
+import { LobbyComponent } from './features/lobby/lobby.component';
+import { SupabaseSyncService } from './core/services/supabase-sync.service';
 
 @Component({
   selector: 'app-root',
-  imports: [BoardComponent, InventoryComponent, SurvivorSkillsComponent, TradeComponent],
+  imports: [BoardComponent, InventoryComponent, SurvivorSkillsComponent, TradeComponent, LobbyComponent],
   styleUrl: './app.css',
   templateUrl: './app.html',
 })
-export class App implements OnInit {
+export class App {
   protected readonly state = inject(GameStateService);
   private readonly combat = inject(CombatService);
-  private readonly http = inject(HttpClient);
   protected readonly aiDirector = inject(AiDirectorService);
+  protected readonly supabaseSync = inject(SupabaseSyncService);
   protected readonly selectedWeapon = signal<Weapon | null>(null);
-  protected readonly missions = signal<Mission[]>([]);
-  protected readonly selectedMissionId = signal('sector-4');
   protected readonly boardZoom = signal(100);
   protected readonly inventoryOpen = signal(false);
   protected readonly inspectedSurvivorId = signal<string | null>(null);
   protected readonly tradeOpen = signal(false);
+  protected readonly lobbyOpen = signal(true);
+
+  constructor() {
+    effect(() => {
+      if (
+        this.state.pendingFoundItem() &&
+        this.state.canControlSurvivor(this.state.activeSurvivorId())
+      ) {
+        this.inventoryOpen.set(true);
+      }
+    });
+  }
 
   protected setBoardZoom(delta: number): void {
     this.boardZoom.update((zoom) => Math.min(180, Math.max(60, zoom + delta)));
@@ -39,26 +50,6 @@ export class App implements OnInit {
     this.setBoardZoom(event.deltaY < 0 ? 10 : -10);
   }
 
-  ngOnInit(): void {
-    this.http.get<Mission[]>('missions.json').subscribe({
-      next: (missions) => {
-        this.missions.set(missions);
-        if (missions.length > 0) this.selectedMissionId.set(missions[0].id);
-      },
-      error: () => {
-        this.missions.set([
-          {
-            id: 'sector-4',
-            name: 'Sector 4',
-            description: 'Recupera el transmisor y alcanza el punto de extracción.',
-            objective: 'Objetivo + salida',
-            difficulty: 'YELLOW',
-          },
-        ]);
-      },
-    });
-  }
-
   protected selectWeapon(weapon: Weapon | null): void {
     this.selectedWeapon.set(weapon);
   }
@@ -66,7 +57,7 @@ export class App implements OnInit {
   protected inspectFromHud(survivorId: string): void {
     if (this.state.survivorNeedingLevelUp()) return;
     this.state.activateSurvivor(survivorId);
-    this.inspectedSurvivorId.set(survivorId);
+    //this.inspectedSurvivorId.set(survivorId);
   }
 
   protected inspectSurvivor(survivorId: string): void {
@@ -152,6 +143,7 @@ export class App implements OnInit {
     return (
       this.state.phase() === 'PLAYERS' &&
       this.state.status() === 'PLAYING' &&
+      this.state.canControlActiveSurvivor() &&
       zone?.type === 'BUILDING' &&
       !survivor.hasSearchedThisTurn &&
       (survivor.actionsLeft > 0 || survivor.unlockedSkills.some((skill) => skill.id === 'FREE_SEARCH')) &&
@@ -161,21 +153,28 @@ export class App implements OnInit {
   }
 
   protected async executeZombiePhase(): Promise<void> {
-    await this.aiDirector.executeZombiePhase();
-  }
-
-  protected startSelectedMission(): void {
-    const mission = this.missions().find((candidate) => candidate.id === this.selectedMissionId());
-    if (mission) this.state.startMission(mission);
-  }
-
-  protected continueGame(): void {
-    this.state.continueSavedGame();
-    if (this.state.pendingFoundItem()) this.inventoryOpen.set(true);
+    this.supabaseSync.pausePolling(true);
+    try {
+      await this.aiDirector.executeZombiePhase();
+    } finally {
+      this.supabaseSync.pausePolling(false);
+    }
   }
 
   protected resetToMenu(): void {
     this.state.clearSavedGame();
     this.state.returnToMenu();
+  }
+
+  protected enterBoard(): void {
+    this.lobbyOpen.set(false);
+  }
+
+  protected openLobby(): void {
+    this.lobbyOpen.set(true);
+    this.inventoryOpen.set(false);
+    this.inspectedSurvivorId.set(null);
+    this.tradeOpen.set(false);
+    this.state.cancelTargeting();
   }
 }

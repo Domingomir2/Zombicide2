@@ -1,0 +1,188 @@
+<main class="lobby-shell">
+  <div class="lobby-grid" aria-hidden="true"></div>
+  <header class="lobby-brand">
+    <span class="lobby-mark" aria-hidden="true"></span>
+    <div><p>Protocolo de cuarentena // 04</p><h1>DEAD <strong>SECTOR</strong></h1></div>
+    <span class="network-label"><i></i> Cooperativo · Supabase</span>
+  </header>
+
+  @if (!sync.isInSession()) {
+    <section class="lobby-card">
+      <div class="lobby-intro">
+        <span>Operaciones cooperativas</span>
+        <h2>Forma tu equipo.<br /><strong>Sobrevive en conjunto.</strong></h2>
+        <p>Inicia sesión, comparte una sala con tu equipo y sincroniza el estado en tiempo real.</p>
+      </div>
+
+      @if (!isAuthenticated()) {
+        <div class="auth-grid">
+          <label class="lobby-field">
+            <span>Email</span>
+            <input
+              type="email"
+              autocomplete="email"
+              placeholder="jugador@example.com"
+              [value]="email()"
+              (input)="updateEmail($event)"
+            />
+          </label>
+          <label class="lobby-field">
+            <span>Contraseña</span>
+            <input
+              type="password"
+              minlength="6"
+              autocomplete="current-password"
+              placeholder="Mínimo 6 caracteres"
+              [value]="password()"
+              (input)="updatePassword($event)"
+            />
+          </label>
+        </div>
+        <div class="auth-actions">
+          <button type="button" class="create-room" [disabled]="authBusy()" (click)="signIn()">
+            {{ authBusy() ? 'Conectando…' : 'Iniciar sesión' }}
+          </button>
+          <button type="button" class="join-button" [disabled]="authBusy()" (click)="signUp()">
+            Crear cuenta
+          </button>
+        </div>
+      } @else {
+        <button type="button" class="leave-room auth-signout" [disabled]="authBusy()" (click)="signOut()">
+          Cerrar sesión
+        </button>
+      }
+
+      <label class="lobby-field">
+        <span>Tu Nombre</span>
+        <input
+          type="text"
+          maxlength="32"
+          autocomplete="nickname"
+          placeholder="Ej. Alex"
+          required
+          [value]="playerName()"
+          (input)="updatePlayerName($event)"
+        />
+      </label>
+
+      <label class="lobby-field mission-field">
+        <span>Misión</span>
+        <select [value]="selectedMissionId()" (change)="updateMission($event)">
+          @for (mission of missions(); track mission.id) {
+            <option [value]="mission.id">{{ mission.name }} · {{ mission.objective }}</option>
+          }
+        </select>
+      </label>
+
+      @if (!sync.isConfigured()) {
+        <p class="config-notice" role="status">
+          Las salas en la nube no están configuradas. Comprueba la URL y la clave pública de Supabase en
+          <code>src/environments/environment.ts</code>. Nunca uses la clave <code>service_role</code>.
+        </p>
+      }
+
+      <div class="lobby-actions">
+        <button
+          type="button"
+          class="create-room"
+          [disabled]="busy() || !isAuthenticated() || !sync.isConfigured() || !playerName().trim()"
+          (click)="createRoom()"
+        >{{ busy() ? 'Conectando…' : 'Crear Nueva Partida' }}</button>
+        <div class="join-room">
+          <label class="lobby-field">
+            <span>Unirse con Código</span>
+            <input
+              type="text"
+              maxlength="6"
+              minlength="6"
+              pattern="[A-Za-z0-9]{6}"
+              required
+              autocomplete="off"
+              placeholder="ABC123"
+              [value]="roomCodeInput()"
+              (input)="updateRoomCode($event)"
+            />
+          </label>
+          <button
+            type="button"
+            class="join-button"
+            [disabled]="busy() || !isAuthenticated() || !sync.isConfigured() || !playerName().trim() || roomCodeInput().length !== 6"
+            (click)="joinRoom()"
+          >Unirse con Código</button>
+        </div>
+      </div>
+
+      @if (errorMessage()) {
+        <p class="lobby-error" role="alert">{{ errorMessage() }}</p>
+      }
+
+      <button type="button" class="local-mode" [disabled]="busy()" (click)="startLocalGame()">
+        Jugar en este dispositivo sin conexión
+      </button>
+      @if (state.hasSavedGame()) {
+        <button type="button" class="local-mode" [disabled]="busy()" (click)="continueLocalGame()">
+          Continuar partida local guardada
+        </button>
+      }
+    </section>
+  } @else {
+    <section class="lobby-card assignment-card">
+      <div class="room-heading">
+        <div>
+          <span>Sala cooperativa</span>
+          <h2>{{ sync.roomCode() }}</h2>
+        </div>
+        <button type="button" class="copy-code" (click)="copyRoomCode()">Copiar Código</button>
+      </div>
+      <p class="assignment-help">Controla o libera personajes para repartir el equipo entre los jugadores conectados.</p>
+
+      <div class="survivor-assignments">
+        @for (survivor of state.survivors(); track survivor.id) {
+          <button
+            type="button"
+            class="assignment-option"
+            [class.selected]="isSurvivorControlledByMe(survivor.id)"
+            [class.unavailable]="isSurvivorUnavailable(survivor.id)"
+            [disabled]="busy() || isSurvivorUnavailable(survivor.id)"
+            (click)="toggleSurvivor(survivor.id)"
+          >
+            <span class="assignment-portrait">{{ survivor.name.charAt(0) }}</span>
+            <span class="assignment-copy">
+              <strong>{{ survivor.name }}</strong>
+              <small>{{ survivorOwner(survivor) === 'Sin asignar' ? 'Sin asignar' : 'Controla: ' + survivorOwner(survivor) }}</small>
+            </span>
+            <span class="control-action">
+              {{ isSurvivorControlledByMe(survivor.id) ? 'Liberar' : isSurvivorUnavailable(survivor.id) ? 'Ocupado' : 'Controlar' }}
+            </span>
+          </button>
+        }
+      </div>
+
+      <section class="players-list">
+        <h3>Jugadores conectados</h3>
+        @for (player of sync.players(); track player.playerId) {
+          <div><span>{{ player.playerName }}</span><small>{{ player.controlledSurvivorIds.length }} superviviente(s)</small></div>
+        }
+      </section>
+
+      @if (errorMessage()) {
+        <p class="lobby-error" role="alert">{{ errorMessage() }}</p>
+      }
+
+      <div class="assignment-footer">
+        <button type="button" class="leave-room" [disabled]="busy()" (click)="leaveRoom()">Salir de la sala</button>
+        <button
+          type="button"
+          class="create-room"
+          [disabled]="busy() || state.controlledSurvivorIds().length === 0"
+          (click)="enterGame()"
+        >Entrar al Tablero</button>
+      </div>
+    </section>
+  }
+
+  <footer class="lobby-footer">
+    <span>Estado nube · {{ sync.syncStatus() === 'SYNCING' ? 'Sincronizando' : sync.syncStatus() === 'CONFLICT' ? 'Conflicto' : sync.syncStatus() === 'ERROR' ? 'Error' : sync.isConnected() ? 'Conectado' : 'Sin conexión' }}</span>
+    <span>{{ sync.statusMessage() }}</span>
+  </footer>
+</main>

@@ -1,65 +1,55 @@
 # DeadSector
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.0.
+Aplicación Angular táctica cooperativa.
 
-## Development server
-
-To start a local development server, run:
+## Desarrollo
 
 ```bash
-ng serve
+npm install
+npm start
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+Abre `http://localhost:4200/`.
 
-## Code scaffolding
-
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+## Build
 
 ```bash
-ng generate component component-name
+npm run build
+npm test
 ```
-
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
-
-```bash
-ng generate --help
-```
-
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
 
 ## Publicar en GitHub Pages
 
-El workflow de GitHub Actions en `.github/workflows/deploy.yml` compila y publica la aplicación al subir cambios a `main` o `master`, o al ejecutarlo manualmente desde la pestaña **Actions**.
+El workflow de GitHub Actions compila y publica la aplicación al subir cambios a `main` o `master`, o al ejecutarlo manualmente desde **Actions**.
 
-En GitHub, abre **Settings > Pages** y selecciona **GitHub Actions** como método de publicación. Cuando termine el workflow, la URL de Pages aparecerá en esa sección. El build configura automáticamente la ruta base para repositorios de proyecto y repositorios `usuario.github.io`.
+En GitHub, abre **Settings > Pages** y selecciona GitHub Actions como fuente.
 
-## Running unit tests
+## Multijugador con Supabase
 
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
+La aplicación usa Supabase Auth, PostgreSQL, RPC atómicas y Realtime.
 
-```bash
-ng test
+Las credenciales públicas están configuradas en `src/environments/environment.ts`:
+
+```typescript
+supabaseUrl: 'https://jdoaxfkylgzthymxbvjv.supabase.co',
+supabasePublishableKey: 'sb_publishable_1koqbHZNlmTNK2358U2jcg_t3NmV9_H',
 ```
 
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
+Aplica la migración antes de usar partidas cooperativas:
 
 ```bash
-ng e2e
+supabase db push
 ```
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+La migración está en `supabase/migrations/20261201163000_initial_multiplayer.sql`.
 
-## Additional Resources
+Configura en Supabase:
 
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+1. Habilita Email/Contraseña en **Authentication > Providers**.
+2. Añade `http://localhost:4200` y el dominio de GitHub Pages a **Authentication > URL Configuration**.
+3. Ejecuta la migración.
+4. Activa Realtime para `public.games`.
+
+Las tablas quedan protegidas por RLS y no aceptan escrituras directas desde el navegador. Las operaciones de crear sala, unirse, asignar supervivientes y guardar estado se realizan mediante RPC.
+
+Nunca añadas la clave `service_role` al proyecto Angular ni a GitHub Actions.

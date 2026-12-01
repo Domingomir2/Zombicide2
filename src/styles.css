@@ -22,3 +22,133 @@ body {
 button {
   font: inherit;
 }
+
+.game-shell .turn-status {
+  min-width: 0;
+}
+
+.game-shell .turn-status > div {
+  min-width: 0;
+}
+
+.game-shell .turn-status > div {
+  padding-inline: 7px;
+}
+
+.game-shell .turn-status {
+  grid-template-columns: 55px 90px 78px minmax(118px, 1fr);
+}
+
+.game-shell .turn-status > .cloud-status {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
+}
+
+.cloud-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.cloud-copy span,
+.cloud-copy b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-copy span {
+  font-size: 8px;
+}
+
+.cloud-copy b {
+  margin-top: 0;
+  font-size: 13px;
+}
+
+.lobby-return {
+  flex: 0 0 auto;
+  padding: 4px 7px;
+  border: 1px solid #59634e;
+  background: #20261e;
+  color: #d5ef63;
+  font: 700 8px 'IBM Plex Mono', monospace;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.lobby-return:hover {
+  border-color: #d5ef63;
+  background: #2a3224;
+}
+
+.control-wait-banner {
+  width: 100%;
+  padding: 9px 18px;
+  border-bottom: 1px solid rgba(240, 163, 91, .3);
+  border-left: 3px solid #f0a35b;
+  background: rgba(67, 43, 26, .72);
+  color: #ffd2a1;
+  font-size: 11px;
+  letter-spacing: .04em;
+}
+
+@media (max-width: 420px) {
+  .game-shell .topbar {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .game-shell .cloud-copy b {
+    font-size: 11px;
+  }
+}
+
+@media (min-width: 681px) and (max-width: 980px) {
+  .game-shell .topbar {
+    gap: 12px;
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 680px) {
+  .game-shell .turn-status {
+    width: min(220px, 62vw);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+
+  .game-shell .turn-status .cloud-status {
+    min-width: 0;
+  }
+
+  .game-shell .turn-status .cloud-status .lobby-return {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .game-shell .brand-lockup h1 {
+    font-size: 16px;
+  }
+
+  .game-shell .brand-mark {
+    display: none;
+  }
+
+  .game-shell .turn-status {
+    width: min(176px, 58vw);
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  .game-shell .turn-status > div {
+    padding-inline: 5px;
+  }
+
+  .game-shell .turn-status .cloud-copy span {
+    font-size: 7px;
+  }
+}
