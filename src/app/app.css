@@ -294,10 +294,14 @@
   min-height: 0;
   overflow: hidden;
   display: grid;
-  grid-template-rows: auto 38px minmax(0, 1fr);
+  grid-template-rows: 38px minmax(0, 1fr);
   background:
     linear-gradient(135deg, rgba(213,239,99,.025), transparent 38%),
     #141713;
+}
+
+.board-panel.waiting-for-player {
+  grid-template-rows: auto 38px minmax(0, 1fr);
 }
 
 .board-toolbar {

@@ -3,7 +3,7 @@ import { Component, inject, OnInit, output, signal } from '@angular/core';
 import type { Survivor } from '../../core/models/entity.models';
 import type { Mission } from '../../core/models/game.models';
 import { GameStateService } from '../../core/services/game-state.service';
-import { NeonSyncService } from '../../core/services/neon-sync.service';
+import { SupabaseSyncService } from '../../core/services/supabase-sync.service';
 
 @Component({
   selector: 'app-lobby',
@@ -13,17 +13,24 @@ import { NeonSyncService } from '../../core/services/neon-sync.service';
 })
 export class LobbyComponent implements OnInit {
   protected readonly state = inject(GameStateService);
-  protected readonly sync = inject(NeonSyncService);
+  protected readonly sync = inject(SupabaseSyncService);
   private readonly http = inject(HttpClient);
   protected readonly playerName = signal('');
   protected readonly missions = signal<Mission[]>([]);
   protected readonly selectedMissionId = signal('sector-4');
   protected readonly roomCodeInput = signal('');
+  protected readonly email = signal('');
+  protected readonly password = signal('');
+  protected readonly authBusy = signal(false);
+  protected readonly isAuthenticated = signal(false);
   protected readonly busy = signal(false);
   protected readonly errorMessage = signal('');
   readonly enteredBoard = output<void>();
 
   ngOnInit(): void {
+    void this.sync.initializeAuth().then(() => {
+      this.isAuthenticated.set(this.sync.isAuthenticated);
+    });
     void this.restoreRoom();
     this.http.get<Mission[]>('missions.json').subscribe({
       next: (missions) => {
@@ -36,6 +43,55 @@ export class LobbyComponent implements OnInit {
 
   protected updatePlayerName(event: Event): void {
     this.playerName.set((event.target as HTMLInputElement).value);
+  }
+
+  protected updateEmail(event: Event): void {
+    this.email.set((event.target as HTMLInputElement).value);
+  }
+
+  protected updatePassword(event: Event): void {
+    this.password.set((event.target as HTMLInputElement).value);
+  }
+
+  protected async signIn(): Promise<void> {
+    await this.authenticate(false);
+  }
+
+  protected async signUp(): Promise<void> {
+    await this.authenticate(true);
+  }
+
+  protected async signOut(): Promise<void> {
+    this.authBusy.set(true);
+    this.errorMessage.set('');
+    try {
+      await this.sync.auth.signOut();
+      this.isAuthenticated.set(false);
+    } catch (error) {
+      this.errorMessage.set(this.messageFor(error));
+    } finally {
+      this.authBusy.set(false);
+    }
+  }
+
+  private async authenticate(signUp: boolean): Promise<void> {
+    const email = this.email().trim();
+    if (!email || this.password().length < 6) {
+      this.errorMessage.set('Introduce un email válido y una contraseña de al menos 6 caracteres.');
+      return;
+    }
+    this.authBusy.set(true);
+    this.errorMessage.set('');
+    try {
+      if (signUp) await this.sync.auth.signUp(email, this.password());
+      else await this.sync.auth.signIn(email, this.password());
+      await this.sync.initializeAuth();
+      this.isAuthenticated.set(this.sync.isAuthenticated);
+    } catch (error) {
+      this.errorMessage.set(this.messageFor(error));
+    } finally {
+      this.authBusy.set(false);
+    }
   }
 
   protected updateRoomCode(event: Event): void {

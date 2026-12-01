@@ -3,7 +3,7 @@
   <header class="lobby-brand">
     <span class="lobby-mark" aria-hidden="true"></span>
     <div><p>Protocolo de cuarentena // 04</p><h1>DEAD <strong>SECTOR</strong></h1></div>
-    <span class="network-label"><i></i> Cooperativo · Neon Data API</span>
+    <span class="network-label"><i></i> Cooperativo · Supabase</span>
   </header>
 
   @if (!sync.isInSession()) {
@@ -11,8 +11,46 @@
       <div class="lobby-intro">
         <span>Operaciones cooperativas</span>
         <h2>Forma tu equipo.<br /><strong>Sobrevive en conjunto.</strong></h2>
-        <p>Comparte una sala con tu equipo en distintos dispositivos. El estado se sincroniza cada 1,5 segundos.</p>
+        <p>Inicia sesión, comparte una sala con tu equipo y sincroniza el estado en tiempo real.</p>
       </div>
+
+      @if (!isAuthenticated()) {
+        <div class="auth-grid">
+          <label class="lobby-field">
+            <span>Email</span>
+            <input
+              type="email"
+              autocomplete="email"
+              placeholder="jugador@example.com"
+              [value]="email()"
+              (input)="updateEmail($event)"
+            />
+          </label>
+          <label class="lobby-field">
+            <span>Contraseña</span>
+            <input
+              type="password"
+              minlength="6"
+              autocomplete="current-password"
+              placeholder="Mínimo 6 caracteres"
+              [value]="password()"
+              (input)="updatePassword($event)"
+            />
+          </label>
+        </div>
+        <div class="auth-actions">
+          <button type="button" class="create-room" [disabled]="authBusy()" (click)="signIn()">
+            {{ authBusy() ? 'Conectando…' : 'Iniciar sesión' }}
+          </button>
+          <button type="button" class="join-button" [disabled]="authBusy()" (click)="signUp()">
+            Crear cuenta
+          </button>
+        </div>
+      } @else {
+        <button type="button" class="leave-room auth-signout" [disabled]="authBusy()" (click)="signOut()">
+          Cerrar sesión
+        </button>
+      }
 
       <label class="lobby-field">
         <span>Tu Nombre</span>
@@ -38,8 +76,8 @@
 
       @if (!sync.isConfigured()) {
         <p class="config-notice" role="status">
-          Las salas en la nube aún no están configuradas. Añade la URL de Neon Data API y un JWT de acceso en
-          <code>src/environments/environment.ts</code>. El JWT será visible en el navegador: nunca uses claves privilegiadas ni secretos de firma.
+          Las salas en la nube no están configuradas. Comprueba la URL y la clave pública de Supabase en
+          <code>src/environments/environment.ts</code>. Nunca uses la clave <code>service_role</code>.
         </p>
       }
 
@@ -47,7 +85,7 @@
         <button
           type="button"
           class="create-room"
-          [disabled]="busy() || !sync.isConfigured() || !playerName().trim()"
+          [disabled]="busy() || !isAuthenticated() || !sync.isConfigured() || !playerName().trim()"
           (click)="createRoom()"
         >{{ busy() ? 'Conectando…' : 'Crear Nueva Partida' }}</button>
         <div class="join-room">
@@ -68,7 +106,7 @@
           <button
             type="button"
             class="join-button"
-            [disabled]="busy() || !sync.isConfigured() || !playerName().trim() || roomCodeInput().length !== 6"
+            [disabled]="busy() || !isAuthenticated() || !sync.isConfigured() || !playerName().trim() || roomCodeInput().length !== 6"
             (click)="joinRoom()"
           >Unirse con Código</button>
         </div>

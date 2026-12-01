@@ -1,7 +1,7 @@
 @if (
   state.status() === 'START' ||
   lobbyOpen() ||
-  (neonSync.isInSession() && !neonSync.hasControlAssignment())
+  (supabaseSync.isInSession() && !supabaseSync.hasControlAssignment())
 ) {
   <app-lobby (enteredBoard)="enterBoard()" />
 }
@@ -9,7 +9,7 @@
 @if (
   state.status() !== 'START' &&
   !lobbyOpen() &&
-  (!neonSync.isInSession() || neonSync.hasControlAssignment())
+  (!supabaseSync.isInSession() || supabaseSync.hasControlAssignment())
 ) {
 <main class="game-shell">
   <header class="topbar">
@@ -25,11 +25,11 @@
       <div><span>Turno</span><b>{{ state.turn() }}</b></div>
       <div><span>Fase</span><b>{{ state.phase() === 'PLAYERS' ? 'Jugadores' : state.phase() === 'ZOMBIES' ? 'Zombis' : 'Final' }}</b></div>
       <div class="danger"><span>Peligro</span><b>{{ dangerLabel(state.dangerLevel()) }}</b></div>
-      @if (neonSync.isInSession()) {
-        <div class="cloud-status" [class.cloud-error]="neonSync.syncStatus() === 'ERROR'">
+      @if (supabaseSync.isInSession()) {
+        <div class="cloud-status" [class.cloud-error]="supabaseSync.syncStatus() === 'ERROR'">
           <div class="cloud-copy">
-            <span>Sala {{ neonSync.roomCode() }}</span>
-            <b>{{ neonSync.syncStatus() === 'SYNCING' ? 'Guardando...' : neonSync.syncStatus() === 'ERROR' ? 'Sin conexión' : neonSync.syncStatus() === 'CONFLICT' ? 'Conflicto' : 'Sincronizado' }}</b>
+            <span>Sala {{ supabaseSync.roomCode() }}</span>
+            <b>{{ supabaseSync.syncStatus() === 'SYNCING' ? 'Guardando...' : supabaseSync.syncStatus() === 'ERROR' ? 'Sin conexión' : supabaseSync.syncStatus() === 'CONFLICT' ? 'Conflicto' : 'Sincronizado' }}</b>
           </div>
           <button type="button" class="lobby-return" (click)="openLobby()" aria-label="Volver al Lobby y asignar personajes">Lobby</button>
         </div>
@@ -54,7 +54,7 @@
               <span class="health-track"><span [style.width.%]="survivor.hp / survivor.maxHp * 100"></span></span>
               <small>{{ survivor.hp }}/{{ survivor.maxHp }} HP</small>
             </span>
-            @if (neonSync.isInSession()) {
+            @if (supabaseSync.isInSession()) {
               <small class="controller-badge">
                 {{ state.playerNameForSurvivor(survivor.id) ?? 'Sin asignar' }}
                 @if (state.canControlSurvivor(survivor.id)) { · Tú }
@@ -70,8 +70,11 @@
       }
     </aside>
 
-    <section class="board-panel">
-      @if (neonSync.isInSession() && !state.canControlActiveSurvivor()) {
+    <section
+      class="board-panel"
+      [class.waiting-for-player]="supabaseSync.isInSession() && !state.canControlActiveSurvivor()"
+    >
+      @if (supabaseSync.isInSession() && !state.canControlActiveSurvivor()) {
         <div class="control-wait-banner" role="status" aria-live="polite">
           @if (state.playerNameForSurvivor(state.activeSurvivorId()); as controllerName) {
             Turno de {{ controllerName }} — Esperando acción...
@@ -106,7 +109,7 @@
           <small>Superviviente</small>
           <h3>{{ state.activeSurvivor().name }}</h3>
           <p>{{ state.activeSurvivor().xp }} XP / {{ dangerLabel(state.dangerLevel()) }}</p>
-          @if (neonSync.isInSession()) {
+          @if (supabaseSync.isInSession()) {
             <p class="controller-line">
               {{ state.canControlSurvivor(state.activeSurvivorId()) ? 'Tu superviviente' : 'Controla: ' + (state.playerNameForSurvivor(state.activeSurvivorId()) ?? 'Sin asignar') }}
             </p>

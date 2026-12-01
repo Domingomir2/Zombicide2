@@ -32,7 +32,7 @@ export interface PersistedGameState {
   activeSurvivorId: string;
 }
 
-export interface NeonGameRow {
+export interface SupabaseGameRow {
   id?: string;
   room_code: string;
   version: number;
