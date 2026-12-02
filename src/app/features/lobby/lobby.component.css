@@ -187,7 +187,8 @@
 }
 
 .history-totals span,
-.history-record-stats dt {
+.history-record-stats dt,
+.leaderboard-detail-stats dt {
   color: #8d968f;
   font-size: 8px;
   letter-spacing: .1em;
@@ -286,6 +287,23 @@
 .history-error {
   color: #ff9a84;
 }
+
+.leaderboard-table-wrap { overflow-x: auto; border: 1px solid #3b433d; }
+.leaderboard-table { width: 100%; min-width: 620px; border-collapse: collapse; background: #111512; font-size: 10px; text-align: left; }
+.leaderboard-table th, .leaderboard-table td { padding: 10px 9px; border-bottom: 1px solid #303830; }
+.leaderboard-table th { color: #8d968f; font-size: 8px; letter-spacing: .1em; text-transform: uppercase; }
+.leaderboard-selected { background: rgba(213,239,99,.07); }
+.leaderboard-player { padding: 0; border: 0; background: transparent; color: #d8ddd7; font: 700 13px 'Barlow Condensed', sans-serif; text-align: left; cursor: pointer; }
+.leaderboard-player:hover, .leaderboard-player[aria-pressed="true"] { color: #d5ef63; }
+.leaderboard-badges { display: flex; gap: 5px; font-size: 15px; }
+.leaderboard-detail { margin-top: 16px; padding-top: 14px; border-top: 1px solid #465044; }
+.leaderboard-detail > header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.leaderboard-detail-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 12px 0; }
+.leaderboard-detail-stats dd { margin: 5px 0 0; color: #d8ddd7; font: 700 16px 'Barlow Condensed', sans-serif; }
+.leaderboard-achievements { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.leaderboard-achievements li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 7px; border: 1px solid #303830; color: #737d74; }
+.leaderboard-achievements li.achievement-earned { border-color: #59634e; background: rgba(213,239,99,.05); color: #d8ddd7; }
+.leaderboard-achievements small { color: #8d968f; font-size: 8px; line-height: 1.4; }
 
 .lobby-intro > span,
 .room-heading > div > span {
@@ -500,6 +518,13 @@
   gap: 9px;
 }
 
+.assignment-item {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+
 .assignment-option {
   min-width: 0;
   display: grid;
@@ -570,6 +595,59 @@
   color: #9aa397;
 }
 
+.saved-progress-selector {
+  min-width: 0;
+  margin: 0;
+  padding: 9px;
+  border: 1px solid #59634e;
+  background: #111512;
+}
+
+.saved-progress-selector legend {
+  padding: 0 5px;
+  color: #a2ad96;
+  font-size: 8px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.progress-option {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 6px 0;
+  color: #d8ddd7;
+  cursor: pointer;
+}
+
+.progress-option + .progress-option {
+  border-top: 1px solid #303830;
+}
+
+.progress-option input {
+  margin: 2px 0 0;
+  accent-color: #d5ef63;
+}
+
+.progress-option > span {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.progress-option strong {
+  font: 700 12px 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+}
+
+.progress-option small {
+  color: #9aa397;
+  font-size: 9px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .players-list {
   margin-top: 17px;
   padding-top: 13px;
@@ -636,6 +714,14 @@
     padding-inline: 16px;
   }
 
+  .lobby-tabs {
+    overflow-x: auto;
+  }
+
+  .lobby-tabs button {
+    flex-shrink: 0;
+  }
+
   .network-label {
     max-width: 86px;
     text-align: right;
@@ -648,6 +734,14 @@
 
   .history-card {
     max-height: calc(100vh - 150px);
+  }
+
+  .leaderboard-detail-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .leaderboard-achievements {
+    grid-template-columns: 1fr;
   }
 
   .history-heading,

@@ -1,0 +1,31 @@
+<header class="topbar">
+  <div class="brand-lockup">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div>
+      <p>SECTOR DE CUARENTENA // 04</p>
+      <h1>DEAD <strong>SECTOR</strong></h1>
+    </div>
+  </div>
+
+  <div class="turn-status" [class.has-cloud-status]="supabaseSync.isInSession()">
+    <div><span>Turno</span><b>{{ state.turn() }}</b></div>
+    <div><span>Fase</span><b>{{ state.phase() === 'PLAYERS' ? 'Jugadores' : state.phase() === 'ZOMBIES' ? 'Zombis' : 'Final' }}</b></div>
+    <div
+      class="danger"
+      [class.danger-yellow]="state.dangerLevel() === 'YELLOW'"
+      [class.danger-orange]="state.dangerLevel() === 'ORANGE'"
+      [class.danger-red]="state.dangerLevel() === 'RED'"
+    >
+      <span>Peligro</span><b>{{ dangerLabel(state.dangerLevel()) }}</b>
+    </div>
+    @if (supabaseSync.isInSession()) {
+      <div class="cloud-status" [class.cloud-error]="supabaseSync.syncStatus() === 'ERROR'">
+        <div class="cloud-copy">
+          <span>Sala {{ supabaseSync.roomCode() }}</span>
+          <b>{{ supabaseSync.syncStatus() === 'SYNCING' ? 'Guardando...' : supabaseSync.syncStatus() === 'ERROR' ? 'Sin conexión' : supabaseSync.syncStatus() === 'CONFLICT' ? 'Conflicto' : 'Sincronizado' }}</b>
+        </div>
+        <button type="button" class="lobby-return" (click)="lobbyRequested.emit()" aria-label="Volver al Lobby y asignar personajes">Lobby</button>
+      </div>
+    }
+  </div>
+</header>

@@ -1,17 +1,22 @@
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import type { Zone } from '../models/board.models';
 import type { Weapon } from '../models/card.models';
 import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, TargetingMode, ZombieType } from '../models/game.models';
 import { SURVIVOR_SKILL_TREES } from '../models/entity.models';
 import type {
   FreeAttackBonus,
+  Skill,
   SkillId,
   Survivor,
   SurvivorMatchStats,
   SurvivorTurnBonuses,
   Zombie,
 } from '../models/entity.models';
-import type { PersistedGameState, PlayerAssignment } from '../models/multiplayer.models';
+import type {
+  PersistedGameState,
+  PlayerAssignment,
+  SavedSurvivorProfile,
+} from '../models/multiplayer.models';
 import { BoardService } from './board.service';
 
 const PAN: Weapon = {
@@ -89,6 +94,100 @@ const createSurvivorMatchStats = (): SurvivorMatchStats => ({
   damageTaken: 0,
 });
 
+const STARTING_SURVIVOR_LOADOUTS: Record<
+  string,
+  {
+    maxActions: number;
+    actionsLeft: number;
+    equipped: [Weapon | null, Weapon | null];
+    backpack: (Weapon | null)[];
+  }
+> = {
+  'survivor-1': {
+    maxActions: 3,
+    actionsLeft: 3,
+    equipped: [PAN, CROWBAR],
+    backpack: [PISTOL, null, null],
+  },
+  'survivor-2': {
+    maxActions: 6,
+    actionsLeft: 3,
+    equipped: [PISTOL, null],
+    backpack: [PAN, null, null],
+  },
+};
+
+const isStoredWeapon = (value: unknown): value is Weapon | null => {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  const weapon = value as Partial<Weapon>;
+  return (
+    typeof weapon.id === 'string' &&
+    typeof weapon.name === 'string' &&
+    Array.isArray(weapon.range) &&
+    weapon.range.length === 2 &&
+    weapon.range.every((range) => typeof range === 'number') &&
+    typeof weapon.dice === 'number' &&
+    typeof weapon.accuracy === 'number' &&
+    typeof weapon.damage === 'number' &&
+    typeof weapon.isNoisy === 'boolean' &&
+    typeof weapon.canOpenDoors === 'boolean'
+  );
+};
+
+const savedSkillIds = new Set<string>([
+  'START_WITH_WEAPON',
+  'FREE_SEARCH',
+  'PLUS_ONE_ACTION',
+  'PLUS_ONE_DICE',
+  'PLUS_ONE_TO_HIT',
+  'PLUS_ONE_DAMAGE',
+  'FREE_COMBAT_ACTION',
+  'FREE_MELEE_ACTION',
+  'FREE_RANGED_ACTION',
+  'FREE_MOVE_ACTION',
+  'SPRINT',
+  'LUCKY_REROLL',
+]);
+
+const isStoredSkill = (value: unknown): value is Skill => {
+  if (typeof value !== 'object' || value === null) return false;
+  const skill = value as Partial<Skill>;
+  return (
+    typeof skill.id === 'string' &&
+    savedSkillIds.has(skill.id) &&
+    typeof skill.name === 'string' &&
+    typeof skill.description === 'string' &&
+    (skill.tier === 'BLUE' ||
+      skill.tier === 'YELLOW' ||
+      skill.tier === 'ORANGE' ||
+      skill.tier === 'RED')
+  );
+};
+
+const isSavedSurvivorProfile = (value: unknown): value is SavedSurvivorProfile => {
+  if (typeof value !== 'object' || value === null) return false;
+  const profile = value as Partial<SavedSurvivorProfile>;
+  return (
+    typeof profile.survivorId === 'string' &&
+    typeof profile.survivorName === 'string' &&
+    typeof profile.xp === 'number' &&
+    Number.isFinite(profile.xp) &&
+    profile.xp >= 0 &&
+    typeof profile.maxActions === 'number' &&
+    Number.isFinite(profile.maxActions) &&
+    profile.maxActions > 0 &&
+    Array.isArray(profile.equipped) &&
+    profile.equipped.length === 2 &&
+    profile.equipped.every(isStoredWeapon) &&
+    Array.isArray(profile.backpack) &&
+    profile.backpack.every(isStoredWeapon) &&
+    Array.isArray(profile.unlockedSkills) &&
+    profile.unlockedSkills.every(isStoredSkill) &&
+    typeof profile.updatedAt === 'string'
+  );
+};
+
 @Injectable({ providedIn: 'root' })
 export class GameStateService {
   private readonly boardService = inject(BoardService);
@@ -157,11 +256,16 @@ export class GameStateService {
   readonly actionRevision = signal(0);
   readonly localPlayerId = signal<string | null>(null);
   readonly playerAssignments = signal<PlayerAssignment[]>([]);
+  readonly savedSurvivorProfiles = signal<SavedSurvivorProfile[]>([]);
+  readonly survivorRosterError = signal('');
   readonly combatLog = signal<CombatLogEntry[]>([
     { id: 1, turn: 1, message: 'El equipo ha entrado en el Sector 4.' },
   ]);
+  private lastRosterOutcome: 'VICTORY' | 'DEFEAT' | null = null;
 
   constructor() {
+    this.loadSavedSurvivorProfiles();
+
     effect(() => {
       const snapshot = {
         turn: this.turn(),
@@ -182,6 +286,17 @@ export class GameStateService {
       if (this.status() !== 'START') {
         localStorage.setItem('dead-sector-save', JSON.stringify(snapshot));
       }
+    });
+
+    effect(() => {
+      const outcome = this.status();
+      if (outcome !== 'VICTORY' && outcome !== 'DEFEAT') {
+        this.lastRosterOutcome = null;
+        return;
+      }
+      if (this.lastRosterOutcome === outcome) return;
+      this.lastRosterOutcome = outcome;
+      untracked(() => this.persistFinishedSurvivorProfiles(outcome));
     });
   }
 
@@ -385,6 +500,100 @@ export class GameStateService {
 
   clearSavedGame(): void {
     localStorage.removeItem('dead-sector-save');
+  }
+
+  getSavedSurvivorProfile(survivorId: string): SavedSurvivorProfile | null {
+    return this.savedSurvivorProfiles().find((profile) => profile.survivorId === survivorId) ?? null;
+  }
+
+  replaceSavedSurvivorProfiles(profiles: unknown): void {
+    if (!Array.isArray(profiles)) {
+      throw new Error('El roster de supervivientes guardado no es válido.');
+    }
+
+    const validatedProfiles: SavedSurvivorProfile[] = [];
+    for (const profile of profiles) {
+      if (!isSavedSurvivorProfile(profile)) {
+        throw new Error('El roster contiene un perfil de superviviente no válido.');
+      }
+      validatedProfiles.push(profile);
+    }
+    this.writeSavedSurvivorProfiles(validatedProfiles);
+  }
+
+  upsertSavedSurvivorProfile(profile: SavedSurvivorProfile): void {
+    if (!isSavedSurvivorProfile(profile)) {
+      throw new Error('El perfil de superviviente no es válido.');
+    }
+    this.writeSavedSurvivorProfiles([
+      ...this.savedSurvivorProfiles().filter(
+        (savedProfile) => savedProfile.survivorId !== profile.survivorId,
+      ),
+      profile,
+    ]);
+  }
+
+  removeSavedSurvivorProfile(survivorId: string): void {
+    this.writeSavedSurvivorProfiles(
+      this.savedSurvivorProfiles().filter((profile) => profile.survivorId !== survivorId),
+    );
+  }
+
+  isSavedSurvivorProfileApplied(survivorId: string): boolean {
+    const profile = this.getSavedSurvivorProfile(survivorId);
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (!profile || !survivor) return false;
+
+    return (
+      profile.xp === survivor.xp &&
+      profile.maxActions === survivor.maxActions &&
+      profile.equipped.map((weapon) => weapon?.id ?? null).join('|') ===
+        survivor.equipped.map((weapon) => weapon?.id ?? null).join('|') &&
+      profile.backpack.map((weapon) => weapon?.id ?? null).join('|') ===
+        survivor.backpack.map((weapon) => weapon?.id ?? null).join('|') &&
+      profile.unlockedSkills.map((skill) => skill.id).join('|') ===
+        survivor.unlockedSkills.map((skill) => skill.id).join('|')
+    );
+  }
+
+  applySurvivorProgress(survivorId: string, keepProgress: boolean): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (!survivor) return false;
+
+    let updatedSurvivor: Survivor;
+    if (keepProgress) {
+      const profile = this.getSavedSurvivorProfile(survivorId);
+      if (!profile) return false;
+      updatedSurvivor = {
+        ...survivor,
+        xp: profile.xp,
+        maxActions: profile.maxActions,
+        actionsLeft: profile.maxActions,
+        equipped: structuredClone(profile.equipped),
+        backpack: structuredClone(profile.backpack),
+        unlockedSkills: structuredClone(profile.unlockedSkills),
+        pendingLevelUpTier: null,
+      };
+    } else {
+      const startingLoadout = STARTING_SURVIVOR_LOADOUTS[survivorId];
+      if (!startingLoadout) return false;
+      updatedSurvivor = {
+        ...survivor,
+        xp: 0,
+        maxActions: startingLoadout.maxActions,
+        actionsLeft: startingLoadout.actionsLeft,
+        equipped: structuredClone(startingLoadout.equipped),
+        backpack: structuredClone(startingLoadout.backpack),
+        unlockedSkills: [...survivor.skillTree.BLUE],
+        pendingLevelUpTier: null,
+      };
+    }
+
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) => candidate.id === survivorId ? updatedSurvivor : candidate),
+    );
+    this.markLocalMutation();
+    return true;
   }
 
   returnToMenu(): void {
@@ -1249,9 +1458,12 @@ export class GameStateService {
     const unlockedSkills = savedSkills.some((skill) => skill.tier === 'BLUE')
       ? savedSkills
       : [...skillTree.BLUE, ...savedSkills];
-    const maxActions = 3 + unlockedSkills.filter(
+    const derivedMaxActions = 3 + unlockedSkills.filter(
       (skill) => skill.id === 'PLUS_ONE_ACTION',
     ).length;
+    const maxActions = Number.isFinite(survivor.maxActions) && survivor.maxActions > 0
+      ? survivor.maxActions
+      : derivedMaxActions;
     const { freeCombatActionUsedThisTurn, ...currentSurvivor } = survivor;
 
     return {
@@ -1269,6 +1481,62 @@ export class GameStateService {
           savedBonuses?.freeCombatUsed ?? freeCombatActionUsedThisTurn ?? false,
       },
     };
+  }
+
+  private loadSavedSurvivorProfiles(): void {
+    try {
+      const raw = localStorage.getItem('dead_sector_survivor_roster');
+      if (!raw) return;
+      const profiles: unknown = JSON.parse(raw);
+      if (!Array.isArray(profiles) || !profiles.every(isSavedSurvivorProfile)) {
+        throw new Error('El formato de los perfiles guardados no es válido.');
+      }
+      this.savedSurvivorProfiles.set(profiles);
+    } catch (error) {
+      this.survivorRosterError.set(
+        error instanceof Error
+          ? `No se pudieron leer los perfiles guardados: ${error.message}`
+          : 'No se pudieron leer los perfiles guardados.',
+      );
+    }
+  }
+
+  private persistFinishedSurvivorProfiles(outcome: 'VICTORY' | 'DEFEAT'): void {
+    const survivors = this.survivors();
+    const missionSurvivorIds = new Set(survivors.map((survivor) => survivor.id));
+    const previousProfiles = this.savedSurvivorProfiles().filter(
+      (profile) => !missionSurvivorIds.has(profile.survivorId),
+    );
+    const profiles = outcome === 'VICTORY'
+      ? [
+          ...previousProfiles,
+          ...survivors.filter((survivor) => survivor.hp > 0).map((survivor) => ({
+            survivorId: survivor.id,
+            survivorName: survivor.name,
+            xp: survivor.xp,
+            maxActions: survivor.maxActions,
+            equipped: structuredClone(survivor.equipped),
+            backpack: structuredClone(survivor.backpack),
+            unlockedSkills: structuredClone(survivor.unlockedSkills),
+            updatedAt: new Date().toISOString(),
+          })),
+        ]
+      : previousProfiles;
+    this.writeSavedSurvivorProfiles(profiles);
+  }
+
+  private writeSavedSurvivorProfiles(profiles: SavedSurvivorProfile[]): void {
+    this.savedSurvivorProfiles.set(profiles);
+    try {
+      localStorage.setItem('dead_sector_survivor_roster', JSON.stringify(profiles));
+      this.survivorRosterError.set('');
+    } catch (error) {
+      this.survivorRosterError.set(
+        error instanceof Error
+          ? `No se pudieron guardar los perfiles: ${error.message}`
+          : 'No se pudieron guardar los perfiles de supervivientes.',
+      );
+    }
   }
 
   private createMap(): Zone[] {
