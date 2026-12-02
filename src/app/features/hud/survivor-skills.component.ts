@@ -1,5 +1,5 @@
 import { Component, input, output } from '@angular/core';
-import type { SkillId, Survivor } from '../../core/models/entity.models';
+import type { Skill, SkillId, Survivor } from '../../core/models/entity.models';
 
 const TIER_LABELS = {
   BLUE: 'Azul',
@@ -37,8 +37,10 @@ export class SurvivorSkillsComponent {
     return 'Bloqueado';
   }
 
-  protected isUnlocked(survivor: Survivor, skillId: SkillId): boolean {
-    return survivor.unlockedSkills.some((skill) => skill.id === skillId);
+  protected isUnlocked(survivor: Survivor, selectedSkill: Skill): boolean {
+    return survivor.unlockedSkills.some(
+      (skill) => skill.id === selectedSkill.id && skill.tier === selectedSkill.tier,
+    );
   }
 
   protected tierIsUnlocked(survivor: Survivor, tier: DangerTier): boolean {

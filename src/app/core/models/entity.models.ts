@@ -9,7 +9,22 @@ export type SkillId =
   | 'PLUS_ONE_TO_HIT'
   | 'PLUS_ONE_DAMAGE'
   | 'FREE_COMBAT_ACTION'
+  | 'FREE_MELEE_ACTION'
+  | 'FREE_RANGED_ACTION'
+  | 'FREE_MOVE_ACTION'
+  | 'SPRINT'
   | 'LUCKY_REROLL';
+
+export type FreeAttackBonus = 'freeCombatUsed' | 'freeMeleeUsed' | 'freeRangedUsed';
+
+export interface SurvivorTurnBonuses {
+  freeSearchUsed: boolean;
+  freeCombatUsed: boolean;
+  freeMeleeUsed: boolean;
+  freeRangedUsed: boolean;
+  freeMoveUsed: boolean;
+  sprintUsed: boolean;
+}
 
 export interface Skill {
   id: SkillId;
@@ -38,25 +53,25 @@ export const SURVIVOR_SKILL_TREES: Record<string, SurvivorSkillTree> = {
     YELLOW: [skill('PLUS_ONE_ACTION', 'Acción adicional', '+1 acción por turno.', 'YELLOW')],
     ORANGE: [
       skill('PLUS_ONE_DICE', 'Dado adicional', '+1 dado en combate.', 'ORANGE'),
-      skill('FREE_COMBAT_ACTION', 'Combate gratuito', 'Un ataque por turno no consume acción.', 'ORANGE'),
+      skill('FREE_MELEE_ACTION', 'Combate cuerpo a cuerpo gratuito', 'Un ataque cuerpo a cuerpo por turno no consume acción.', 'ORANGE'),
     ],
     RED: [
       skill('PLUS_ONE_DAMAGE', 'Daño adicional', '+1 al daño de sus armas.', 'RED'),
       skill('LUCKY_REROLL', 'Suerte', 'Puede repetir los dados fallidos en cada ataque.', 'RED'),
-      skill('FREE_SEARCH', 'Búsqueda gratuita', 'Buscar no consume una acción.', 'RED'),
+      skill('PLUS_ONE_ACTION', 'Acción adicional', '+1 acción por turno.', 'RED'),
     ],
   },
   'survivor-2': {
     BLUE: [skill('FREE_SEARCH', 'Ojo clínico', 'Su búsqueda de cada turno no consume acción.', 'BLUE')],
     YELLOW: [skill('PLUS_ONE_ACTION', 'Acción adicional', '+1 acción por turno.', 'YELLOW')],
     ORANGE: [
-      skill('PLUS_ONE_TO_HIT', 'Puntería', '+1 a la precisión de sus ataques.', 'ORANGE'),
-      skill('PLUS_ONE_DAMAGE', 'Golpe potente', '+1 al daño de sus armas.', 'ORANGE'),
+      skill('SPRINT', 'Esprintar', 'Una vez por turno puede avanzar dos zonas por una acción si la zona intermedia está despejada.', 'ORANGE'),
+      skill('FREE_RANGED_ACTION', 'Ataque a distancia gratuito', 'Un ataque a distancia por turno no consume acción.', 'ORANGE'),
     ],
     RED: [
       skill('PLUS_ONE_DICE', 'Dado adicional', '+1 dado en combate.', 'RED'),
       skill('FREE_COMBAT_ACTION', 'Combate gratuito', 'Un ataque por turno no consume acción.', 'RED'),
-      skill('LUCKY_REROLL', 'Suerte', 'Puede repetir los dados fallidos en cada ataque.', 'RED'),
+      skill('FREE_MOVE_ACTION', 'Movimiento gratuito', 'Un movimiento por turno no consume acciones.', 'RED'),
     ],
   },
 };
@@ -68,6 +83,7 @@ export interface Survivor {
   maxHp: number;
   xp: number;
   actionsLeft: number;
+  maxActions: number;
   zoneId: string;
   equipped: [Weapon | null, Weapon | null];
   backpack: (Weapon | null)[];
@@ -75,7 +91,7 @@ export interface Survivor {
   skillTree: SurvivorSkillTree;
   unlockedSkills: Skill[];
   pendingLevelUpTier: DangerLevel | null;
-  freeCombatActionUsedThisTurn: boolean;
+  turnBonuses: SurvivorTurnBonuses;
 }
 
 export interface Zombie {

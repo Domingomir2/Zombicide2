@@ -51,13 +51,28 @@ Estructura recomendada dentro de `src/app/`:
 
 ### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
 * El jugador controla de **2 a 4 supervivientes**.
-* Cada superviviente tiene un **árbol de habilidades único** dividido en 4 niveles de peligro:
-  * **Azul (0-6 XP):** Habilidad inicial automática (ej. *Esprintar*, *+1 Acción de Búsqueda gratis*, *Empieza con Katana*).
-  * **Amarillo (7-18 XP):** **+1 Acción** (pasa a 4 acciones por turno, fijo).
-  * **Naranja (19-42 XP):** **Elección de 1 entre 2 habilidades** (ej. *+1 Dado en combate* o *+1 a la tirada de dados*).
-  * **Rojo (43+ XP):** **Elección de 1 entre 3 habilidades definitivas** (ej. *+1 Daño*, *+1 Acción de combate gratis* o *Suerte: repetir tirada*).
-* **Selección al Subir de Nivel:** En el instante en que un superviviente alcanza los umbrales de XP **Naranja (19 XP)** o **Rojo (43 XP)** (y tiene más de una opción disponible), se abre automáticamente un modal de **Subida de Nivel** que pausa el flujo y obliga al jugador a elegir qué habilidad desbloquear para el resto de la partida.
-* **Ficha de Habilidades del Superviviente:** Al hacer clic sobre cualquier superviviente (en el tablero o en su retrato del HUD), se abre una ventana/panel (similar al modal de mochila) que muestra sus estadísticas, las **habilidades ya desbloqueadas** (activas) y las **habilidades bloqueadas/disponibles** para los siguientes niveles con su descripción.
+* **Indicador Visual de Acciones (6 Rombos):** En el HUD (tanto en las tarjetas laterales de equipo como en el panel activo), el indicador de acciones disponibles debe renderizar **6 rombos** (`maxActionsDisplay = 6`) para soportar personajes que superen las 4 acciones base mediante habilidades pasivas o acciones gratuitas específicas.
+* **Árbol de Habilidades Funcional (4 Niveles):** Cada superviviente posee un `SurvivorSkillTree` cuyas habilidades deben aplicarse activamente en la lógica de `GameStateService`, `BoardService` y `CombatService`:
+  * **Azul (0-6 XP) — Habilidad Inicial Activa desde el inicio de la partida:**
+    * `PLUS_ONE_TO_HIT` (*Tiradora*): Suma `+1` al resultado de cada dado lanzado (o reduce en 1 el valor `accuracy` necesario para impactar, mínimo `2+`).
+    * `FREE_SEARCH` (*Ojo Clínico*): La primera acción de **Buscar** de cada turno cuesta `0` acciones (`hasFreeSearchUsedThisTurn`).
+    * `START_WITH_WEAPON`: El superviviente inicia la partida con su arma característica equipada.
+    * `SPRINT` (*Esprintar*): Permite moverse hasta 2 zonas por el coste de 1 acción una vez por turno (si no hay zombis en la zona intermedia).
+  * **Amarillo (7-18 XP) — Desbloqueo Automático:**
+    * `PLUS_ONE_ACTION` (*Acción Adicional*): Aumenta permanentemente las acciones base por turno de `3` a `4` (sumando +1 acción inmediata en el turno en que sube de nivel).
+  * **Naranja (19-42 XP) — Elección de 1 entre 2:**
+    * `PLUS_ONE_DICE` (*Dado Adicional*): Suma `+1` dado a todas las tiradas de combate.
+    * `PLUS_ONE_TO_HIT` (*Puntería*): `+1` a la precisión de sus ataques.
+    * `PLUS_ONE_DAMAGE` (*Golpe Potente*): `+1` al daño de sus armas.
+    * `FREE_COMBAT_ACTION` (*Combate Gratuito*): Permite realizar **1 ataque gratuito por turno** (cuerpo a cuerpo o a distancia) sin gastar puntos de acción generales.
+    * `FREE_MELEE_ACTION` (*Combate Cuerpo a Cuerpo Gratuito*): 1 ataque cuerpo a cuerpo (`range: [0, 0]`) gratuito por turno.
+    * `FREE_RANGED_ACTION` (*Combate a Distancia Gratuito*): 1 ataque a distancia (`maxRange >= 1`) gratuito por turno.
+    * `FREE_MOVE_ACTION` (*Movimiento Gratuito*): 1 acción de movimiento gratuita por turno.
+  * **Rojo (43+ XP) — Elección de 1 entre 3:**
+    * Cualquiera de las anteriores de mayor potencia (`PLUS_ONE_DAMAGE`, `PLUS_ONE_DICE`, `FREE_COMBAT_ACTION`, `FREE_SEARCH`, `PLUS_ONE_ACTION`) más:
+    * `LUCKY_REROLL` (*Suerte*): Permite volver a tirar una vez todos los dados fallidos en cada ataque.
+* **Regla de Acciones Gratuitas Específicas:** Si un superviviente tiene una habilidad gratuita disponible en su turno (ej. `FREE_SEARCH`, `FREE_COMBAT_ACTION`, `FREE_MELEE_ACTION`, `FREE_RANGED_ACTION`, `FREE_MOVE_ACTION`), el sistema consume primero la acción gratuita correspondiente antes de descontar sus `actionsLeft` generales, mostrándolo claramente en el botón del HUD (ej. *"Buscar (Gratis)"* o *"Atacar (Gratis)"*).
+* **Selección al Subir de Nivel:** Al alcanzar **Naranja (19 XP)** o **Rojo (43 XP)**, se abre automáticamente el modal de **Subida de Nivel** para elegir 1 habilidad. Si el superviviente alcanza Rojo habiendo saltado niveles, se resuelven las elecciones pendientes en orden (primero Naranja, luego Rojo).
 * *Regla de Oro de Zombicide:* El nivel de aparición de zombis se basa en el superviviente con el **nivel más alto** en el tablero.
 
 
@@ -83,6 +98,11 @@ Estructura recomendada dentro de `src/app/`:
   * Abre un modal o panel en el HUD que permite intercambiar libremente armas entre los 2 huecos de mano (`equipped`) y los 3 huecos de mochila (`backpack`), así como descartar objetos. Toda la reorganización realizada en esa ventana consume **1 única acción** al confirmar.
   * **Tooltip de Armas/Objetos:** Tanto en los huecos equipados como al hacer hover/posicionarse sobre cualquier objeto de la mochila (`backpack`), se debe mostrar un tooltip o panel de detalle con todas sus estadísticas (`range`, `dice`, `accuracy`, `damage`, `isNoisy`, `canOpenDoors`).
 * **Reglas de Combate y Prioridad de Blancos:**
+* **Habilidad Suerte (`LUCKY_REROLL`):** Cuando un superviviente con `LUCKY_REROLL` realiza un ataque (cuerpo a cuerpo o a distancia), el `CombatService` evalúa los dados iniciales contra `effectiveAccuracy`. Si existen dados fallidos (`roll < effectiveAccuracy`), vuelve a lanzar automáticamente una única vez todos los dados fallidos, suma los nuevos éxitos al total de impactos y registra tanto la tirada inicial como la repetición por Suerte en el `combatLog`.
+* **Cálculo de Daño Efectivo (`effectiveDamage`):** Antes de resolver los impactos en `CombatService`, se calcula `effectiveDamage = weapon.damage + (hasSkill('PLUS_ONE_DAMAGE') ? 1 : 0)`.
+  * Para eliminar a un objetivo, debe cumplirse `effectiveDamage >= ZOMBIE_CATALOG[zombie.type].minDamageRequired` (1 para Walker/Runner, 2 para Fatty, 3 para Abomination).
+  * Así, un arma base de Daño 1 usada por un superviviente con `PLUS_ONE_DAMAGE` alcanza **Daño 2**, permitiéndole eliminar Gordos (`FATTY`) con cada dado exitoso.
+  * **No acumulación entre dados:** Si `effectiveDamage < minDamageRequired` (ej. Daño 2 contra una Abominación que requiere 3), el objetivo no muere ni pierde HP residual entre turnos, pero en combate a distancia absorbe los impactos y detiene el daño hacia objetivos de menor prioridad.
   * **Alcance (Rango):** Al seleccionar un arma equipada y pulsar "Atacar", el tablero resalta las zonas válidas ortogonales según el `range: [min, max]` del arma y la Línea de Visión (LoS).
   * **Combate Cuerpo a Cuerpo (`range: [0, 0]`):** El jugador puede elegir manualmente a qué zombi específico de su zona dirigir los impactos.
   * **Combate a Distancia (`maxRange >= 1` - Prioridad de Blancos Clásica):** El jugador elige la **zona objetivo** en rango y LoS, pero **no elige el blanco individual**. Los impactos obtenidos se asignan automáticamente siguiendo el orden estricto de prioridad de Zombicide:
@@ -95,6 +115,7 @@ Estructura recomendada dentro de `src/app/`:
    * **Activación:** Todos los zombis atacan (si están en la misma zona que un superviviente, hacen 1 herida automática) o se mueven 1 zona ortogonal hacia el superviviente visible o hacia la zona con más **Fichas de Ruido**. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
    * **Aparición (Spawn):** Por cada `SPAWN_ZONE`, se roba una carta de aparición que genera zombis según el color del nivel de peligro más alto del equipo.
 3. **Fase Final:** Se limpian las fichas de ruido y comienza el siguiente turno.
+
 
 ### Fase 3.5: Gestión de Inventario, Reglas Tácticas de Movimiento/Combate e Inspección
 * **Objetivo:** Implementar las restricciones tácticas de movimiento, prioridad de blancos a distancia, ortogonalidad estricta e inspección de items/zombis.
@@ -118,6 +139,15 @@ Estructura recomendada dentro de `src/app/`:
   2. **Modal de Carta Encontrada con Inventario Lleno:** Si `search()` roba un objeto y no hay huecos `null` en manos ni mochila, guardar temporalmente `pendingFoundItem` en `GameStateService` y abrir el modal para intercambiar/descartar o usar el objeto.
   3. **Árbol de Habilidades y Modal de Nivel (`features/hud/` y `CombatService`):** Definir perfiles distintos de `SurvivorSkillTree` para cada personaje. Al sumar XP, detectar cambio de tier (`BLUE` -> `YELLOW` -> `ORANGE` -> `RED`); desbloquear automáticamente `YELLOW` (+1 acción) y abrir modal obligatorio de elección en `ORANGE` y `RED`. Aplicar los modificadores de `unlockedSkills` (`+1 dado`, `+1 daño`, `+1 precisión`, etc.) en `CombatService`.
   4. **Inspección de Superviviente:** Al hacer clic en un superviviente (en tablero o HUD), abrir el panel con sus habilidades desbloqueadas y futuras opciones por nivel.
+
+### Fase 3.7.1: Implementación Efectiva de Habilidades y 6 Rombos de Acción
+* **Objetivo:** Hacer funcionales todas las habilidades iniciales y de subida de nivel, gestionar acciones gratuitas por turno y ampliar el indicador visual a 6 rombos.
+* **Tareas:**
+  1. **Indicador de 6 Rombos (`features/hud/`):** Actualizar el componente visual de puntos de acción de los supervivientes para renderizar siempre **6 rombos** (`[0, 1, 2, 3, 4, 5]`), iluminando los rombos correspondientes a `actionsLeft` + bonificaciones gratuitas disponibles.
+  2. **Motor de Bonificaciones por Turno (`GameStateService`):** Al iniciar la partida, inicializar `unlockedSkills` con la habilidad `BLUE` por defecto y aplicar su efecto inmediato (ej. `START_WITH_WEAPON`). Al iniciar cada `PLAYER_PHASE`, calcular `maxActions` según habilidades (`3` base + `PLUS_ONE_ACTION`) y resetear `turnBonuses` a `false`.
+  3. **Consumo Prioritario de Acciones Gratuitas:** En `move()`, `search()` y `attack()`, verificar si el superviviente tiene desbloqueada y sin usar una habilidad gratuita aplicable (`FREE_MOVE_ACTION`, `FREE_SEARCH`, `FREE_COMBAT_ACTION`, `FREE_MELEE_ACTION`, `FREE_RANGED_ACTION`). Si es así, marcar `turnBonuses.<tipo>Used = true` sin restar `actionsLeft`. Mostrar etiqueta `(GRATIS)` en los botones del HUD cuando aplique.
+  4. **Modificadores de Combate (`CombatService`):** Leer `survivor.unlockedSkills` al calcular la tirada: sumar `+1` dado por `PLUS_ONE_DICE`, reducir en `1` el umbral de `accuracy` (mínimo `2`) por `PLUS_ONE_TO_HIT`, sumar `+1` al daño del arma por `PLUS_ONE_DAMAGE` y permitir repetir 1 vez los dados fallidos si posee `LUCKY_REROLL`.
+
 
 ### 3.8. Multijugador Cooperativo, Seguridad RLS y Sincronización (Supabase)
 * **Autenticación obligatoria:** Cada jugador debe tener una sesión Supabase Auth. `auth.uid()` identifica al propietario real de la acción. La clave pública del proyecto puede existir en el navegador, pero nunca una clave `service_role`.
@@ -235,7 +265,19 @@ export type SkillId =
   | 'PLUS_ONE_TO_HIT'
   | 'PLUS_ONE_DAMAGE'
   | 'FREE_COMBAT_ACTION'
+  | 'FREE_MELEE_ACTION'
+  | 'FREE_RANGED_ACTION'
+  | 'FREE_MOVE_ACTION'
+  | 'SPRINT'
   | 'LUCKY_REROLL';
+
+export interface SurvivorTurnBonuses {
+  freeSearchUsed: boolean;
+  freeCombatUsed: boolean;
+  freeMeleeUsed: boolean;
+  freeRangedUsed: boolean;
+  freeMoveUsed: boolean;
+}
 
 export interface Skill {
   id: SkillId;
@@ -259,13 +301,15 @@ export interface Survivor {
   maxHp: number;
   xp: number;
   actionsLeft: number;
+  maxActions: number; // Base 3, sube a 4 en Amarillo (y 5 si elige +1 Acción adicional)
   zoneId: string;
-  equipped: [Weapon | null, Weapon | null]; // 2 manos
-  backpack: (Weapon | null)[]; // 3 huecos
+  equipped: [Weapon | null, Weapon | null];
+  backpack: (Weapon | null)[];
   hasSearchedThisTurn: boolean;
+  turnBonuses: SurvivorTurnBonuses; // Se reinicia al inicio de cada Fase de Jugadores
   skillTree: SurvivorSkillTree;
   unlockedSkills: Skill[];
-  pendingLevelUpTier: DangerLevel | null; // Dispara el modal de selección de habilidad
+  pendingLevelUpTier: DangerLevel | null;
 }
 
 export interface Zombie {
@@ -381,6 +425,9 @@ export interface SupabaseGameRow {
   2. **Servicio de Sincronización (`SupabaseSyncService`):** Implementar `createGame()`, `joinGame(roomCode)`, `claimSurvivor()`, `pushStateUpdate()` y suscripciones Realtime. Cada actualización se realizará mediante RPC atómica con `expectedVersion`.
   3. **Lobby Multijugador (`features/lobby/`):** Pantalla inicial donde el usuario introduce su nombre y elige **Crear Nueva Partida** (muestra el código de sala generado con botón de copiar) o **Unirse con Código**, además de seleccionar qué superviviente(s) controla cada jugador.
   4. **Restricción de Turno y UI Cooperativa:** Bloquear los controles de acción cuando el superviviente seleccionado pertenezca a otro jugador conectado y mostrar en el HUD quién controla cada superviviente y el indicador de estado de sincronización con la nube.
+  5. **Layout y Cabecera Superior (UI):** La barra superior de cabecera debe tener altura suficiente (`min-height: 76px` o superior) y evitar `overflow: hidden` en sus contenedores de estado/sincronización, garantizando que el indicador de estado (`SINCRONIZADO`), el código de sala (`roomCode`) y el botón de volver al Lobby se muestren completos, sin recortes ni solapamientos respecto al tablero y los paneles laterales.
+  6. **Diseño Responsivo y Visibilidad Permanente del Panel 02 (`ACTIVO`):** En cualquier resolución de pantalla (escritorio, tablet, ventanas reducidas o móvil), el panel lateral derecho **02 ACTIVO** (superviviente seleccionado, equipo equipado, mochila y botones de acción) **nunca debe ocultarse (`display: none`)**. En pantallas estrechas o puntos de ruptura `@media`, la cuadrícula principal debe apilarse verticalmente (`grid-template-columns: 1fr` o `flex-direction: column`) manteniendo visibles el panel **01 EQUIPO**, el **Tablero** y el panel **02 ACTIVO** con scroll fluido y botones táctiles accesibles.
+
 
 ---
 

@@ -20,7 +20,7 @@
       <div class="survivor-stats">
         <span><small>Experiencia</small><b>{{ current.xp }} XP</b></span>
         <span><small>Salud</small><b>{{ current.hp }} / {{ current.maxHp }} HP</b></span>
-        <span><small>Acciones por turno</small><b>{{ current.xp >= 7 ? 4 : 3 }}</b></span>
+        <span><small>Acciones por turno</small><b>{{ current.maxActions }}</b></span>
       </div>
 
       @if (required() && current.pendingLevelUpTier; as pendingTier) {
@@ -46,7 +46,7 @@
         <section class="skill-section active-skills">
           <h3>Habilidades activas</h3>
           <div class="active-skill-list">
-            @for (skill of current.unlockedSkills; track skill.id) {
+            @for (skill of current.unlockedSkills; track skill.id + '-' + skill.tier) {
               <article class="active-skill">
                 <span class="tier-stamp">{{ tierLabel(skill.tier) }}</span>
                 <div><strong>{{ skill.name }}</strong><small>{{ skill.description }}</small></div>
@@ -58,7 +58,7 @@
         <section class="skill-section skill-progression">
           <h3>Progresión de habilidades</h3>
           @for (tier of tiers; track tier) {
-            @if (tier === 'ORANGE' || tier === 'RED') {
+            @if (tier === 'YELLOW' || tier === 'ORANGE' || tier === 'RED') {
               <div class="tier-row" [class.tier-pending]="current.pendingLevelUpTier === tier">
                 <div class="tier-heading">
                   <strong>{{ tierLabel(tier) }}</strong>
@@ -66,10 +66,10 @@
                 </div>
                 <div class="future-skill-list">
                   @for (skill of current.skillTree[tier]; track skill.id) {
-                    <div class="future-skill" [class.skill-active]="isUnlocked(current, skill.id)">
+                    <div class="future-skill" [class.skill-active]="isUnlocked(current, skill)">
                       <b>{{ skill.name }}</b>
                       <small>{{ skill.description }}</small>
-                      @if (isUnlocked(current, skill.id)) {
+                      @if (isUnlocked(current, skill)) {
                         <em>Activa</em>
                       } @else if (tierIsUnlocked(current, tier)) {
                         <em>No elegida</em>

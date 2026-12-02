@@ -33,8 +33,7 @@
 
       @if (isValidMovementZone(zone.id)) {
         <span class="movement-marker" aria-hidden="true">
-          MOVER · {{ state.movementCostForZone(zone.id) }}
-          {{ state.movementCostForZone(zone.id) === 1 ? 'ACCIÓN' : 'ACCIONES' }}
+          {{ movementMarker(zone.id) }}
         </span>
       } @else if (isUnaffordableMovementZone(zone.id)) {
         <span class="movement-marker unaffordable-marker" aria-hidden="true">

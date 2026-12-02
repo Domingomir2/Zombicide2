@@ -29,6 +29,14 @@ button {
 
 .game-shell .turn-status > div {
   min-width: 0;
+  overflow: hidden;
+}
+
+.game-shell .turn-status > div > span,
+.game-shell .turn-status > div > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .game-shell .turn-status > div {
@@ -36,15 +44,26 @@ button {
 }
 
 .game-shell .turn-status {
-  grid-template-columns: 55px 90px 78px minmax(118px, 1fr);
+  grid-template-columns: 72px 118px 112px;
+  width: auto;
+  flex: 0 1 auto;
+}
+
+.game-shell .turn-status.has-cloud-status {
+  grid-template-columns: 72px 118px 112px minmax(230px, 1fr);
+  height: auto;
+  min-height: 48px;
 }
 
 .game-shell .turn-status > .cloud-status {
+  display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 8px;
+  min-width: 0;
+  overflow: visible;
+  padding: 4px 10px;
 }
 
 .cloud-copy {
@@ -70,7 +89,9 @@ button {
 }
 
 .lobby-return {
-  flex: 0 0 auto;
+  flex: 0 0 max-content;
+  min-width: max-content;
+  min-height: 28px;
   padding: 4px 7px;
   border: 1px solid #59634e;
   background: #20261e;
@@ -78,6 +99,7 @@ button {
   font: 700 8px 'IBM Plex Mono', monospace;
   letter-spacing: .08em;
   text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -113,20 +135,49 @@ button {
     gap: 12px;
     padding-inline: 12px;
   }
+
+  .game-shell .brand-lockup {
+    gap: 8px;
+  }
+
+  .game-shell .brand-lockup p {
+    display: none;
+  }
+
+  .game-shell .brand-lockup h1 {
+    font-size: 20px;
+  }
+
+  .game-shell .turn-status.has-cloud-status {
+    grid-template-columns: 64px 102px 96px minmax(230px, 1fr);
+  }
 }
 
 @media (max-width: 680px) {
-  .game-shell .turn-status {
+  .game-shell .turn-status,
+  .game-shell .turn-status.has-cloud-status {
     width: min(220px, 62vw);
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
   }
 
-  .game-shell .turn-status .cloud-status {
+  .game-shell .turn-status.has-cloud-status > .cloud-status {
     min-width: 0;
+    gap: 4px;
+    padding-inline: 4px;
   }
 
   .game-shell .turn-status .cloud-status .lobby-return {
-    display: none;
+    padding: 3px 4px;
+    font-size: 7px;
+    letter-spacing: .04em;
+  }
+
+  .game-shell .turn-status .cloud-copy span {
+    font-size: 7px;
+  }
+
+  .game-shell .turn-status .cloud-copy b {
+    font-size: 9px;
   }
 }
 
@@ -139,7 +190,8 @@ button {
     display: none;
   }
 
-  .game-shell .turn-status {
+  .game-shell .turn-status,
+  .game-shell .turn-status.has-cloud-status {
     width: min(176px, 58vw);
     grid-template-columns: 52px minmax(0, 1fr);
   }
