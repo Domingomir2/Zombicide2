@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { GameStateService } from './core/services/game-state.service';
 import { BoardComponent } from './features/board/board.component';
 import { CombatService } from './core/services/combat.service';
@@ -29,6 +29,24 @@ export class App {
   protected readonly inspectedSurvivorId = signal<string | null>(null);
   protected readonly tradeOpen = signal(false);
   protected readonly lobbyOpen = signal(true);
+  protected readonly finishedGameExitOpen = signal(false);
+  protected readonly finishedGameExitBusy = signal(false);
+  protected readonly finishedGameExitError = signal('');
+  protected readonly teamZombieKills = computed(() =>
+    this.state.survivors().reduce((total, survivor) => total + survivor.stats.zombiesKilled, 0),
+  );
+  protected readonly matchMvpId = computed(() => {
+    const mvp = this.state.survivors().reduce<Survivor | null>((current, survivor) => {
+      if (
+        !current ||
+        survivor.stats.zombiesKilled > current.stats.zombiesKilled ||
+        (survivor.stats.zombiesKilled === current.stats.zombiesKilled &&
+          survivor.stats.xpEarned > current.stats.xpEarned)
+      ) return survivor;
+      return current;
+    }, null);
+    return mvp && mvp.stats.zombiesKilled > 0 ? mvp.id : null;
+  });
   protected readonly actionSlots = [1, 2, 3, 4, 5, 6];
 
   constructor() {
@@ -39,6 +57,9 @@ export class App {
       ) {
         this.inventoryOpen.set(true);
       }
+    });
+    effect(() => {
+      if (this.supabaseSync.roomClosedRevision() > 0) this.openLobby();
     });
   }
 
@@ -221,6 +242,60 @@ export class App {
   protected resetToMenu(): void {
     this.state.clearSavedGame();
     this.state.returnToMenu();
+  }
+
+  protected showFinishedGameExitConfirmation(): void {
+    this.finishedGameExitError.set('');
+    this.finishedGameExitOpen.set(true);
+  }
+
+  protected cancelFinishedGameExit(): void {
+    if (this.finishedGameExitBusy()) return;
+    this.finishedGameExitOpen.set(false);
+  }
+
+  protected async closeFinishedGameAndExit(): Promise<void> {
+    if (this.finishedGameExitBusy()) return;
+    this.finishedGameExitBusy.set(true);
+    this.finishedGameExitError.set('');
+    try {
+      if (this.supabaseSync.isInSession()) {
+        await this.supabaseSync.deleteFinishedGame();
+      } else {
+        this.state.clearSavedGame();
+        this.state.returnToMenu();
+      }
+      this.finishedGameExitOpen.set(false);
+      this.openLobby();
+    } catch (error) {
+      this.finishedGameExitError.set(
+        error instanceof Error ? error.message : 'No se pudo cerrar la partida.',
+      );
+    } finally {
+      this.finishedGameExitBusy.set(false);
+    }
+  }
+
+  protected async leaveFinishedGameForOthers(): Promise<void> {
+    if (
+      this.finishedGameExitBusy() ||
+      !this.supabaseSync.isInSession() ||
+      !this.supabaseSync.presenceReady() ||
+      this.supabaseSync.connectedOthersCount() === 0
+    ) return;
+    this.finishedGameExitBusy.set(true);
+    this.finishedGameExitError.set('');
+    try {
+      await this.supabaseSync.leaveGame();
+      this.finishedGameExitOpen.set(false);
+      this.openLobby();
+    } catch (error) {
+      this.finishedGameExitError.set(
+        error instanceof Error ? error.message : 'No se pudo salir de la partida.',
+      );
+    } finally {
+      this.finishedGameExitBusy.set(false);
+    }
   }
 
   protected enterBoard(): void {

@@ -293,12 +293,48 @@
 @if (state.status() === 'VICTORY' || state.status() === 'DEFEAT') {
   <section class="result-overlay" [class.defeat]="state.status() === 'DEFEAT'">
     <span>Operación terminada</span>
-    <h2>{{ state.status() === 'VICTORY' ? 'EXTRACCIÓN COMPLETADA' : 'SUPERVIVIENTE PERDIDO' }}</h2>
+    <h2>{{ state.status() === 'VICTORY' ? 'MISIÓN COMPLETADA' : 'EQUIPO CAÍDO' }}</h2>
     <p>
       {{ state.status() === 'VICTORY'
         ? 'El objetivo fue recuperado y el equipo alcanzó la salida.'
         : 'La misión ha sido declarada pérdida.' }}
     </p>
+    <section class="mission-summary" aria-label="Resumen final de la misión">
+      <div class="mission-summary-totals">
+        <div><span>Turnos totales</span><strong>{{ state.turn() }}</strong></div>
+        <div><span>Zombis abatidos</span><strong>{{ teamZombieKills() }}</strong></div>
+      </div>
+      <div class="survivor-summary-grid">
+        @for (survivor of state.survivors(); track survivor.id) {
+          <article class="survivor-summary-card" [class.mvp-card]="matchMvpId() === survivor.id">
+            <header class="survivor-summary-header">
+              <div>
+                <h3>{{ survivor.name }}</h3>
+                <span class="survivor-final-state" [class.fallen]="survivor.hp <= 0">
+                  {{ survivor.hp > 0 ? 'Vivo' : 'Caído' }}
+                </span>
+              </div>
+              @if (matchMvpId() === survivor.id) {
+                <span class="mvp-badge">MVP</span>
+              }
+            </header>
+            <p class="survivor-danger-level">
+              Nivel de peligro <strong>{{ dangerLabel(survivorDangerLevel(survivor)) }}</strong>
+            </p>
+            <dl class="survivor-match-stats">
+              <div><dt>Zombis eliminados</dt><dd>{{ survivor.stats.zombiesKilled }}</dd></div>
+              <div><dt>XP ganada</dt><dd>{{ survivor.stats.xpEarned }}</dd></div>
+              <div><dt>Turnos sobrevividos</dt><dd>{{ survivor.stats.turnsSurvived }}</dd></div>
+              <div><dt>Daño recibido</dt><dd>{{ survivor.stats.damageTaken }}</dd></div>
+            </dl>
+            <p class="survivor-kill-breakdown">
+              Caminantes {{ survivor.stats.walkersKilled }} · Corredores {{ survivor.stats.runnersKilled }}
+              · Gordos {{ survivor.stats.fattiesKilled }} · Abominaciones {{ survivor.stats.abominationsKilled }}
+            </p>
+          </article>
+        }
+      </div>
+    </section>
     @if (state.phase() === 'PLAYERS' && state.actionHistory().length > 0) {
       <button
         type="button"
@@ -308,6 +344,67 @@
         Deshacer · {{ state.nextUndoAction() }}
       </button>
     }
-    <button type="button" (click)="resetToMenu()">Volver al menú</button>
+    <button type="button" (click)="showFinishedGameExitConfirmation()">Volver al Menú Principal</button>
   </section>
+}
+
+@if (finishedGameExitOpen()) {
+  <div class="finished-exit-backdrop">
+    <section
+      class="finished-exit-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="finished-exit-title"
+      aria-describedby="finished-exit-description"
+    >
+      <span class="dialog-kicker">Protocolo de salida</span>
+      <h2 id="finished-exit-title">¿Volver al Lobby?</h2>
+      <p id="finished-exit-description">
+        @if (!supabaseSync.isInSession()) {
+          La partida solo está guardada en este dispositivo. Al salir, se borrará la partida local.
+        } @else if (!supabaseSync.presenceReady()) {
+          {{ supabaseSync.presenceError() || 'Comprobando si otros jugadores siguen conectados viendo las estadísticas finales.' }}
+        } @else if (supabaseSync.connectedOthersCount() > 0) {
+          Hay {{ supabaseSync.connectedOthersCount() }}
+          {{ supabaseSync.connectedOthersCount() === 1 ? 'jugador conectado' : 'jugadores conectados' }}
+          viendo las estadísticas finales. Puedes cerrar la sala para todos o salir y dejarles ver el resultado.
+        } @else {
+          No hay otros jugadores conectados. Si cierras la partida, se eliminará para todos los miembros de la sala.
+        }
+      </p>
+
+      @if (finishedGameExitError()) {
+        <p class="finished-exit-error" role="alert">{{ finishedGameExitError() }}</p>
+      }
+
+      <div class="finished-exit-actions">
+        <button
+          type="button"
+          class="close-finished-game"
+          [disabled]="finishedGameExitBusy()"
+          (click)="closeFinishedGameAndExit()"
+        >
+          {{ finishedGameExitBusy()
+            ? 'Cerrando partida…'
+            : supabaseSync.isInSession()
+              ? 'Cerrar partida para todos y salir'
+              : 'Borrar partida local y salir' }}
+        </button>
+        @if (supabaseSync.isInSession() && supabaseSync.presenceReady() && supabaseSync.connectedOthersCount() > 0) {
+          <button
+            type="button"
+            class="leave-finished-game"
+            [disabled]="finishedGameExitBusy()"
+            (click)="leaveFinishedGameForOthers()"
+          >Salir dejando ver resultados</button>
+        }
+        <button
+          type="button"
+          class="cancel-finished-exit"
+          [disabled]="finishedGameExitBusy()"
+          (click)="cancelFinishedGameExit()"
+        >Seguir viendo resultados</button>
+      </div>
+    </section>
+  </div>
 }

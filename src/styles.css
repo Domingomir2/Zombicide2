@@ -204,3 +204,220 @@ button {
     font-size: 7px;
   }
 }
+
+.finished-exit-backdrop {
+  position: fixed;
+  z-index: 120;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 11, 9, .93);
+  backdrop-filter: blur(7px);
+}
+
+.finished-exit-dialog {
+  width: min(100%, 520px);
+  padding: clamp(24px, 5vw, 36px);
+  border: 1px solid #68704f;
+  background: linear-gradient(135deg, rgba(213,239,99,.055), transparent 48%), #171b18;
+  box-shadow: 0 24px 80px rgba(0,0,0,.58);
+}
+
+.dialog-kicker {
+  color: #d5ef63;
+  font-size: 9px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+}
+
+.finished-exit-dialog h2 {
+  margin: 10px 0;
+  color: #d8ddd7;
+  font: clamp(32px, 6vw, 46px)/1 'Barlow Condensed', sans-serif;
+}
+
+.finished-exit-dialog > p {
+  color: #8d968f;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.finished-exit-dialog > .finished-exit-error {
+  color: #ff9a84;
+}
+
+.finished-exit-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.finished-exit-actions button {
+  min-height: 44px;
+  border: 1px solid #3b433d;
+  background: #1d221e;
+  color: #d8ddd7;
+  font-size: 10px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.finished-exit-actions .close-finished-game {
+  border-color: #f05b43;
+  background: #2a1b18;
+  color: #ffb09f;
+}
+
+.finished-exit-actions .leave-finished-game {
+  border-color: #697a55;
+  color: #d5ef63;
+}
+
+.finished-exit-actions button:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+
+.mission-summary {
+  width: min(920px, calc(100% - 32px));
+  max-height: min(42vh, 380px);
+  margin: 8px 0;
+  overflow: auto;
+  color: #d8ddd7;
+  text-align: left;
+  scrollbar-color: #68704f #171b18;
+}
+
+.mission-summary-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.mission-summary-totals > div,
+.survivor-summary-card {
+  border: 1px solid #3b433d;
+  background: #171b18;
+}
+
+.mission-summary-totals > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+
+.mission-summary-totals span,
+.survivor-match-stats dt {
+  color: #8d968f;
+  font-size: 9px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.mission-summary-totals strong {
+  color: #d5ef63;
+  font: 700 24px 'Barlow Condensed', sans-serif;
+}
+
+.survivor-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
+}
+
+.survivor-summary-card {
+  padding: 14px;
+}
+
+.survivor-summary-card.mvp-card {
+  border-color: #a7bd4b;
+  box-shadow: inset 0 0 20px rgba(213,239,99,.06);
+}
+
+.survivor-summary-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.survivor-summary-header h3 {
+  margin: 0 0 5px;
+  font: 700 20px 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+}
+
+.survivor-final-state,
+.mvp-badge {
+  color: #d5ef63;
+  font-size: 9px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.survivor-final-state.fallen {
+  color: #ff806b;
+}
+
+.mvp-badge {
+  padding: 4px 7px;
+  border: 1px solid #a7bd4b;
+  background: rgba(213,239,99,.08);
+}
+
+.survivor-danger-level,
+.survivor-kill-breakdown {
+  color: #8d968f;
+  font-size: 9px;
+}
+
+.survivor-danger-level strong {
+  margin-left: 5px;
+  color: #d5ef63;
+  text-transform: uppercase;
+}
+
+.survivor-match-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 12px 0;
+}
+
+.survivor-match-stats > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px;
+  border: 1px solid #303731;
+  background: #1d221e;
+}
+
+.survivor-match-stats dd {
+  margin: 0;
+  color: #d8ddd7;
+  font-weight: 700;
+}
+
+.survivor-kill-breakdown {
+  margin: 0;
+  line-height: 1.6;
+}
+
+@media (max-width: 680px) {
+  .mission-summary {
+    max-height: 40vh;
+  }
+
+  .mission-summary-totals > div {
+    padding: 8px;
+  }
+
+  .mission-summary-totals span,
+  .survivor-match-stats dt {
+    font-size: 8px;
+  }
+}

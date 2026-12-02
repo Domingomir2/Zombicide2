@@ -1,7 +1,8 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, inject, OnInit, output, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, output, signal } from '@angular/core';
 import type { Survivor } from '../../core/models/entity.models';
 import type { Mission } from '../../core/models/game.models';
+import type { MatchHistoryRecord } from '../../core/models/multiplayer.models';
 import { GameStateService } from '../../core/services/game-state.service';
 import { SupabaseSyncService } from '../../core/services/supabase-sync.service';
 
@@ -25,6 +26,22 @@ export class LobbyComponent implements OnInit {
   protected readonly isAuthenticated = signal(false);
   protected readonly busy = signal(false);
   protected readonly errorMessage = signal('');
+  protected readonly activeLobbyTab = signal<'operations' | 'history'>('operations');
+  protected readonly matchHistory = signal<MatchHistoryRecord[]>([]);
+  protected readonly historyBusy = signal(false);
+  protected readonly historyLoaded = signal(false);
+  protected readonly historyError = signal('');
+  protected readonly historyWins = computed(() =>
+    this.matchHistory().filter((match) => match.outcome === 'VICTORY').length,
+  );
+  protected readonly historyWinRate = computed(() =>
+    this.matchHistory().length
+      ? Math.round((this.historyWins() / this.matchHistory().length) * 100)
+      : 0,
+  );
+  protected readonly historyZombieKills = computed(() =>
+    this.matchHistory().reduce((total, match) => total + match.total_zombies_killed, 0),
+  );
   readonly enteredBoard = output<void>();
 
   ngOnInit(): void {
@@ -100,6 +117,37 @@ export class LobbyComponent implements OnInit {
 
   protected updateMission(event: Event): void {
     this.selectedMissionId.set((event.target as HTMLSelectElement).value);
+  }
+
+  protected showOperations(): void {
+    this.activeLobbyTab.set('operations');
+  }
+
+  protected async showHistory(): Promise<void> {
+    this.activeLobbyTab.set('history');
+    if (this.historyLoaded() || this.historyBusy()) return;
+    await this.refreshMatchHistory();
+  }
+
+  protected async refreshMatchHistory(): Promise<void> {
+    if (this.historyBusy()) return;
+    this.historyBusy.set(true);
+    this.historyError.set('');
+    try {
+      this.matchHistory.set(await this.sync.getMatchHistory());
+      this.historyLoaded.set(true);
+    } catch (error) {
+      this.historyError.set(this.messageFor(error));
+    } finally {
+      this.historyBusy.set(false);
+    }
+  }
+
+  protected formattedCompletionDate(date: string): string {
+    return new Intl.DateTimeFormat('es-ES', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(date));
   }
 
   protected async toggleSurvivor(survivorId: string): Promise<void> {

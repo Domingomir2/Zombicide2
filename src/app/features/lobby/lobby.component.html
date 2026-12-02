@@ -6,7 +6,89 @@
     <span class="network-label"><i></i> Cooperativo · Supabase</span>
   </header>
 
-  @if (!sync.isInSession()) {
+  <nav class="lobby-tabs" role="tablist" aria-label="Secciones del Lobby">
+    <button
+      type="button"
+      role="tab"
+      id="lobby-operations-tab"
+      [attr.aria-selected]="activeLobbyTab() === 'operations'"
+      [class.active]="activeLobbyTab() === 'operations'"
+      (click)="showOperations()"
+    >Operaciones</button>
+    <button
+      type="button"
+      role="tab"
+      id="lobby-history-tab"
+      [attr.aria-selected]="activeLobbyTab() === 'history'"
+      [class.active]="activeLobbyTab() === 'history'"
+      (click)="showHistory()"
+    >Historial de Misiones</button>
+  </nav>
+
+  @if (activeLobbyTab() === 'history') {
+    <section
+      class="lobby-card history-card"
+      role="tabpanel"
+      aria-labelledby="lobby-history-tab"
+    >
+      <header class="history-heading">
+        <div>
+          <span>Archivo de operaciones</span>
+          <h2>Historial de Misiones</h2>
+        </div>
+        <button
+          type="button"
+          class="history-refresh"
+          [disabled]="historyBusy()"
+          (click)="refreshMatchHistory()"
+        >{{ historyBusy() ? 'Actualizando…' : 'Actualizar' }}</button>
+      </header>
+
+      @if (matchHistory().length > 0) {
+        <div class="history-totals">
+          <div><span>Partidas registradas</span><strong>{{ matchHistory().length }}</strong></div>
+          <div><span>Victorias</span><strong>{{ historyWinRate() }}%</strong></div>
+          <div><span>Zombis abatidos</span><strong>{{ historyZombieKills() }}</strong></div>
+        </div>
+      }
+
+      @if (historyBusy()) {
+        <p class="history-message" role="status">Cargando las últimas misiones…</p>
+      } @else if (historyError()) {
+        <p class="history-error" role="alert">{{ historyError() }}</p>
+        <button type="button" class="history-retry" (click)="refreshMatchHistory()">Reintentar</button>
+      } @else if (matchHistory().length === 0) {
+        <p class="history-message">Aún no hay misiones completadas en el historial.</p>
+      } @else {
+        <div class="history-record-list">
+          @for (match of matchHistory(); track match.game_id) {
+            <article
+              class="history-record"
+              [class.history-victory]="match.outcome === 'VICTORY'"
+              [class.history-defeat]="match.outcome === 'DEFEAT'"
+            >
+              <header class="history-record-heading">
+                <div>
+                  <span class="history-outcome">
+                    {{ match.outcome === 'VICTORY' ? 'Victoria' : 'Derrota' }}
+                  </span>
+                  <h3>{{ match.mission_name }}</h3>
+                  <time [attr.datetime]="match.completed_at">
+                    {{ formattedCompletionDate(match.completed_at) }}
+                  </time>
+                </div>
+                <div class="history-mvp"><small>MVP</small><strong>{{ match.mvp_survivor_name }}</strong></div>
+              </header>
+              <dl class="history-record-stats">
+                <div><dt>Turnos jugados</dt><dd>{{ match.turns_played }}</dd></div>
+                <div><dt>Zombis abatidos</dt><dd>{{ match.total_zombies_killed }}</dd></div>
+              </dl>
+            </article>
+          }
+        </div>
+      }
+    </section>
+  } @else if (!sync.isInSession()) {
     <section class="lobby-card">
       <div class="lobby-intro">
         <span>Operaciones cooperativas</span>

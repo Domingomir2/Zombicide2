@@ -235,6 +235,60 @@ Estructura recomendada dentro de `src/app/`:
 
   También se deben crear RPC `create_game(p_room_code, p_state)`, `join_game(p_room_code, p_player_name)`, `claim_survivor(p_game_id, p_survivor_id, p_claim)` y `leave_game(p_game_id)`. Todas deben ejecutar dentro de una transacción, validar autenticación y revisar miembros y asignaciones. Las operaciones directas `INSERT`, `UPDATE` y `DELETE` sobre `games` y `game_players` deben quedar prohibidas fuera de RPC; no hay políticas abiertas de escritura para el cliente.
 
+* **Limpieza al Finalizar Misión (`VICTORY` / `DEFEAT`) con Confirmación:** Cuando una partida alcanza el estado `VICTORY` o `DEFEAT` y un jugador pulsa **"Volver al Menú Principal"** desde la pantalla de resumen final:
+  1. **Comprobación de Jugadores Activos / Confirmación:** Antes de borrar la partida de la nube, se muestra un diálogo de confirmación advirtiendo al usuario (ej. *"¿Seguro que quieres volver al menú principal? La partida finalizada se eliminará para todos los jugadores"* — indicando explícitamente si aún hay otros jugadores conectados viendo las estadísticas mediante Realtime Presence).
+  2. **Opciones del Diálogo:**
+     * **Confirmar y Cerrar Partida:** Invoca la RPC atómica `delete_finished_game(p_game_id)` en Supabase (eliminando el registro en `public.games` y en cascada `public.game_players`), limpia el estado local (`localStorage` / `sessionStorage`) y vuelve al Lobby.
+     * **Salir sin Borrar (si hay otros compañeros):** Ejecuta `leave_game(p_game_id)` para que el jugador salga al menú principal dejando la pantalla final visible para sus compañeros, borrando la sala automáticamente cuando salga el último jugador.
+     * **Historial de Partidas y Ranking Global (`match_history`):** Antes de borrar una partida finalizada (`VICTORY` / `DEFEAT`), se registra su resumen en `public.match_history` mediante una RPC segura (`record_match_history`) para conservar estadísticas históricas sin mantener la sala activa en `games`:
+  ```sql
+  create table public.match_history (
+    id uuid primary key default gen_random_uuid(),
+    game_id uuid not null unique,
+    room_code text not null,
+    mission_name text not null default 'Sector 01',
+    outcome text not null check (outcome in ('VICTORY', 'DEFEAT')),
+    turns_played int not null,
+    total_zombies_killed int not null,
+    mvp_survivor_name text not null,
+    summary jsonb not null, -- Array con stats de cada superviviente y jugadores participantes
+    recorded_by uuid not null references auth.users(id),
+    completed_at timestamptz not null default now()
+  );
+
+  alter table public.match_history enable row level security;
+
+  -- Cualquier usuario autenticado puede consultar el historial/ranking
+  create policy match_history_select_authenticated on public.match_history
+    for select to authenticated
+    using (true);
+
+  create or replace function public.record_match_history(
+    p_game_id uuid,
+    p_mission_name text,
+    p_outcome text,
+    p_turns_played int,
+    p_total_zombies_killed int,
+    p_mvp_survivor_name text,
+    p_summary jsonb
+  ) returns void
+  language plpgsql security invoker set search_path = public as \[ declare v_room_code text; begin select g.room_code into v_room_code from public.games g where g.id = p_game_id and exists ( select 1 from public.game_players gp where gp.game_id = g.id and gp.user_id = auth.uid() );      if v_room_code is null then raise exception 'forbidden_or_not_found'; end if;      insert into public.match_history ( game_id, room_code, mission_name, outcome, turns_played, total_zombies_killed, mvp_survivor_name, summary, recorded_by ) values ( p_game_id, v_room_code, p_mission_name, p_outcome, p_turns_played, p_total_zombies_killed, p_mvp_survivor_name, p_summary, auth.uid() ) on conflict (game_id) do nothing; -- Evita duplicados si dos jugadores salen a la vez end; \];
+
+  revoke all on function public.record_match_history(uuid, text, text, int, int, text, jsonb) from public;
+  grant execute on function public.record_match_history(uuid, text, text, int, int, text, jsonb) to authenticated;
+  ```
+
+  3. **SQL de la RPC de borrado seguro (añadir en Supabase):**
+     ```sql
+     create or replace function public.delete_finished_game(
+       p_game_id uuid
+     ) returns void
+     language plpgsql security invoker set search_path = public as \[ begin delete from public.games g where g.id = p_game_id and (g.state ->> 'currentPhase') in ('VICTORY', 'DEFEAT') and exists ( select 1 from public.game_players gp where gp.game_id = g.id and gp.user_id = auth.uid() ); end; \];
+
+     revoke all on function public.delete_finished_game(uuid) from public;
+     grant execute on function public.delete_finished_game(uuid) to authenticated;
+     ```
+
 
 ---
 
@@ -310,6 +364,40 @@ export interface Survivor {
   skillTree: SurvivorSkillTree;
   unlockedSkills: Skill[];
   pendingLevelUpTier: DangerLevel | null;
+  stats: SurvivorMatchStats;
+}
+
+export interface SurvivorMatchStats {
+  zombiesKilled: number;
+  walkersKilled: number;
+  runnersKilled: number;
+  fattiesKilled: number;
+  abominationsKilled: number;
+  xpEarned: number;
+  turnsSurvived: number;
+  damageTaken: number;
+}
+
+export interface MatchHistorySurvivorSummary {
+  survivorId: string;
+  survivorName: string;
+  controlledByPlayerName: string;
+  survived: boolean;
+  dangerLevel: DangerLevel;
+  stats: SurvivorMatchStats;
+}
+
+export interface MatchHistoryRecord {
+  id: string;
+  game_id: string;
+  room_code: string;
+  mission_name: string;
+  outcome: 'VICTORY' | 'DEFEAT';
+  turns_played: number;
+  total_zombies_killed: number;
+  mvp_survivor_name: string;
+  summary: MatchHistorySurvivorSummary[];
+  completed_at: string;
 }
 
 export interface Zombie {
@@ -417,6 +505,11 @@ export interface SupabaseGameRow {
 * **Mecánica:**
   * **Victoria:** Recoger todos los objetivos y llevar a todos los supervivientes vivos a la zona `EXIT`.
   * **Derrota:** Muere cualquier superviviente (regla clásica hardcore) o se agotan las miniaturas de un tipo de zombi (activación extra).
+  * **Pantalla de Resumen Final y Estadísticas por Superviviente:** Al alcanzar `VICTORY` o `DEFEAT`, antes del botón **"Volver al Menú Principal"**, mostrar un panel resumen de la misión con:
+  * **Datos globales:** Resultado (*Misión Completada* / *Equipo Caído*), turnos totales jugados y total de zombis eliminados por el equipo.
+  * **Tabla / Tarjetas por Superviviente:** Mostrar para cada integrante del equipo su estado final (*Vivo* / *Caído*), nivel alcanzado (*Azul / Amarillo / Naranja / Rojo*), **Zombis Eliminados** (con desglose opcional por tipo), **XP Ganada**, **Turnos Sobrevividos** y **Daño Recibido**, destacando al **MVP de la partida** (mayor número de bajas o XP).
+  * **Tracking Automático (`CombatService` y `GameStateService`):** Incrementar `stats.zombiesKilled` (y su contador específico por `ZombieType`) y `stats.xpEarned` cada vez que un superviviente elimine zombis; incrementar `stats.turnsSurvived` al completar cada ronda mientras siga vivo (`hp > 0`), y `stats.damageTaken` cuando reciba heridas. Al incluirse dentro de `Survivor`, el sistema de **Deshacer (`Undo`)** revertirá automáticamente estas estadísticas si se deshace un ataque.
+
 
 ### Fase 6: Multijugador Cooperativo 100% Frontend con Supabase
 * **Objetivo:** Permitir partidas compartidas entre distintos ordenadores sin servidor backend propio, persistiendo el estado en PostgreSQL (Supabase) mediante Auth, PostgREST/RPC, Realtime y sincronización con respaldo cada 1.5 segundos.
@@ -427,6 +520,10 @@ export interface SupabaseGameRow {
   4. **Restricción de Turno y UI Cooperativa:** Bloquear los controles de acción cuando el superviviente seleccionado pertenezca a otro jugador conectado y mostrar en el HUD quién controla cada superviviente y el indicador de estado de sincronización con la nube.
   5. **Layout y Cabecera Superior (UI):** La barra superior de cabecera debe tener altura suficiente (`min-height: 76px` o superior) y evitar `overflow: hidden` en sus contenedores de estado/sincronización, garantizando que el indicador de estado (`SINCRONIZADO`), el código de sala (`roomCode`) y el botón de volver al Lobby se muestren completos, sin recortes ni solapamientos respecto al tablero y los paneles laterales.
   6. **Diseño Responsivo y Visibilidad Permanente del Panel 02 (`ACTIVO`):** En cualquier resolución de pantalla (escritorio, tablet, ventanas reducidas o móvil), el panel lateral derecho **02 ACTIVO** (superviviente seleccionado, equipo equipado, mochila y botones de acción) **nunca debe ocultarse (`display: none`)**. En pantallas estrechas o puntos de ruptura `@media`, la cuadrícula principal debe apilarse verticalmente (`grid-template-columns: 1fr` o `flex-direction: column`) manteniendo visibles el panel **01 EQUIPO**, el **Tablero** y el panel **02 ACTIVO** con scroll fluido y botones táctiles accesibles.
+  7. **Eliminación Confirmada de Partida al Completar Misión:** En la pantalla de resumen final (`VICTORY` / `DEFEAT`), al pulsar **"Volver al Menú Principal"**, abrir un modal de confirmación que indique si hay otros jugadores aún conectados viendo las estadísticas. Permitir **"Eliminar partida y salir"** (llama a `deleteFinishedGame()` y limpia `localStorage`) o **"Solo salir"** (llama a `leaveGame()` si hay compañeros conectados). Si el canal Realtime recibe el evento `DELETE` de la sala, mostrar notificación a los demás jugadores y devolverlos al Lobby.
+  8. **Historial de Partidas y Ranking en el Lobby (`match_history`):**
+     * Al alcanzar `VICTORY` o `DEFEAT`, invocar automáticamente `SupabaseSyncService.recordMatchHistory()` (protegido con `ON CONFLICT (game_id) DO NOTHING` en PostgreSQL para evitar duplicados entre jugadores) y guardar también una copia local en `localStorage` (`dead_sector_match_history`).
+     * Añadir una pestaña o sección **"Historial / Ranking"** en `LobbyComponent` que muestre las últimas partidas completadas, porcentaje de victorias, total de zombis eliminados y el MVP de cada misión.
 
 
 ---
