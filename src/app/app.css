@@ -1012,16 +1012,6 @@
   color: var(--acid);
 }
 
-@media (max-width: 980px) {
-  .operation-grid {
-    grid-template-columns: 190px minmax(380px, 1fr);
-  }
-
-  .loadout-panel {
-    display: none;
-  }
-}
-
 @media (max-width: 680px) {
   .game-shell {
     grid-template-rows: minmax(64px, auto) minmax(0, 1fr) 70px;
