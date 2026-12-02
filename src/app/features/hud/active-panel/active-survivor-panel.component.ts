@@ -1,0 +1,114 @@
+import { Component, inject, output, signal } from '@angular/core';
+import type { Weapon } from '../../../core/models/card.models';
+import type { DangerLevel } from '../../../core/models/game.models';
+import type { Survivor } from '../../../core/models/entity.models';
+import { AiDirectorService } from '../../../core/services/ai-director.service';
+import { CombatService } from '../../../core/services/combat.service';
+import { GameStateService } from '../../../core/services/game-state.service';
+import { SupabaseSyncService } from '../../../core/services/supabase-sync.service';
+
+@Component({
+  selector: 'app-active-survivor-panel',
+  standalone: true,
+  templateUrl: './active-survivor-panel.component.html',
+  styleUrl: './active-survivor-panel.component.css',
+})
+export class ActiveSurvivorPanelComponent {
+  readonly state = inject(GameStateService);
+  readonly aiDirector = inject(AiDirectorService);
+  readonly supabaseSync = inject(SupabaseSyncService);
+  private readonly combat = inject(CombatService);
+  readonly selectedWeapon = signal<Weapon | null>(null);
+  readonly actionSlots = [1, 2, 3, 4, 5, 6];
+  readonly inventoryRequested = output<void>();
+  readonly tradeRequested = output<void>();
+  readonly survivorInspected = output<string>();
+  readonly lobbyRequested = output<void>();
+
+  protected dangerLabel(level: DangerLevel): string {
+    return { BLUE: 'Azul', YELLOW: 'Amarillo', ORANGE: 'Naranja', RED: 'Rojo' }[level];
+  }
+
+  protected readyActionPips(survivor: Survivor): number {
+    return Math.min(6, survivor.actionsLeft + this.state.availableFreeActionCount(survivor));
+  }
+
+  protected actionPipsLabel(survivor: Survivor): string {
+    return `${survivor.actionsLeft} acciones y ${this.state.availableFreeActionCount(survivor)} gratuitas`;
+  }
+
+  protected weaponTooltip(weapon: Weapon): string {
+    return `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
+  }
+
+  protected selectWeapon(weapon: Weapon): void {
+    this.selectedWeapon.set(weapon);
+  }
+
+  protected attackIsFree(): boolean {
+    const survivor = this.state.activeSurvivor();
+    const equipped = survivor.equipped.filter((weapon): weapon is Weapon => weapon !== null);
+    const weapon = equipped.find((item) => item.id === this.selectedWeapon()?.id) ?? equipped[0];
+    return weapon !== undefined && this.state.availableFreeAttackBonus(survivor, weapon) !== null;
+  }
+
+  protected searchIsFree(): boolean {
+    return this.state.hasAvailableFreeSearch(this.state.activeSurvivor());
+  }
+
+  protected attack(): void {
+    const survivor = this.state.activeSurvivor();
+    const equipped = survivor.equipped.filter((weapon): weapon is Weapon => weapon !== null);
+    const weapon = equipped.find((item) => item.id === this.selectedWeapon()?.id) ?? equipped[0];
+    if (!weapon) return;
+    if (this.combat.getValidTargetZones(weapon, survivor).length === 0) {
+      this.state.addCombatLog(`No hay zombis en rango y con línea de visión para ${weapon.name}.`);
+      return;
+    }
+    if (this.state.beginTargeting(weapon)) {
+      this.state.addCombatLog(`${survivor.name} apunta con ${weapon.name}. Selecciona una zona.`);
+    }
+  }
+
+  protected cancelAttack(): void {
+    this.state.cancelTargeting();
+  }
+
+  protected search(): void {
+    const foundWeapon = this.state.searchBuilding();
+    if (!foundWeapon) this.state.addCombatLog('La búsqueda no encuentra ningún objeto válido.');
+  }
+
+  protected canSearch(): boolean {
+    const survivor = this.state.activeSurvivor();
+    const zone = this.state.zones().find((candidate) => candidate.id === survivor.zoneId);
+    return (
+      this.state.phase() === 'PLAYERS' &&
+      this.state.status() === 'PLAYING' &&
+      this.state.canControlActiveSurvivor() &&
+      zone?.type === 'BUILDING' &&
+      !survivor.hasSearchedThisTurn &&
+      (survivor.actionsLeft > 0 || this.state.hasAvailableFreeSearch(survivor)) &&
+      !this.state.survivorNeedingLevelUp() &&
+      !this.state.zombies().some((zombie) => zombie.zoneId === zone.id)
+    );
+  }
+
+  protected makeNoise(): void {
+    this.state.makeNoise();
+  }
+
+  protected resetToMenu(): void {
+    this.state.clearSavedGame();
+    this.state.returnToMenu();
+  }
+
+  protected async executeZombiePhase(): Promise<void> {
+    this.supabaseSync.pausePolling(true);
+    try {
+      await this.aiDirector.executeZombiePhase();
+    } finally {
+      this.supabaseSync.pausePolling(false);
+    }
+  }
+}

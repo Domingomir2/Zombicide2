@@ -1,0 +1,67 @@
+<aside class="loadout-panel panel">
+  <div class="panel-heading"><span>02</span><h2>Activo</h2></div>
+  <button type="button" class="active-profile profile-button" (click)="survivorInspected.emit(state.activeSurvivorId())">
+    <span class="large-portrait">{{ state.activeSurvivor().name.charAt(0) }}</span>
+    <div>
+      <small>Superviviente</small>
+      <h3>{{ state.activeSurvivor().name }}</h3>
+      <p>{{ state.activeSurvivor().xp }} XP / {{ dangerLabel(state.dangerLevel()) }}</p>
+      @if (supabaseSync.isInSession()) {
+        <p class="controller-line">{{ state.canControlSurvivor(state.activeSurvivorId()) ? 'Tu superviviente' : 'Controla: ' + (state.playerNameForSurvivor(state.activeSurvivorId()) ?? 'Sin asignar') }}</p>
+      }
+    </div>
+    <span class="action-pips" [attr.aria-label]="actionPipsLabel(state.activeSurvivor())">
+      @for (action of actionSlots; track action) { <i [class.ready]="action <= readyActionPips(state.activeSurvivor())"></i> }
+    </span>
+  </button>
+
+  <div class="equipment">
+    <h4>Equipo equipado</h4>
+    @for (weapon of state.activeSurvivor().equipped; track $index) {
+      <div class="weapon-slot" [attr.title]="weapon ? weaponTooltip(weapon) : null">
+        @if (weapon) {
+          <span class="weapon-icon">{{ weapon.isNoisy ? 'P' : weapon.canOpenDoors ? 'W' : 'S' }}</span>
+          <div><strong>{{ weapon.name }}</strong><small>{{ weapon.range[0] }}–{{ weapon.range[1] }} casillas · {{ weapon.damage }} daño</small></div>
+        } @else { <span class="weapon-icon empty">—</span><div><strong>Mano libre</strong></div> }
+      </div>
+    }
+  </div>
+
+  <div class="backpack">
+    <h4>Mochila</h4>
+    <div class="backpack-slots">
+      @for (weapon of state.activeSurvivor().backpack; track $index) {
+        <span [class.filled]="weapon !== null" [attr.title]="weapon ? weaponTooltip(weapon) : null">{{ weapon?.name ?? '+' }}</span>
+      }
+    </div>
+  </div>
+
+  <div class="action-console">
+    <h4>Acciones de combate</h4>
+    @for (weapon of state.activeSurvivor().equipped; track $index) {
+      @if (weapon) {
+        <button type="button" class="weapon-action" [class.selected]="selectedWeapon()?.id === weapon.id" [disabled]="!state.canControlActiveSurvivor()" (click)="selectWeapon(weapon)">
+          {{ weapon.name }} · {{ weapon.dice }} dado{{ weapon.dice === 1 ? '' : 's' }}
+        </button>
+      }
+    }
+    @if (state.targetingMode()) {
+      <p class="targeting-prompt">{{ state.targetingMode()?.stage === 'ZONE' ? 'Elige una zona objetivo resaltada.' : state.targetingMode()?.stage === 'ZOMBIE' ? 'Elige un zombi de la zona seleccionada.' : 'Resolviendo ataque...' }}</p>
+      <button class="action-button cancel-aim" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="cancelAttack()">Cancelar apuntado</button>
+    } @else {
+      <button class="action-button attack" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="attack()">Atacar{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
+    }
+    <button class="action-button search" type="button" [disabled]="!state.canControlActiveSurvivor() || !canSearch()" (click)="search()">Buscar{{ searchIsFree() ? ' (Gratis)' : '' }}</button>
+    <button class="action-button" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="makeNoise()">Hacer ruido</button>
+    <button class="action-button inventory" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="inventoryRequested.emit()">Reorganizar inventario</button>
+    @if (state.nearbySurvivor(); as partner) {
+      <button class="action-button trade" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null" (click)="tradeRequested.emit()">Intercambiar con {{ partner.name }}</button>
+    }
+    <button class="action-button undo" type="button" [disabled]="!state.canControlActiveSurvivor() || state.phase() !== 'PLAYERS' || state.actionHistory().length === 0" [attr.title]="state.nextUndoAction() ? 'Deshacer: ' + state.nextUndoAction() : 'No hay acciones para deshacer'" (click)="state.undoLastAction()">Deshacer</button>
+  </div>
+
+  <button class="reset-button" type="button" (click)="resetToMenu()">Salir al menú</button>
+  <button class="zombie-phase-button" type="button" [disabled]="aiDirector.isRunning() || state.phase() !== 'PLAYERS' || !state.canControlActiveSurvivor()" (click)="executeZombiePhase()">
+    {{ aiDirector.isRunning() ? 'Dirección activa...' : 'Activar fase de zombis' }}
+  </button>
+</aside>

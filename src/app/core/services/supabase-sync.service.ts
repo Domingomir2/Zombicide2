@@ -3,6 +3,8 @@ import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabas
 import { EMPTY, Subscription, interval, switchMap, catchError, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ACHIEVEMENT_CATALOG as achievementCatalog } from '../models/multiplayer.models';
+import type { Skill } from '../models/entity.models';
+import type { Weapon } from '../models/card.models';
 import type { DangerLevel } from '../models/game.models';
 import type {
   AchievementBadge,
@@ -11,6 +13,7 @@ import type {
   PersistedGameState,
   PlayerLeaderboardEntry,
   PlayerAssignment,
+  SavedSurvivorProfile,
   SyncStatus,
 } from '../models/multiplayer.models';
 import { GameStateService } from './game-state.service';
@@ -31,6 +34,17 @@ interface PlayerRecord {
   last_seen_at: string;
 }
 
+interface PlayerSurvivorRecord {
+  survivor_id: string;
+  survivor_name: string;
+  xp: number;
+  max_actions: number;
+  equipped: [Weapon | null, Weapon | null];
+  backpack: (Weapon | null)[];
+  unlocked_skills: Skill[];
+  updated_at: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class SupabaseSyncService {
   private readonly gameState = inject(GameStateService);
@@ -46,6 +60,9 @@ export class SupabaseSyncService {
   private observedRevision = 0;
   private readonly historyOperations = new Map<string, Promise<void>>();
   private readonly recordedHistoryGameIds = new Set<string>();
+  private readonly rosterCompletionOperations = new Map<string, Promise<void>>();
+  private readonly completedRosterGameIds = new Set<string>();
+  private readonly survivorResetOperations = new Map<string, Promise<void>>();
 
   private readonly roomCodeState = signal('');
   private readonly matchHistoryState = signal<MatchHistoryRecord[]>([]);
@@ -102,12 +119,42 @@ export class SupabaseSyncService {
       const outcome = this.gameState.status();
       const gameId = this.gameIdState();
       if (!gameId || (outcome !== 'VICTORY' && outcome !== 'DEFEAT')) return;
-      void untracked(() => this.recordMatchHistory()).catch((error: unknown) => {
+      void untracked(async () => {
+        await this.persistFinishedRoster();
+        await this.recordMatchHistory();
+      }).catch((error: unknown) => {
         this.syncStatusState.set('ERROR');
         this.statusMessage.set(
-          error instanceof Error ? error.message : 'No se pudo guardar el historial de la partida.',
+          error instanceof Error
+            ? error.message
+            : 'No se pudo guardar el roster o el historial de la partida.',
         );
       });
+    });
+
+    effect(() => {
+      const gameId = this.gameIdState();
+      const playerId = this.playerIdState();
+      const outcome = this.gameState.status();
+      const players = this.playersState();
+      const survivors = this.gameState.survivors();
+      const savedProfiles = this.gameState.savedSurvivorProfiles();
+      if (!gameId || !playerId || outcome === 'VICTORY' || outcome === 'DEFEAT') return;
+
+      const ownedIds = players.find((player) => player.playerId === playerId)
+        ?.controlledSurvivorIds ?? [];
+      for (const survivorId of ownedIds) {
+        const survivor = survivors.find((candidate) => candidate.id === survivorId);
+        if (
+          survivor &&
+          survivor.hp <= 0 &&
+          savedProfiles.some((profile) => profile.survivorId === survivorId)
+        ) {
+          void untracked(() => this.resetSurvivorProgress(survivorId)).catch(
+            (error: unknown) => this.reportRosterError(error),
+          );
+        }
+      }
     });
 
     void this.restoreSignedSession();
@@ -134,6 +181,101 @@ export class SupabaseSyncService {
   async initializeAuth(): Promise<void> {
     const { data } = await this.supabase.auth.getSession();
     this.playerIdState.set(data.session?.user.id ?? null);
+  }
+
+  async loadPlayerSurvivors(): Promise<SavedSurvivorProfile[]> {
+    await this.requireAuth();
+    const userId = this.playerIdState();
+    if (!userId) throw new Error('Inicia sesión para cargar tu progreso de campaña.');
+
+    const { data, error } = await this.supabase
+      .from('player_survivors')
+      .select(
+        'survivor_id,survivor_name,xp,max_actions,equipped,backpack,unlocked_skills,updated_at',
+      )
+      .eq('user_id', userId)
+      .order('updated_at', { ascending: false });
+
+    if (error) {
+      const localProfiles = this.gameState.savedSurvivorProfiles();
+      if (localProfiles.length > 0) {
+        this.statusMessage.set('No se pudo cargar el roster en la nube; se usa la copia local.');
+        return localProfiles;
+      }
+      throw new Error(this.rpcError(error, 'No se pudo cargar el roster de supervivientes.'));
+    }
+
+    const profiles = ((data ?? []) as PlayerSurvivorRecord[]).map((record) => ({
+      survivorId: record.survivor_id,
+      survivorName: record.survivor_name,
+      xp: record.xp,
+      maxActions: record.max_actions,
+      equipped: record.equipped,
+      backpack: record.backpack,
+      unlockedSkills: record.unlocked_skills,
+      updatedAt: record.updated_at,
+    }));
+    this.gameState.replaceSavedSurvivorProfiles(profiles);
+    this.statusMessage.set('Progreso de campaña sincronizado.');
+    return profiles;
+  }
+
+  async saveSurvivedRoster(): Promise<void> {
+    if (this.gameState.status() !== 'VICTORY') {
+      throw new Error('Solo se puede guardar el roster al ganar una misión.');
+    }
+    await this.requireAuth();
+    await this.updateQueue;
+    await this.latestStateUpdate;
+    const assignment = this.localPlayerAssignment();
+
+    for (const survivorId of assignment.controlledSurvivorIds) {
+      const survivor = this.gameState.survivors().find((candidate) => candidate.id === survivorId);
+      if (!survivor) {
+        throw new Error(`No se encontró el superviviente ${survivorId} al guardar el roster.`);
+      }
+      if (survivor.hp <= 0) {
+        await this.resetSurvivorProgress(survivorId);
+        continue;
+      }
+
+      const profile: SavedSurvivorProfile = {
+        survivorId: survivor.id,
+        survivorName: survivor.name,
+        xp: survivor.xp,
+        maxActions: survivor.maxActions,
+        equipped: structuredClone(survivor.equipped),
+        backpack: structuredClone(survivor.backpack),
+        unlockedSkills: structuredClone(survivor.unlockedSkills),
+        updatedAt: new Date().toISOString(),
+      };
+      const { error } = await this.supabase.rpc('upsert_player_survivor', {
+        p_survivor_id: profile.survivorId,
+        p_survivor_name: profile.survivorName,
+        p_xp: profile.xp,
+        p_max_actions: profile.maxActions,
+        p_equipped: profile.equipped,
+        p_backpack: profile.backpack,
+        p_unlocked_skills: profile.unlockedSkills,
+      });
+      if (error) {
+        throw new Error(this.rpcError(error, `No se pudo guardar el progreso de ${profile.survivorName}.`));
+      }
+      this.gameState.upsertSavedSurvivorProfile(profile);
+    }
+  }
+
+  async resetSurvivorProgress(survivorId: string): Promise<void> {
+    const pending = this.survivorResetOperations.get(survivorId);
+    if (pending) return pending;
+
+    const operation = this.deleteSurvivorProfile(survivorId);
+    this.survivorResetOperations.set(survivorId, operation);
+    try {
+      await operation;
+    } finally {
+      this.survivorResetOperations.delete(survivorId);
+    }
   }
 
   async createRoom(playerName: string, initialState: PersistedGameState): Promise<string> {
@@ -276,6 +418,7 @@ export class SupabaseSyncService {
     this.locallyClosingGameId = gameId;
     try {
       await this.updateQueue;
+      await this.persistFinishedRoster();
       await this.recordMatchHistory();
       const { error } = await this.supabase.rpc('delete_finished_game', {
         p_game_id: gameId,
@@ -295,6 +438,7 @@ export class SupabaseSyncService {
     try {
       await this.updateQueue;
       if (this.gameState.status() === 'VICTORY' || this.gameState.status() === 'DEFEAT') {
+        await this.persistFinishedRoster();
         await this.recordMatchHistory();
       }
       const { error } = await this.supabase.rpc('leave_game', { p_game_id: gameId });
@@ -377,6 +521,65 @@ export class SupabaseSyncService {
 
   async resumeSession(): Promise<boolean> {
     return this.initializeAuth().then(() => this.isAuthenticated);
+  }
+
+  private async persistFinishedRoster(): Promise<void> {
+    const gameId = this.gameIdState();
+    const outcome = this.gameState.status();
+    if (!gameId || (outcome !== 'VICTORY' && outcome !== 'DEFEAT')) return;
+    if (this.completedRosterGameIds.has(gameId)) return;
+    const pending = this.rosterCompletionOperations.get(gameId);
+    if (pending) return pending;
+
+    const operation = outcome === 'VICTORY'
+      ? this.saveSurvivedRoster()
+      : this.resetDefeatedRoster();
+    this.rosterCompletionOperations.set(gameId, operation);
+    try {
+      await operation;
+      this.completedRosterGameIds.add(gameId);
+    } finally {
+      this.rosterCompletionOperations.delete(gameId);
+    }
+  }
+
+  private async resetDefeatedRoster(): Promise<void> {
+    await this.requireAuth();
+    await this.updateQueue;
+    await this.latestStateUpdate;
+    const assignment = this.localPlayerAssignment();
+    for (const survivorId of assignment.controlledSurvivorIds) {
+      await this.resetSurvivorProgress(survivorId);
+    }
+  }
+
+  private async deleteSurvivorProfile(survivorId: string): Promise<void> {
+    await this.requireAuth();
+    const { error } = await this.supabase.rpc('delete_player_survivor', {
+      p_survivor_id: survivorId,
+    });
+    if (error) {
+      throw new Error(this.rpcError(error, 'No se pudo reiniciar el progreso del superviviente.'));
+    }
+    this.gameState.removeSavedSurvivorProfile(survivorId);
+  }
+
+  private localPlayerAssignment(): PlayerAssignment {
+    const playerId = this.playerIdState();
+    const assignment = this.playersState().find((player) => player.playerId === playerId);
+    if (!assignment) {
+      throw new Error('No se encontró la asignación del jugador para guardar el roster.');
+    }
+    return assignment;
+  }
+
+  private reportRosterError(error: unknown): void {
+    this.syncStatusState.set('ERROR');
+    this.statusMessage.set(
+      error instanceof Error
+        ? error.message
+        : 'No se pudo reiniciar el progreso del superviviente.',
+    );
   }
 
   private async restoreSignedSession(): Promise<void> {

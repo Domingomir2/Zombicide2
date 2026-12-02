@@ -71,6 +71,12 @@ Estructura recomendada dentro de `src/app/`:
   * **Rojo (43+ XP) — Elección de 1 entre 3:**
     * Cualquiera de las anteriores de mayor potencia (`PLUS_ONE_DAMAGE`, `PLUS_ONE_DICE`, `FREE_COMBAT_ACTION`, `FREE_SEARCH`, `PLUS_ONE_ACTION`) más:
     * `LUCKY_REROLL` (*Suerte*): Permite volver a tirar una vez todos los dados fallidos en cada ataque.
+  * **Barra de Progreso de Experiencia (XP Track en Panel 01 EQUIPO):** En el panel lateral izquierdo (**01 EQUIPO**), cada tarjeta de superviviente debe mostrar una barra de progreso visual estilo `health-track` que refleje su experiencia actual frente al umbral del siguiente nivel:
+  * **Azul (`0–6 XP`):** Barra en color **Azul** (`#3b82f6`), progreso hacia `7 XP` (ej. `4 / 7 XP`).
+  * **Amarillo (`7–18 XP`):** Barra en color **Amarillo** (`#eab308`), progreso dentro del tramo hacia `19 XP` (ej. `12 / 19 XP` o progreso relativo del tramo `(xp - 7) / 12`).
+  * **Naranja (`19–42 XP`):** Barra en color **Naranja** (`#f97316`), progreso hacia `43 XP` (ej. `25 / 43 XP`).
+  * **Rojo (`43+ XP`):** Barra en color **Rojo** (`#ef4444`) al `100%` (ej. `48 XP — MÁX`).
+
 * **Regla de Acciones Gratuitas Específicas:** Si un superviviente tiene una habilidad gratuita disponible en su turno (ej. `FREE_SEARCH`, `FREE_COMBAT_ACTION`, `FREE_MELEE_ACTION`, `FREE_RANGED_ACTION`, `FREE_MOVE_ACTION`), el sistema consume primero la acción gratuita correspondiente antes de descontar sus `actionsLeft` generales, mostrándolo claramente en el botón del HUD (ej. *"Buscar (Gratis)"* o *"Atacar (Gratis)"*).
 * **Selección al Subir de Nivel:** Al alcanzar **Naranja (19 XP)** o **Rojo (43 XP)**, se abre automáticamente el modal de **Subida de Nivel** para elegir 1 habilidad. Si el superviviente alcanza Rojo habiendo saltado niveles, se resuelven las elecciones pendientes en orden (primero Naranja, luego Rojo).
 * *Regla de Oro de Zombicide:* El nivel de aparición de zombis se basa en el superviviente con el **nivel más alto** en el tablero.
@@ -280,6 +286,53 @@ Estructura recomendada dentro de `src/app/`:
 
   revoke all on function public.record_match_history(uuid, text, text, int, int, text, jsonb) from public;
   grant execute on function public.record_match_history(uuid, text, text, int, int, text, jsonb) to authenticated;
+  ```
+
+  * **Roster Persistente de Supervivientes en la Nube (`player_survivors`):** Cada usuario autenticado guarda el progreso de sus supervivientes (`xp`, `max_actions`, `equipped`, `backpack`, `unlocked_skills`) en PostgreSQL vinculado a su `auth.uid()`, permitiendo continuar la campaña desde cualquier ordenador o navegador:
+  ```sql
+  create table public.player_survivors (
+    user_id uuid not null references auth.users(id) on delete cascade,
+    survivor_id text not null,
+    survivor_name text not null,
+    xp int not null default 0,
+    max_actions int not null default 3,
+    equipped jsonb not null default '[null, null]'::jsonb,
+    backpack jsonb not null default '[null, null, null]'::jsonb,
+    unlocked_skills jsonb not null default '[]'::jsonb,
+    updated_at timestamptz not null default now(),
+    primary key (user_id, survivor_id)
+  );
+
+  alter table public.player_survivors enable row level security;
+
+  -- Cada jugador solo puede ver su propio roster guardado
+  create policy player_survivors_select_own on public.player_survivors
+    for select to authenticated
+    using (user_id = auth.uid());
+
+  -- Guarda o actualiza un superviviente tras una victoria
+  create or replace function public.upsert_player_survivor(
+    p_survivor_id text,
+    p_survivor_name text,
+    p_xp int,
+    p_max_actions int,
+    p_equipped jsonb,
+    p_backpack jsonb,
+    p_unlocked_skills jsonb
+  ) returns void
+  language plpgsql security invoker set search_path = public as \[ begin insert into public.player_survivors ( user_id, survivor_id, survivor_name, xp, max_actions, equipped, backpack, unlocked_skills, updated_at ) values ( auth.uid(), p_survivor_id, p_survivor_name, p_xp, p_max_actions, p_equipped, p_backpack, p_unlocked_skills, now() ) on conflict (user_id, survivor_id) do update set survivor_name = excluded.survivor_name, xp = excluded.xp, max_actions = excluded.max_actions, equipped = excluded.equipped, backpack = excluded.backpack, unlocked_skills = excluded.unlocked_skills, updated_at = now(); end; \];
+
+  -- Elimina el progreso de un superviviente (si cae en combate o el jugador reinicia su campaña)
+  create or replace function public.delete_player_survivor(
+    p_survivor_id text
+  ) returns void
+  language plpgsql security invoker set search_path = public as \[ begin delete from public.player_survivors where user_id = auth.uid() and survivor_id = p_survivor_id; end; \];
+
+  revoke all on function public.upsert_player_survivor(text, text, int, int, jsonb, jsonb, jsonb) from public;
+  grant execute on function public.upsert_player_survivor(text, text, int, int, jsonb, jsonb, jsonb) to authenticated;
+
+  revoke all on function public.delete_player_survivor(text) from public;
+  grant execute on function public.delete_player_survivor(text) to authenticated;
   ```
 
   3. **SQL de la RPC de borrado seguro (añadir en Supabase):**
@@ -629,12 +682,14 @@ export interface SupabaseGameRow {
      * Añadir una pestaña o sección **"Historial / Ranking"** en `LobbyComponent` que muestre las últimas partidas completadas, porcentaje de victorias, total de zombis eliminados y el MVP de cada misión.
      * Calcular un `computed` Signal `playerLeaderboard` agrupando los resúmenes de `match_history` por `controlledByPlayerName` (partidas, victorias, `%` victoria, zombis totales, abominaciones, XP, veces MVP y partidas ganadas sin daño) y evaluando las insignias de `ACHIEVEMENT_CATALOG`.
      * En `LobbyComponent`, mostrar dos pestañas: **"Últimas Misiones"** (historial cronológico) y **"Ranking de Supervivientes"** (clasificación ordenada por victorias y bajas, mostrando las insignias desbloqueadas y detalle de logros al hacer clic en un jugador).
-  9. **Selector de Progreso en Selección de Superviviente (Conservar Progreso vs. Empezar de 0):**
-     * **Guardado al Finalizar Misión:** Cuando una misión termina en `VICTORY`, guardar automáticamente el estado final (`xp`, `maxActions`, `equipped`, `backpack`, `unlockedSkills`) de los supervivientes supervivientes (`hp > 0`) en el roster persistente local (`localStorage` -> `dead_sector_survivor_roster`). (En caso de `DEFEAT`, el personaje muere y se reinicia su perfil guardado).
-     * **Selector en `LobbyComponent`:** En cada tarjeta de superviviente reclamado por el jugador, si tiene progreso guardado previo, mostrar un selector/toggle con dos opciones claras:
+    9. **Roster Persistente en Supabase y Selector de Progreso en el Lobby (`player_survivors`):**
+     * **Carga al Entrar al Lobby:** `SupabaseSyncService.loadPlayerSurvivors()` consulta `public.player_survivors` filtrado por el usuario autenticado (`auth.uid()`) y cachea una copia en `localStorage` (`dead_sector_survivor_roster`) para respuesta inmediata.
+     * **Guardado al Finalizar Misión:** Cuando una partida termina en `VICTORY`, invocar `upsert_player_survivor` para cada superviviente controlado por el jugador local que haya sobrevivido (`hp > 0`). Si termina en `DEFEAT` (o un superviviente muere), invocar `delete_player_survivor` para reiniciar su progreso (modo hardcore).
+     * **Selector en `LobbyComponent`:** En cada tarjeta de superviviente reclamado por el jugador, si existe un registro en `player_survivors`, mostrar un selector con dos opciones:
        * **🆕 Empezar de 0** (`0 XP`, equipo inicial).
-       * **⭐ Conservar Progreso** (muestra su XP, nivel, habilidades y armas guardadas que arrastrará a la partida).
-     * **Sincronización en Sala:** Al elegir una opción, actualizar el estado del superviviente en la sala (`claim_survivor` o `update_game_state`) para que todos los jugadores conectados vean el nivel y equipo con el que entra cada personaje antes de empezar.
+       * **⭐ Conservar Progreso** (muestra su XP, nivel, habilidades y armas guardadas desde la nube).
+     * **Sincronización en Sala:** Al elegir una opción, aplicar los datos al `Survivor` correspondiente y sincronizar el estado de la sala (`update_game_state`) para que el resto de jugadores vea su nivel real antes de empezar.
+  10. **Barra de Progreso de Experiencia en Panel 01 (`features/hud/`):** En la lista de supervivientes del panel **01 EQUIPO**, añadir debajo o junto a la barra de salud (`health-track`) una barra de experiencia (`xp-track`) que muestre numéricamente `XP actual / XP siguiente nivel` y rellene dinámicamente su ancho y color CSS según el `DangerLevel` actual del superviviente (`BLUE`, `YELLOW`, `ORANGE`, `RED`).
 
 
 ---
@@ -644,6 +699,8 @@ export interface SupabaseGameRow {
 2. Mantén la lógica de reglas pura dentro de los servicios (`BoardService`, `CombatService`) y deja los componentes solo para presentación e interacción UI.
 3. Añade comentarios JSDoc en funciones complejas (como cálculo de Línea de Visión y Pathfinding).
 4. Escribe toda la interfaz de usuario (textos, botones, logs) en **Español**, pero mantén el código (variables, clases, métodos) en **Inglés**.
+5. **Modularidad de Componentes y CSS:** Mantén cada componente HTML/CSS por debajo de **250 líneas**. Si `app.html` o `app.css` crece demasiado, extrae subcomponentes standalone independientes (`hud-team-panel`, `hud-active-panel`, `hud-modals`, `game-header`) con sus propios estilos encapsulados (`ViewEncapsulation.Emulated`), evitando archivos monolíticos.
+
 
 ---
 

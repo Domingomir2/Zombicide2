@@ -59,8 +59,11 @@ export class LobbyComponent implements OnInit {
   readonly enteredBoard = output<void>();
 
   ngOnInit(): void {
-    void this.sync.initializeAuth().then(() => {
+    void this.sync.initializeAuth().then(async () => {
       this.isAuthenticated.set(this.sync.isAuthenticated);
+      await this.loadPlayerSurvivors();
+    }).catch((error: unknown) => {
+      this.errorMessage.set(this.messageFor(error));
     });
     void this.restoreRoom();
     this.http.get<Mission[]>('missions.json').subscribe({
@@ -105,6 +108,11 @@ export class LobbyComponent implements OnInit {
     }
   }
 
+  private async loadPlayerSurvivors(): Promise<void> {
+    if (!this.sync.isAuthenticated) return;
+    await this.sync.loadPlayerSurvivors();
+  }
+
   private async authenticate(signUp: boolean): Promise<void> {
     const email = this.email().trim();
     if (!email || this.password().length < 6) {
@@ -118,6 +126,7 @@ export class LobbyComponent implements OnInit {
       else await this.sync.auth.signIn(email, this.password());
       await this.sync.initializeAuth();
       this.isAuthenticated.set(this.sync.isAuthenticated);
+      await this.loadPlayerSurvivors();
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
     } finally {
@@ -143,22 +152,23 @@ export class LobbyComponent implements OnInit {
     keepProgress: boolean,
   ): Promise<void> {
     if (this.busy() || !this.isSurvivorControlledByMe(survivorId)) return;
-    if (!this.state.applySurvivorProgress(survivorId, keepProgress)) {
-      this.errorMessage.set(
-        keepProgress
-          ? 'No se encontró el progreso guardado de este superviviente.'
-          : 'No se pudo reiniciar el progreso de este superviviente.',
-      );
-      return;
-    }
-
-    this.survivorProgressChoices.update((choices) => ({
-      ...choices,
-      [survivorId]: keepProgress,
-    }));
     this.busy.set(true);
     this.errorMessage.set('');
     try {
+      if (!keepProgress) await this.sync.resetSurvivorProgress(survivorId);
+      if (!this.state.applySurvivorProgress(survivorId, keepProgress)) {
+        this.errorMessage.set(
+          keepProgress
+            ? 'No se encontró el progreso guardado de este superviviente.'
+            : 'No se pudo reiniciar el progreso de este superviviente.',
+        );
+        return;
+      }
+
+      this.survivorProgressChoices.update((choices) => ({
+        ...choices,
+        [survivorId]: keepProgress,
+      }));
       for (let attempt = 0; attempt < 2; attempt += 1) {
         if (attempt > 0 && !this.state.applySurvivorProgress(survivorId, keepProgress)) {
           this.errorMessage.set('No se pudo volver a aplicar el progreso seleccionado.');

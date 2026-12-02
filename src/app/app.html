@@ -11,400 +11,59 @@
   !lobbyOpen() &&
   (!supabaseSync.isInSession() || supabaseSync.hasControlAssignment())
 ) {
-<main class="game-shell">
-  <header class="topbar">
-    <div class="brand-lockup">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <div>
-        <p>SECTOR DE CUARENTENA // 04</p>
-        <h1>DEAD <strong>SECTOR</strong></h1>
-      </div>
-    </div>
+  <main class="game-shell">
+    <app-game-header (lobbyRequested)="openLobby(); modals.openLobbyHandled()" />
 
-    <div class="turn-status" [class.has-cloud-status]="supabaseSync.isInSession()">
-      <div><span>Turno</span><b>{{ state.turn() }}</b></div>
-      <div><span>Fase</span><b>{{ state.phase() === 'PLAYERS' ? 'Jugadores' : state.phase() === 'ZOMBIES' ? 'Zombis' : 'Final' }}</b></div>
-      <div
-        class="danger"
-        [class.danger-yellow]="state.dangerLevel() === 'YELLOW'"
-        [class.danger-orange]="state.dangerLevel() === 'ORANGE'"
-        [class.danger-red]="state.dangerLevel() === 'RED'"
+    <section class="operation-grid">
+      <app-team-panel />
+
+      <section
+        class="board-panel"
+        [class.waiting-for-player]="supabaseSync.isInSession() && !state.canControlActiveSurvivor()"
       >
-        <span>Peligro</span><b>{{ dangerLabel(state.dangerLevel()) }}</b>
-      </div>
-      @if (supabaseSync.isInSession()) {
-        <div class="cloud-status" [class.cloud-error]="supabaseSync.syncStatus() === 'ERROR'">
-          <div class="cloud-copy">
-            <span>Sala {{ supabaseSync.roomCode() }}</span>
-            <b>{{ supabaseSync.syncStatus() === 'SYNCING' ? 'Guardando...' : supabaseSync.syncStatus() === 'ERROR' ? 'Sin conexión' : supabaseSync.syncStatus() === 'CONFLICT' ? 'Conflicto' : 'Sincronizado' }}</b>
-          </div>
-          <button type="button" class="lobby-return" (click)="openLobby()" aria-label="Volver al Lobby y asignar personajes">Lobby</button>
-        </div>
-      }
-    </div>
-  </header>
-
-  <section class="operation-grid">
-    <aside class="survivor-list panel">
-      <div class="panel-heading"><span>01</span><h2>Equipo</h2></div>
-      @for (survivor of state.survivors(); track survivor.id) {
-        <button
-          class="survivor-card"
-          [class.active]="survivor.id === state.activeSurvivorId()"
-          (click)="inspectFromHud(survivor.id)"
-          type="button"
-        >
-          <span class="portrait">{{ survivor.name.charAt(0) }}</span>
-          <span class="survivor-info">
-            <strong>{{ survivor.name }}</strong>
-            <span class="health-row">
-              <span class="health-track"><span [style.width.%]="survivor.hp / survivor.maxHp * 100"></span></span>
-              <small>{{ survivor.hp }}/{{ survivor.maxHp }} HP</small>
-            </span>
-            <span class="health-row">
-              <span
-                class="health-track"
-                style="flex: 1"
-                role="progressbar"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                [attr.aria-valuenow]="survivorXpProgress(survivor)"
-                [attr.aria-label]="survivorXpLabel(survivor)"
-              >
-                <span
-                  [style.width.%]="survivorXpProgress(survivor)"
-                  [style.background-color]="survivorExperienceColor(survivor)"
-                ></span>
-              </span>
-              <small>{{ survivorXpLabel(survivor) }}</small>
-            </span>
-            @if (supabaseSync.isInSession()) {
-              <small class="controller-badge">
-                {{ state.playerNameForSurvivor(survivor.id) ?? 'Sin asignar' }}
-                @if (state.canControlSurvivor(survivor.id)) { · Tú }
-              </small>
-            }
-          </span>
-          <span class="action-pips" [attr.aria-label]="actionPipsLabel(survivor)">
-            @for (action of actionSlots; track action) {
-              <i [class.ready]="action <= readyActionPips(survivor)"></i>
-            }
-          </span>
-        </button>
-      }
-    </aside>
-
-    <section
-      class="board-panel"
-      [class.waiting-for-player]="supabaseSync.isInSession() && !state.canControlActiveSurvivor()"
-    >
-      @if (supabaseSync.isInSession() && !state.canControlActiveSurvivor()) {
-        <div class="control-wait-banner" role="status" aria-live="polite">
-          @if (state.playerNameForSurvivor(state.activeSurvivorId()); as controllerName) {
-            Turno de {{ controllerName }} — Esperando acción...
-          } @else {
-            Superviviente sin asignar — Esperando a que un jugador lo reclame...
-          }
-        </div>
-      }
-      <div class="board-toolbar">
-        <span>Vista táctica</span>
-        <div>
-          <button type="button" (click)="setBoardZoom(-10)" aria-label="Alejar tablero">−</button>
-          <strong>{{ boardZoom() }}%</strong>
-          <button type="button" (click)="setBoardZoom(10)" aria-label="Acercar tablero">+</button>
-        </div>
-      </div>
-      <div class="board-viewport" (wheel)="onBoardWheel($event)">
-        <app-board
-          [zoom]="boardZoom()"
-          (survivorSelected)="inspectSurvivor($event)"
-          [style.width.px]="724 * boardZoom() / 100"
-          [style.height.px]="768 * boardZoom() / 100"
-        />
-      </div>
-    </section>
-
-    <aside class="loadout-panel panel">
-      <div class="panel-heading"><span>02</span><h2>Activo</h2></div>
-      <button type="button" class="active-profile profile-button" (click)="inspectSurvivor(state.activeSurvivorId())">
-        <span class="large-portrait">{{ state.activeSurvivor().name.charAt(0) }}</span>
-        <div>
-          <small>Superviviente</small>
-          <h3>{{ state.activeSurvivor().name }}</h3>
-          <p>{{ state.activeSurvivor().xp }} XP / {{ dangerLabel(state.dangerLevel()) }}</p>
-          @if (supabaseSync.isInSession()) {
-            <p class="controller-line">
-              {{ state.canControlSurvivor(state.activeSurvivorId()) ? 'Tu superviviente' : 'Controla: ' + (state.playerNameForSurvivor(state.activeSurvivorId()) ?? 'Sin asignar') }}
-            </p>
-          }
-        </div>
-        <span class="action-pips" [attr.aria-label]="actionPipsLabel(state.activeSurvivor())">
-          @for (action of actionSlots; track action) {
-            <i [class.ready]="action <= readyActionPips(state.activeSurvivor())"></i>
-          }
-        </span>
-      </button>
-
-      <div class="equipment">
-        <h4>Equipo equipado</h4>
-        @for (weapon of state.activeSurvivor().equipped; track $index) {
-          <div class="weapon-slot" [attr.title]="weapon ? weaponTooltip(weapon) : null">
-            @if (weapon) {
-              <span class="weapon-icon">{{ weapon.isNoisy ? 'P' : weapon.canOpenDoors ? 'W' : 'S' }}</span>
-              <div><strong>{{ weapon.name }}</strong><small>{{ weapon.range[0] }}–{{ weapon.range[1] }} casillas · {{ weapon.damage }} daño</small></div>
+        @if (supabaseSync.isInSession() && !state.canControlActiveSurvivor()) {
+          <div class="control-wait-banner" role="status" aria-live="polite">
+            @if (state.playerNameForSurvivor(state.activeSurvivorId()); as controllerName) {
+              Turno de {{ controllerName }} — Esperando acción...
             } @else {
-              <span class="weapon-icon empty">—</span><div><strong>Mano libre</strong></div>
+              Superviviente sin asignar — Esperando a que un jugador lo reclame...
             }
           </div>
         }
-      </div>
-
-      <div class="backpack">
-        <h4>Mochila</h4>
-        <div class="backpack-slots">
-          @for (weapon of state.activeSurvivor().backpack; track $index) {
-            <span
-              [class.filled]="weapon !== null"
-              [attr.title]="weapon ? weaponTooltip(weapon) : null"
-            >{{ weapon?.name ?? '+' }}</span>
-          }
+        <div class="board-toolbar">
+          <span>Vista táctica</span>
+          <div>
+            <button type="button" (click)="setBoardZoom(-10)" aria-label="Alejar tablero">−</button>
+            <strong>{{ boardZoom() }}%</strong>
+            <button type="button" (click)="setBoardZoom(10)" aria-label="Acercar tablero">+</button>
+          </div>
         </div>
-      </div>
+        <div class="board-viewport" (wheel)="onBoardWheel($event)">
+          <app-board
+            [zoom]="boardZoom()"
+            (survivorSelected)="modals.inspectSurvivor($event)"
+            [style.width.px]="724 * boardZoom() / 100"
+            [style.height.px]="768 * boardZoom() / 100"
+          />
+        </div>
+      </section>
 
-      <div class="action-console">
-        <h4>Acciones de combate</h4>
-        @for (weapon of state.activeSurvivor().equipped; track $index) {
-          @if (weapon) {
-            <button
-              type="button"
-              class="weapon-action"
-              [class.selected]="selectedWeapon()?.id === weapon.id"
-              [disabled]="!state.canControlActiveSurvivor()"
-              (click)="selectWeapon(weapon)"
-            >
-              {{ weapon.name }} · {{ weapon.dice }} dado{{ weapon.dice === 1 ? '' : 's' }}
-            </button>
-          }
-        }
-        @if (state.targetingMode()) {
-          <p class="targeting-prompt">
-            {{ state.targetingMode()?.stage === 'ZONE' ? 'Elige una zona objetivo resaltada.' : state.targetingMode()?.stage === 'ZOMBIE' ? 'Elige un zombi de la zona seleccionada.' : 'Resolviendo ataque...' }}
-          </p>
-          <button class="action-button cancel-aim" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="cancelAttack()">Cancelar apuntado</button>
-        } @else {
-          <button
-            class="action-button attack"
-            type="button"
-            [disabled]="!state.canControlActiveSurvivor()"
-            (click)="attack()"
-          >Atacar{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
-        }
-        <button class="action-button search" type="button" [disabled]="!state.canControlActiveSurvivor() || !canSearch()" (click)="search()">Buscar{{ searchIsFree() ? ' (Gratis)' : '' }}</button>
-        <button
-          class="action-button"
-          type="button"
-          [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'"
-          (click)="makeNoise()"
-        >
-          Hacer ruido
-        </button>
-        <button
-          class="action-button inventory"
-          type="button"
-          [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'"
-          (click)="inventoryOpen.set(true)"
-        >
-          Reorganizar inventario
-        </button>
-        @if (state.nearbySurvivor(); as partner) {
-          <button
-            class="action-button trade"
-            type="button"
-            [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null"
-            (click)="tradeOpen.set(true)"
-          >
-            Intercambiar con {{ partner.name }}
-          </button>
-        }
-        <button
-          class="action-button undo"
-          type="button"
-          [disabled]="!state.canControlActiveSurvivor() || state.phase() !== 'PLAYERS' || state.actionHistory().length === 0"
-          [attr.title]="state.nextUndoAction() ? 'Deshacer: ' + state.nextUndoAction() : 'No hay acciones para deshacer'"
-          (click)="state.undoLastAction()"
-        >
-          Deshacer
-        </button>
-      </div>
-      <app-inventory
-        [open]="inventoryOpen() && state.canControlActiveSurvivor()"
-        [pendingWeapon]="state.pendingFoundItem()"
-        (closed)="inventoryOpen.set(false)"
+      <app-active-survivor-panel
+        (inventoryRequested)="modals.openInventory()"
+        (tradeRequested)="modals.openTrade()"
+        (survivorInspected)="modals.inspectSurvivor($event)"
       />
-
-      <button class="reset-button" type="button" (click)="resetToMenu()">Salir al menú</button>
-      <button
-        class="zombie-phase-button"
-        type="button"
-        [disabled]="aiDirector.isRunning() || state.phase() !== 'PLAYERS' || !state.canControlActiveSurvivor()"
-        (click)="executeZombiePhase()"
-      >
-        {{ aiDirector.isRunning() ? 'Dirección activa...' : 'Activar fase de zombis' }}
-      </button>
-    </aside>
-  </section>
-
-  <footer class="combat-log">
-    <div class="log-label"><span>03</span><b>Registro</b></div>
-    <div class="log-entries" aria-live="polite">
-      @for (entry of state.combatLog().slice(-3); track entry.id) {
-        <p><span>T{{ entry.turn }}</span>{{ entry.message }}</p>
-      }
-    </div>
-  </footer>
-</main>
-}
-
-@if (state.survivorNeedingLevelUp(); as levelUpSurvivor) {
-  <app-survivor-skills
-    [survivor]="levelUpSurvivor"
-    [required]="true"
-    [canChooseSkills]="state.canControlSurvivor(levelUpSurvivor.id)"
-    [waitingFor]="state.playerNameForSurvivor(levelUpSurvivor.id)"
-    (skillChosen)="chooseLevelUpSkill($event)"
-  />
-} @else if (inspectedSurvivor(); as survivor) {
-  <app-survivor-skills
-    [survivor]="survivor"
-    (closed)="inspectedSurvivorId.set(null)"
-  />
-}
-
-@if (tradeOpen() && state.nearbySurvivor(); as partner) {
-  <app-trade
-    [survivor]="state.activeSurvivor()"
-    [partner]="partner"
-    (closed)="tradeOpen.set(false)"
-    (confirmed)="confirmTrade($event)"
-  />
-}
-
-@if (state.status() === 'VICTORY' || state.status() === 'DEFEAT') {
-  <section class="result-overlay" [class.defeat]="state.status() === 'DEFEAT'">
-    <span>Operación terminada</span>
-    <h2>{{ state.status() === 'VICTORY' ? 'MISIÓN COMPLETADA' : 'EQUIPO CAÍDO' }}</h2>
-    <p>
-      {{ state.status() === 'VICTORY'
-        ? 'El objetivo fue recuperado y el equipo alcanzó la salida.'
-        : 'La misión ha sido declarada pérdida.' }}
-    </p>
-    <section class="mission-summary" aria-label="Resumen final de la misión">
-      <div class="mission-summary-totals">
-        <div><span>Turnos totales</span><strong>{{ state.turn() }}</strong></div>
-        <div><span>Zombis abatidos</span><strong>{{ teamZombieKills() }}</strong></div>
-      </div>
-      <div class="survivor-summary-grid">
-        @for (survivor of state.survivors(); track survivor.id) {
-          <article class="survivor-summary-card" [class.mvp-card]="matchMvpId() === survivor.id">
-            <header class="survivor-summary-header">
-              <div>
-                <h3>{{ survivor.name }}</h3>
-                <span class="survivor-final-state" [class.fallen]="survivor.hp <= 0">
-                  {{ survivor.hp > 0 ? 'Vivo' : 'Caído' }}
-                </span>
-              </div>
-              @if (matchMvpId() === survivor.id) {
-                <span class="mvp-badge">MVP</span>
-              }
-            </header>
-            <p class="survivor-danger-level">
-              Nivel de peligro <strong>{{ dangerLabel(survivorDangerLevel(survivor)) }}</strong>
-            </p>
-            <dl class="survivor-match-stats">
-              <div><dt>Zombis eliminados</dt><dd>{{ survivor.stats.zombiesKilled }}</dd></div>
-              <div><dt>XP ganada</dt><dd>{{ survivor.stats.xpEarned }}</dd></div>
-              <div><dt>Turnos sobrevividos</dt><dd>{{ survivor.stats.turnsSurvived }}</dd></div>
-              <div><dt>Daño recibido</dt><dd>{{ survivor.stats.damageTaken }}</dd></div>
-            </dl>
-            <p class="survivor-kill-breakdown">
-              Caminantes {{ survivor.stats.walkersKilled }} · Corredores {{ survivor.stats.runnersKilled }}
-              · Gordos {{ survivor.stats.fattiesKilled }} · Abominaciones {{ survivor.stats.abominationsKilled }}
-            </p>
-          </article>
-        }
-      </div>
     </section>
-    @if (state.phase() === 'PLAYERS' && state.actionHistory().length > 0) {
-      <button
-        type="button"
-        [attr.title]="'Deshacer: ' + state.nextUndoAction()"
-        (click)="state.undoLastAction()"
-      >
-        Deshacer · {{ state.nextUndoAction() }}
-      </button>
-    }
-    <button type="button" (click)="showFinishedGameExitConfirmation()">Volver al Menú Principal</button>
-  </section>
-}
 
-@if (finishedGameExitOpen()) {
-  <div class="finished-exit-backdrop">
-    <section
-      class="finished-exit-dialog"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="finished-exit-title"
-      aria-describedby="finished-exit-description"
-    >
-      <span class="dialog-kicker">Protocolo de salida</span>
-      <h2 id="finished-exit-title">¿Volver al Lobby?</h2>
-      <p id="finished-exit-description">
-        @if (!supabaseSync.isInSession()) {
-          La partida solo está guardada en este dispositivo. Al salir, se borrará la partida local.
-        } @else if (!supabaseSync.presenceReady()) {
-          {{ supabaseSync.presenceError() || 'Comprobando si otros jugadores siguen conectados viendo las estadísticas finales.' }}
-        } @else if (supabaseSync.connectedOthersCount() > 0) {
-          Hay {{ supabaseSync.connectedOthersCount() }}
-          {{ supabaseSync.connectedOthersCount() === 1 ? 'jugador conectado' : 'jugadores conectados' }}
-          viendo las estadísticas finales. Puedes cerrar la sala para todos o salir y dejarles ver el resultado.
-        } @else {
-          No hay otros jugadores conectados. Si cierras la partida, se eliminará para todos los miembros de la sala.
+    <footer class="combat-log">
+      <div class="log-label"><span>03</span><b>Registro</b></div>
+      <div class="log-entries" aria-live="polite">
+        @for (entry of state.combatLog().slice(-3); track entry.id) {
+          <p><span>T{{ entry.turn }}</span>{{ entry.message }}</p>
         }
-      </p>
-
-      @if (finishedGameExitError()) {
-        <p class="finished-exit-error" role="alert">{{ finishedGameExitError() }}</p>
-      }
-
-      <div class="finished-exit-actions">
-        <button
-          type="button"
-          class="close-finished-game"
-          [disabled]="finishedGameExitBusy()"
-          (click)="closeFinishedGameAndExit()"
-        >
-          {{ finishedGameExitBusy()
-            ? 'Cerrando partida…'
-            : supabaseSync.isInSession()
-              ? 'Cerrar partida para todos y salir'
-              : 'Borrar partida local y salir' }}
-        </button>
-        @if (supabaseSync.isInSession() && supabaseSync.presenceReady() && supabaseSync.connectedOthersCount() > 0) {
-          <button
-            type="button"
-            class="leave-finished-game"
-            [disabled]="finishedGameExitBusy()"
-            (click)="leaveFinishedGameForOthers()"
-          >Salir dejando ver resultados</button>
-        }
-        <button
-          type="button"
-          class="cancel-finished-exit"
-          [disabled]="finishedGameExitBusy()"
-          (click)="cancelFinishedGameExit()"
-        >Seguir viendo resultados</button>
       </div>
-    </section>
-  </div>
+    </footer>
+  </main>
 }
+
+<app-game-modals #modals (lobbyRequested)="openLobby()" />

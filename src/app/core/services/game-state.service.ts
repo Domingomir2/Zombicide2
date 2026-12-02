@@ -506,6 +506,39 @@ export class GameStateService {
     return this.savedSurvivorProfiles().find((profile) => profile.survivorId === survivorId) ?? null;
   }
 
+  replaceSavedSurvivorProfiles(profiles: unknown): void {
+    if (!Array.isArray(profiles)) {
+      throw new Error('El roster de supervivientes guardado no es válido.');
+    }
+
+    const validatedProfiles: SavedSurvivorProfile[] = [];
+    for (const profile of profiles) {
+      if (!isSavedSurvivorProfile(profile)) {
+        throw new Error('El roster contiene un perfil de superviviente no válido.');
+      }
+      validatedProfiles.push(profile);
+    }
+    this.writeSavedSurvivorProfiles(validatedProfiles);
+  }
+
+  upsertSavedSurvivorProfile(profile: SavedSurvivorProfile): void {
+    if (!isSavedSurvivorProfile(profile)) {
+      throw new Error('El perfil de superviviente no es válido.');
+    }
+    this.writeSavedSurvivorProfiles([
+      ...this.savedSurvivorProfiles().filter(
+        (savedProfile) => savedProfile.survivorId !== profile.survivorId,
+      ),
+      profile,
+    ]);
+  }
+
+  removeSavedSurvivorProfile(survivorId: string): void {
+    this.writeSavedSurvivorProfiles(
+      this.savedSurvivorProfiles().filter((profile) => profile.survivorId !== survivorId),
+    );
+  }
+
   isSavedSurvivorProfileApplied(survivorId: string): boolean {
     const profile = this.getSavedSurvivorProfile(survivorId);
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
@@ -1493,9 +1526,9 @@ export class GameStateService {
   }
 
   private writeSavedSurvivorProfiles(profiles: SavedSurvivorProfile[]): void {
+    this.savedSurvivorProfiles.set(profiles);
     try {
       localStorage.setItem('dead_sector_survivor_roster', JSON.stringify(profiles));
-      this.savedSurvivorProfiles.set(profiles);
       this.survivorRosterError.set('');
     } catch (error) {
       this.survivorRosterError.set(

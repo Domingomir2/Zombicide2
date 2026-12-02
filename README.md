@@ -41,7 +41,8 @@ Aplica la migración antes de usar partidas cooperativas:
 supabase db push
 ```
 
-La migración está en `supabase/migrations/20261201163000_initial_multiplayer.sql`.
+Las migraciones están en `supabase/migrations/`, incluida la del roster de campaña
+(`20261202173000_player_survivors.sql`).
 
 Configura en Supabase:
 
@@ -50,6 +51,7 @@ Configura en Supabase:
 3. Ejecuta la migración.
 4. Activa Realtime para `public.games`.
 
-Las tablas quedan protegidas por RLS y no aceptan escrituras directas desde el navegador. Las operaciones de crear sala, unirse, asignar supervivientes y guardar estado se realizan mediante RPC.
+Las tablas quedan protegidas por RLS. Las operaciones de partidas se realizan mediante RPC;
+`player_survivors` limita lectura y cambios al usuario autenticado propietario del roster.
 
 Nunca añadas la clave `service_role` al proyecto Angular ni a GitHub Actions.

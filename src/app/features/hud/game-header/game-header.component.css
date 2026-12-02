@@ -1,0 +1,24 @@
+:host { display: block; }
+.topbar { height: 72px; position: relative; z-index: 20; display:flex; align-items:center; justify-content:space-between; padding:0 20px; border-bottom:1px solid var(--line); background:rgba(17,20,17,.94); }
+.brand-lockup { display:flex; align-items:center; gap:14px; }
+.brand-mark { width:26px; height:34px; border:2px solid var(--ink); border-left:0; clip-path:polygon(0 0,100% 18%,100% 82%,0 100%); position:relative; }
+.brand-mark::after { content:''; position:absolute; width:9px; height:9px; border:2px solid var(--acid); border-radius:50%; left:6px; top:11px; }
+.brand-lockup p,.brand-lockup h1 { margin:0; text-transform:uppercase; }
+.brand-lockup p { color:var(--muted); font-size:9px; letter-spacing:.22em; margin-bottom:2px; }
+.brand-lockup h1 { font-family:'Barlow Condensed',sans-serif; font-size:24px; line-height:1; letter-spacing:.04em; }
+.brand-lockup h1 strong { color:var(--acid); font-weight:800; }
+.turn-status { display:grid; grid-template-columns:76px 116px 110px 184px; height:40px; border:1px solid var(--line); background:var(--panel); }
+.turn-status > div { display:flex; flex-direction:column; justify-content:center; padding:0 12px; border-right:1px solid var(--line); }
+.turn-status > div:last-child { border-right:0; }
+.turn-status span { color:var(--muted); font-size:9px; text-transform:uppercase; letter-spacing:.16em; }
+.turn-status b { margin-top:3px; font-family:'Barlow Condensed',sans-serif; font-size:17px; text-transform:uppercase; }
+.turn-status .danger b { color:#72a6ff; }
+.turn-status .danger-yellow b { color:#f2d13d; }
+.turn-status .danger-orange b { color:#ff9b45; }
+.turn-status .danger-red b { color:var(--danger); }
+.cloud-status { display:grid!important; grid-template-columns:minmax(78px,1fr) auto; flex-direction:unset!important; align-items:center; gap:8px; }
+.cloud-status b { color:var(--acid); }
+.cloud-status.cloud-error b { color:var(--danger); }
+.cloud-copy { min-width:0; display:flex; flex-direction:column; }
+.lobby-return { height:30px; padding:0 8px; border:1px solid var(--acid); background:transparent; color:var(--acid); font-size:8px; text-transform:uppercase; cursor:pointer; }
+@media (max-width:680px) { .topbar{padding:0 14px}.brand-lockup p,.turn-status>div:first-child{display:none}.turn-status{grid-template-columns:72px 142px}.turn-status>.danger{display:none} }

@@ -101,7 +101,6 @@ export class CombatService {
     if (isRanged) {
       const rangedResult = this.resolveRangedHits(
         mode.zoneId,
-        mode.weapon,
         effectiveDamage,
         hits,
       );
@@ -161,7 +160,6 @@ export class CombatService {
 
   private resolveRangedHits(
     zoneId: string,
-    weapon: Weapon,
     effectiveDamage: number,
     hits: number,
   ): { targetId: string | null; targetNames: string[]; killedTargets: string[]; damageDealt: number } {

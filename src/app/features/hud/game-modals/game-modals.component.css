@@ -1,0 +1,41 @@
+:host { display:contents; }
+.result-overlay { position:fixed;z-index:110;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow-y:auto;background:rgba(12,16,13,.88);backdrop-filter:blur(8px);text-align:center; }
+.result-overlay::before { content:'';width:78px;height:78px;min-height:78px;margin-bottom:20px;border:2px solid var(--acid);transform:rotate(45deg);box-shadow:inset 0 0 30px rgba(213,239,99,.12); }
+.result-overlay.defeat::before { border-color:#f05b43;box-shadow:inset 0 0 30px rgba(240,91,67,.12); }
+.result-overlay>span { color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.24em; }
+.result-overlay h2 { margin:8px 0;color:var(--acid);font-family:'Barlow Condensed',sans-serif;font-size:clamp(42px,7vw,86px);letter-spacing:.02em; }
+.result-overlay.defeat h2 { color:#f05b43; }
+.result-overlay p { color:var(--muted);font-size:11px; }
+.result-overlay button { min-width:180px;height:42px;margin-top:18px;border:1px solid var(--ink);background:transparent;color:var(--ink);text-transform:uppercase;cursor:pointer; }
+.mission-summary { width:min(760px,calc(100vw - 32px));margin:14px auto 0;text-align:left; }
+.mission-summary-totals { display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);background:#171b18; }
+.mission-summary-totals div { padding:10px 14px;border-right:1px solid var(--line); }
+.mission-summary-totals div:last-child { border-right:0; }
+.mission-summary-totals span { display:block;color:var(--muted);font-size:8px;text-transform:uppercase; }
+.mission-summary-totals strong { color:var(--acid);font-size:20px; }
+.survivor-summary-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px; }
+.survivor-summary-card { border:1px solid var(--line);background:#171b18;padding:12px; }
+.survivor-summary-card.mvp-card { border-color:var(--acid); }
+.survivor-summary-header { display:flex;justify-content:space-between;align-items:flex-start; }
+.survivor-summary-header h3 { margin:0;font-family:'Barlow Condensed',sans-serif;text-transform:uppercase; }
+.survivor-final-state,.mvp-badge { color:var(--acid);font-size:8px;text-transform:uppercase; }
+.survivor-final-state.fallen { color:var(--danger); }
+.survivor-danger-level { margin:8px 0!important;color:var(--muted)!important; }
+.survivor-danger-level strong { color:var(--acid); }
+.survivor-match-stats { display:grid;grid-template-columns:repeat(2,1fr);gap:5px;margin:0; }
+.survivor-match-stats div { display:flex;justify-content:space-between;border-bottom:1px solid var(--line);font-size:8px; }
+.survivor-match-stats dt { color:var(--muted); }
+.survivor-match-stats dd { margin:0;color:var(--ink); }
+.survivor-kill-breakdown { font-size:8px!important;line-height:1.5; }
+.finished-exit-backdrop { position:fixed;z-index:120;inset:0;display:grid;place-items:center;background:rgba(8,10,8,.86);backdrop-filter:blur(8px); }
+.finished-exit-dialog { width:min(520px,calc(100vw - 32px));border:1px solid var(--line);background:#171b18;padding:24px;text-align:left;box-shadow:0 30px 90px rgba(0,0,0,.45); }
+.dialog-kicker { color:var(--muted);font-size:8px;text-transform:uppercase;letter-spacing:.18em; }
+.finished-exit-dialog h2 { margin:8px 0;font-family:'Barlow Condensed',sans-serif;font-size:32px;text-transform:uppercase; }
+.finished-exit-dialog p { color:var(--muted);font-size:10px;line-height:1.6; }
+.finished-exit-error { color:var(--danger)!important; }
+.finished-exit-actions { display:grid;gap:7px;margin-top:16px; }
+.finished-exit-actions button { min-height:38px;border:1px solid var(--line);background:transparent;color:var(--ink);text-transform:uppercase;font-size:8px;cursor:pointer; }
+.finished-exit-actions button:disabled { opacity:.5;cursor:not-allowed; }
+.close-finished-game { border-color:var(--danger)!important;color:#ffb09f!important; }
+.leave-finished-game { border-color:#697a55!important;color:var(--acid)!important; }
+@media (max-width:680px){ .survivor-summary-grid{grid-template-columns:1fr}.result-overlay{justify-content:flex-start;padding:20px 0}.result-overlay::before{width:52px;height:52px;min-height:52px} }

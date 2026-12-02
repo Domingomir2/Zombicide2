@@ -1,0 +1,142 @@
+import { Component, computed, effect, inject, output, signal } from '@angular/core';
+import type { DangerLevel } from '../../../core/models/game.models';
+import type { SkillId, Survivor } from '../../../core/models/entity.models';
+import type { Weapon } from '../../../core/models/card.models';
+import { GameStateService } from '../../../core/services/game-state.service';
+import { SupabaseSyncService } from '../../../core/services/supabase-sync.service';
+import { InventoryComponent } from '../inventory.component';
+import { TradeComponent } from '../trade.component';
+import { SurvivorSkillsComponent } from '../survivor-skills.component';
+
+@Component({
+  selector: 'app-game-modals',
+  standalone: true,
+  imports: [InventoryComponent, TradeComponent, SurvivorSkillsComponent],
+  templateUrl: './game-modals.component.html',
+  styleUrl: './game-modals.component.css',
+})
+export class GameModalsComponent {
+  readonly state = inject(GameStateService);
+  readonly supabaseSync = inject(SupabaseSyncService);
+  readonly lobbyRequested = output<void>();
+  readonly inventoryOpen = signal(false);
+  readonly tradeOpen = signal(false);
+  readonly inspectedSurvivorId = signal<string | null>(null);
+  readonly finishedGameExitOpen = signal(false);
+  readonly finishedGameExitBusy = signal(false);
+  readonly finishedGameExitError = signal('');
+  readonly teamZombieKills = computed(() =>
+    this.state.survivors().reduce((total, survivor) => total + survivor.stats.zombiesKilled, 0),
+  );
+  readonly matchMvpId = computed(() => {
+    const mvp = this.state.survivors().reduce<Survivor | null>((current, survivor) => {
+      if (
+        !current ||
+        survivor.stats.zombiesKilled > current.stats.zombiesKilled ||
+        (survivor.stats.zombiesKilled === current.stats.zombiesKilled &&
+          survivor.stats.xpEarned > current.stats.xpEarned)
+      ) return survivor;
+      return current;
+    }, null);
+    return mvp && mvp.stats.zombiesKilled > 0 ? mvp.id : null;
+  });
+
+  constructor() {
+    effect(() => {
+      if (this.state.pendingFoundItem() && this.state.canControlSurvivor(this.state.activeSurvivorId())) {
+        this.inventoryOpen.set(true);
+      }
+    });
+  }
+
+  openInventory(): void {
+    this.inventoryOpen.set(true);
+  }
+
+  openTrade(): void {
+    this.tradeOpen.set(true);
+  }
+
+  openLobbyHandled(): void {
+    this.inventoryOpen.set(false);
+    this.inspectedSurvivorId.set(null);
+    this.tradeOpen.set(false);
+  }
+
+  inspectSurvivor(survivorId: string): void {
+    this.inspectedSurvivorId.set(survivorId);
+  }
+
+  protected inspectedSurvivor(): Survivor | null {
+    return this.state.survivors().find((survivor) => survivor.id === this.inspectedSurvivorId()) ?? null;
+  }
+
+  protected chooseLevelUpSkill(skillId: SkillId): void {
+    const survivor = this.state.survivorNeedingLevelUp();
+    if (survivor) this.state.chooseLevelUpSkill(survivor.id, skillId);
+  }
+
+  protected confirmTrade(trade: { survivorSlots: (Weapon | null)[]; partnerSlots: (Weapon | null)[] }): void {
+    const partner = this.state.nearbySurvivor();
+    if (!partner) return;
+    if (!this.state.commitTrade(this.state.activeSurvivorId(), partner.id, trade.survivorSlots, trade.partnerSlots)) {
+      this.state.addCombatLog('No se pudo completar el intercambio; comprueba la zona y las acciones disponibles.');
+      return;
+    }
+    this.tradeOpen.set(false);
+  }
+
+  protected survivorDangerLevel(survivor: Survivor): DangerLevel {
+    if (survivor.xp >= 43) return 'RED';
+    if (survivor.xp >= 19) return 'ORANGE';
+    if (survivor.xp >= 7) return 'YELLOW';
+    return 'BLUE';
+  }
+
+  protected dangerLabel(level: DangerLevel): string {
+    return { BLUE: 'Azul', YELLOW: 'Amarillo', ORANGE: 'Naranja', RED: 'Rojo' }[level];
+  }
+
+  protected showFinishedGameExitConfirmation(): void {
+    this.finishedGameExitError.set('');
+    this.finishedGameExitOpen.set(true);
+  }
+
+  protected cancelFinishedGameExit(): void {
+    if (!this.finishedGameExitBusy()) this.finishedGameExitOpen.set(false);
+  }
+
+  protected async closeFinishedGameAndExit(): Promise<void> {
+    if (this.finishedGameExitBusy()) return;
+    this.finishedGameExitBusy.set(true);
+    this.finishedGameExitError.set('');
+    try {
+      if (this.supabaseSync.isInSession()) await this.supabaseSync.deleteFinishedGame();
+      else {
+        this.state.clearSavedGame();
+        this.state.returnToMenu();
+      }
+      this.finishedGameExitOpen.set(false);
+      this.lobbyRequested.emit();
+    } catch (error) {
+      this.finishedGameExitError.set(error instanceof Error ? error.message : 'No se pudo cerrar la partida.');
+    } finally {
+      this.finishedGameExitBusy.set(false);
+    }
+  }
+
+  protected async leaveFinishedGameForOthers(): Promise<void> {
+    if (this.finishedGameExitBusy() || !this.supabaseSync.isInSession() || !this.supabaseSync.presenceReady() || this.supabaseSync.connectedOthersCount() === 0) return;
+    this.finishedGameExitBusy.set(true);
+    this.finishedGameExitError.set('');
+    try {
+      await this.supabaseSync.leaveGame();
+      this.finishedGameExitOpen.set(false);
+      this.lobbyRequested.emit();
+    } catch (error) {
+      this.finishedGameExitError.set(error instanceof Error ? error.message : 'No se pudo salir de la partida.');
+    } finally {
+      this.finishedGameExitBusy.set(false);
+    }
+  }
+}
