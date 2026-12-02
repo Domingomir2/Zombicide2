@@ -24,7 +24,14 @@
     <div class="turn-status" [class.has-cloud-status]="supabaseSync.isInSession()">
       <div><span>Turno</span><b>{{ state.turn() }}</b></div>
       <div><span>Fase</span><b>{{ state.phase() === 'PLAYERS' ? 'Jugadores' : state.phase() === 'ZOMBIES' ? 'Zombis' : 'Final' }}</b></div>
-      <div class="danger"><span>Peligro</span><b>{{ dangerLabel(state.dangerLevel()) }}</b></div>
+      <div
+        class="danger"
+        [class.danger-yellow]="state.dangerLevel() === 'YELLOW'"
+        [class.danger-orange]="state.dangerLevel() === 'ORANGE'"
+        [class.danger-red]="state.dangerLevel() === 'RED'"
+      >
+        <span>Peligro</span><b>{{ dangerLabel(state.dangerLevel()) }}</b>
+      </div>
       @if (supabaseSync.isInSession()) {
         <div class="cloud-status" [class.cloud-error]="supabaseSync.syncStatus() === 'ERROR'">
           <div class="cloud-copy">
@@ -54,6 +61,23 @@
               <span class="health-track"><span [style.width.%]="survivor.hp / survivor.maxHp * 100"></span></span>
               <small>{{ survivor.hp }}/{{ survivor.maxHp }} HP</small>
             </span>
+            <span class="health-row">
+              <span
+                class="health-track"
+                style="flex: 1"
+                role="progressbar"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                [attr.aria-valuenow]="survivorXpProgress(survivor)"
+                [attr.aria-label]="survivorXpLabel(survivor)"
+              >
+                <span
+                  [style.width.%]="survivorXpProgress(survivor)"
+                  [style.background-color]="survivorExperienceColor(survivor)"
+                ></span>
+              </span>
+              <small>{{ survivorXpLabel(survivor) }}</small>
+            </span>
             @if (supabaseSync.isInSession()) {
               <small class="controller-badge">
                 {{ state.playerNameForSurvivor(survivor.id) ?? 'Sin asignar' }}
@@ -61,9 +85,9 @@
               </small>
             }
           </span>
-          <span class="action-pips" [attr.aria-label]="survivor.actionsLeft + ' acciones'">
-            @for (action of [1, 2, 3, 4]; track action) {
-              <i [class.ready]="action <= survivor.actionsLeft"></i>
+          <span class="action-pips" [attr.aria-label]="actionPipsLabel(survivor)">
+            @for (action of actionSlots; track action) {
+              <i [class.ready]="action <= readyActionPips(survivor)"></i>
             }
           </span>
         </button>
@@ -115,6 +139,11 @@
             </p>
           }
         </div>
+        <span class="action-pips" [attr.aria-label]="actionPipsLabel(state.activeSurvivor())">
+          @for (action of actionSlots; track action) {
+            <i [class.ready]="action <= readyActionPips(state.activeSurvivor())"></i>
+          }
+        </span>
       </button>
 
       <div class="equipment">
@@ -169,9 +198,9 @@
             type="button"
             [disabled]="!state.canControlActiveSurvivor()"
             (click)="attack()"
-          >Atacar</button>
+          >Atacar{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
         }
-        <button class="action-button search" type="button" [disabled]="!state.canControlActiveSurvivor() || !canSearch()" (click)="search()">Buscar</button>
+        <button class="action-button search" type="button" [disabled]="!state.canControlActiveSurvivor() || !canSearch()" (click)="search()">Buscar{{ searchIsFree() ? ' (Gratis)' : '' }}</button>
         <button
           class="action-button"
           type="button"

@@ -108,6 +108,17 @@ export class BoardComponent {
     return cost === null ? 0 : Math.max(0, cost - this.state.activeSurvivor().actionsLeft);
   }
 
+  protected movementMarker(zoneId: string): string {
+    const survivor = this.state.activeSurvivor();
+    const isFree = this.state.hasAvailableFreeMove(survivor);
+    if (this.state.isSprintDestination(zoneId, survivor)) {
+      return isFree ? 'ESPRINTAR · GRATIS' : 'ESPRINTAR · 1 ACCIÓN';
+    }
+    if (isFree) return 'MOVER · GRATIS';
+    const cost = this.state.movementCostForZone(zoneId) ?? 0;
+    return `MOVER · ${cost} ${cost === 1 ? 'ACCIÓN' : 'ACCIONES'}`;
+  }
+
   protected isClosedDoorZone(zoneId: string): boolean {
     const survivor = this.state.activeSurvivor();
     return this.boardService
@@ -160,9 +171,12 @@ export class BoardComponent {
       : result.hits > 0
         ? 'Sin daño; el objetivo absorbe los impactos.'
         : 'Ningún dado alcanzó la precisión necesaria.';
-    const dice = result.roll.length ? ` Dados: ${result.roll.join(', ')}.` : '';
+    const reroll = result.reroll
+      ? ` | Suerte repite [${result.reroll.failed.join(', ')}] -> [${result.reroll.results.join(', ')}]`
+      : '';
+    const dice = `Tirada: [${result.initialRoll.join(', ')}]${reroll} | Total: ${result.hits} ${result.hits === 1 ? 'impacto' : 'impactos'}.`;
     this.state.addCombatLog(
-      `${result.targetName}: ${result.hits} impacto(s). ${impact}${dice}`,
+      `${result.targetName}: ${dice} ${impact}`,
     );
     this.inspectedZombieId.set(null);
   }

@@ -11,6 +11,8 @@ export interface Weapon {
 
 export interface CombatResult {
   roll: number[];
+  initialRoll: number[];
+  reroll: { failed: number[]; results: number[] } | null;
   hits: number;
   targetId: string | null;
   targetName: string;

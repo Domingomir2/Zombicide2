@@ -119,30 +119,6 @@ button {
   letter-spacing: .04em;
 }
 
-@media (max-width: 1024px) {
-  main.game-shell .operation-grid {
-    grid-template-columns: minmax(0, 1fr);
-    overflow-x: hidden;
-    overflow-y: auto;
-  }
-
-  main.game-shell .operation-grid > .board-panel {
-    min-height: 520px;
-  }
-
-  main.game-shell .operation-grid > .survivor-list {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  main.game-shell .operation-grid > .loadout-panel {
-    min-height: auto;
-    overflow: visible;
-    border-top: 1px solid var(--line);
-    border-left: 0;
-  }
-}
-
 @media (max-width: 420px) {
   .game-shell .topbar {
     gap: 6px;

@@ -29,6 +29,7 @@ export class App {
   protected readonly inspectedSurvivorId = signal<string | null>(null);
   protected readonly tradeOpen = signal(false);
   protected readonly lobbyOpen = signal(true);
+  protected readonly actionSlots = [1, 2, 3, 4, 5, 6];
 
   constructor() {
     effect(() => {
@@ -103,6 +104,62 @@ export class App {
     return { BLUE: 'Azul', YELLOW: 'Amarillo', ORANGE: 'Naranja', RED: 'Rojo' }[level];
   }
 
+  protected survivorDangerLevel(survivor: Survivor): DangerLevel {
+    if (survivor.xp >= 43) return 'RED';
+    if (survivor.xp >= 19) return 'ORANGE';
+    if (survivor.xp >= 7) return 'YELLOW';
+    return 'BLUE';
+  }
+
+  protected survivorXpProgress(survivor: Survivor): number {
+    const level = this.survivorDangerLevel(survivor);
+    if (level === 'RED') return 100;
+    const nextLevelXp = { BLUE: 7, YELLOW: 19, ORANGE: 43 }[level];
+    return Math.min(100, Math.max(0, (survivor.xp / nextLevelXp) * 100));
+  }
+
+  protected survivorExperienceColor(survivor: Survivor): string {
+    return {
+      BLUE: '#72a6ff',
+      YELLOW: '#f2d13d',
+      ORANGE: '#ff9b45',
+      RED: 'var(--danger)',
+    }[this.survivorDangerLevel(survivor)];
+  }
+
+  protected survivorXpLabel(survivor: Survivor): string {
+    const level = this.survivorDangerLevel(survivor);
+    if (level === 'RED') {
+      return `${survivor.xp} XP · Nivel máximo`;
+    }
+    const nextLevelXp = { BLUE: 7, YELLOW: 19, ORANGE: 43 }[level];
+    return `${survivor.xp} XP · Faltan ${nextLevelXp - survivor.xp} XP`;
+  }
+
+  protected readyActionPips(survivor: Survivor): number {
+    return Math.min(
+      6,
+      survivor.actionsLeft + this.state.availableFreeActionCount(survivor),
+    );
+  }
+
+  protected actionPipsLabel(survivor: Survivor): string {
+    return `${survivor.actionsLeft} acciones y ${this.state.availableFreeActionCount(survivor)} gratuitas`;
+  }
+
+  protected attackIsFree(): boolean {
+    const survivor = this.state.activeSurvivor();
+    const equipped = survivor.equipped.filter((weapon): weapon is Weapon => weapon !== null);
+    const weapon =
+      equipped.find((item) => item.id === this.selectedWeapon()?.id) ?? equipped[0];
+    return weapon !== undefined &&
+      this.state.availableFreeAttackBonus(survivor, weapon) !== null;
+  }
+
+  protected searchIsFree(): boolean {
+    return this.state.hasAvailableFreeSearch(this.state.activeSurvivor());
+  }
+
   protected attack(): void {
     const survivor = this.state.activeSurvivor();
     const equipped = survivor.equipped.filter((weapon): weapon is Weapon => weapon !== null);
@@ -146,7 +203,7 @@ export class App {
       this.state.canControlActiveSurvivor() &&
       zone?.type === 'BUILDING' &&
       !survivor.hasSearchedThisTurn &&
-      (survivor.actionsLeft > 0 || survivor.unlockedSkills.some((skill) => skill.id === 'FREE_SEARCH')) &&
+      (survivor.actionsLeft > 0 || this.state.hasAvailableFreeSearch(survivor)) &&
       !this.state.survivorNeedingLevelUp() &&
       !this.state.zombies().some((zombie) => zombie.zoneId === zone.id)
     );

@@ -132,6 +132,18 @@
   color: #72a6ff;
 }
 
+.turn-status .danger-yellow b {
+  color: #f2d13d;
+}
+
+.turn-status .danger-orange b {
+  color: #ff9b45;
+}
+
+.turn-status .danger-red b {
+  color: var(--danger);
+}
+
 .turn-status .cloud-status b {
   color: var(--acid);
 }
@@ -242,7 +254,7 @@
 
 .survivor-info strong {
   display: block;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
   font-family: 'Barlow Condensed', sans-serif;
   font-size: 15px;
   text-transform: uppercase;
@@ -507,7 +519,7 @@
 
 .active-profile {
   display: grid;
-  grid-template-columns: 68px 1fr;
+  grid-template-columns: 68px minmax(0, 1fr) 24px;
   gap: 12px;
   align-items: center;
   padding: 12px 0 16px;
@@ -1014,7 +1026,7 @@
 
 @media (max-width: 680px) {
   .game-shell {
-    grid-template-rows: minmax(64px, auto) minmax(0, 1fr) 70px;
+    grid-template-rows: minmax(64px, auto) auto auto;
   }
 
   .topbar {
@@ -1041,8 +1053,8 @@
 
   .survivor-list {
     display: grid;
-    grid-template-columns: 36px repeat(2, 1fr);
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
     border-right: 0;
     border-bottom: 1px solid var(--line);
     padding: 8px;
@@ -1054,14 +1066,13 @@
     margin: 0;
   }
 
-  .survivor-list .panel-heading h2,
-  .survivor-card .action-pips {
+  .survivor-list .panel-heading h2 {
     display: none;
   }
 
   .survivor-card {
     min-height: 58px;
-    grid-template-columns: 34px 1fr;
+    grid-template-columns: 34px minmax(0, 1fr) 24px;
   }
 
   .portrait {
