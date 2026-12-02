@@ -74,6 +74,10 @@ Estructura recomendada dentro de `src/app/`:
 * **Regla de Acciones Gratuitas Específicas:** Si un superviviente tiene una habilidad gratuita disponible en su turno (ej. `FREE_SEARCH`, `FREE_COMBAT_ACTION`, `FREE_MELEE_ACTION`, `FREE_RANGED_ACTION`, `FREE_MOVE_ACTION`), el sistema consume primero la acción gratuita correspondiente antes de descontar sus `actionsLeft` generales, mostrándolo claramente en el botón del HUD (ej. *"Buscar (Gratis)"* o *"Atacar (Gratis)"*).
 * **Selección al Subir de Nivel:** Al alcanzar **Naranja (19 XP)** o **Rojo (43 XP)**, se abre automáticamente el modal de **Subida de Nivel** para elegir 1 habilidad. Si el superviviente alcanza Rojo habiendo saltado niveles, se resuelven las elecciones pendientes en orden (primero Naranja, luego Rojo).
 * *Regla de Oro de Zombicide:* El nivel de aparición de zombis se basa en el superviviente con el **nivel más alto** en el tablero.
+* **Modo Campaña vs. Partida desde Cero (Persistencia de Personaje):** Al seleccionar un superviviente en el Lobby antes de comenzar una misión, el jugador puede elegir para cada personaje reclamado entre:
+  * **Empezar de 0 (Estándar):** El superviviente inicia la misión en Nivel Azul (`0 XP`), sin habilidades adicionales desbloqueadas y con su equipo básico inicial.
+  * **Conservar Progreso (Campaña):** Si existe un perfil guardado de ese superviviente (en `localStorage` bajo `dead_sector_survivor_roster` o vinculado al usuario en Supabase), conserva su **XP acumulada**, **Nivel de Peligro**, **Habilidades desbloqueadas (`unlockedSkills`)**, `maxActions` y su **inventario (`equipped` y `backpack`)** de misiones anteriores.
+  * *Equilibrio automático:* Al conservar un superviviente de nivel alto, la **Regla de Oro de Zombicide** aplica desde el turno 1, haciendo que las zonas de aparición generen zombis acordes al nivel más alto del equipo.
 
 
 ### 3.3. Entidades Zombis
@@ -280,13 +284,63 @@ Estructura recomendada dentro de `src/app/`:
 
   3. **SQL de la RPC de borrado seguro (añadir en Supabase):**
      ```sql
-     create or replace function public.delete_finished_game(
-       p_game_id uuid
-     ) returns void
-     language plpgsql security invoker set search_path = public as \[ begin delete from public.games g where g.id = p_game_id and (g.state ->> 'currentPhase') in ('VICTORY', 'DEFEAT') and exists ( select 1 from public.game_players gp where gp.game_id = g.id and gp.user_id = auth.uid() ); end; \];
+     create or replace function public.record_match_history(
+        p_game_id uuid,
+        p_mission_name text,
+        p_outcome text,
+        p_turns_played int,
+        p_total_zombies_killed int,
+        p_mvp_survivor_name text,
+        p_summary jsonb
+      ) returns void
+      language plpgsql security invoker set search_path = public as $$
+      declare
+        v_room_code text;
+      begin
+        select g.room_code into v_room_code
+        from public.games g
+        where g.id = p_game_id
+          and exists (
+            select 1 from public.game_players gp
+            where gp.game_id = g.id and gp.user_id = auth.uid()
+          );
 
-     revoke all on function public.delete_finished_game(uuid) from public;
-     grant execute on function public.delete_finished_game(uuid) to authenticated;
+        if v_room_code is null then
+          raise exception 'forbidden_or_not_found';
+        end if;
+
+        insert into public.match_history (
+          game_id, room_code, mission_name, outcome, turns_played,
+          total_zombies_killed, mvp_survivor_name, summary, recorded_by
+        ) values (
+          p_game_id, v_room_code, p_mission_name, p_outcome, p_turns_played,
+          p_total_zombies_killed, p_mvp_survivor_name, p_summary, auth.uid()
+        )
+        on conflict (game_id) do nothing;
+      end;
+      $$;
+
+      revoke all on function public.record_match_history(uuid, text, text, int, int, text, jsonb) from public;
+      grant execute on function public.record_match_history(uuid, text, text, int, int, text, jsonb) to authenticated;
+
+      create or replace function public.delete_finished_game(
+        p_game_id uuid
+      ) returns void
+      language plpgsql security invoker set search_path = public as $$
+      begin
+        delete from public.games g
+        where g.id = p_game_id
+          and (g.state ->> 'currentPhase') in ('VICTORY', 'DEFEAT')
+          and exists (
+            select 1 from public.game_players gp
+            where gp.game_id = g.id and gp.user_id = auth.uid()
+          );
+      end;
+      $$;
+
+      revoke all on function public.delete_finished_game(uuid) from public;
+      grant execute on function public.delete_finished_game(uuid) to authenticated;
+
      ```
 
 
@@ -400,6 +454,44 @@ export interface MatchHistoryRecord {
   completed_at: string;
 }
 
+export type AchievementId =
+  | 'FIRST_VICTORY'
+  | 'ZOMBIE_SLAYER_100'
+  | 'ABOMINATION_HUNTER'
+  | 'UNTOUCHABLE_SURVIVOR'
+  | 'TEAM_MVP_3'
+  | 'VETERAN_10';
+
+export interface AchievementBadge {
+  id: AchievementId;
+  name: string;
+  description: string;
+  icon: string;
+}
+
+export const ACHIEVEMENT_CATALOG: AchievementBadge[] = [
+  { id: 'FIRST_VICTORY', name: 'Primera Extracción', description: 'Completa con éxito tu primera misión.', icon: '🚁' },
+  { id: 'ZOMBIE_SLAYER_100', name: 'Exterminador', description: 'Elimina 100 o más zombis acumulados.', icon: '💀' },
+  { id: 'ABOMINATION_HUNTER', name: 'Cazador de Abominaciones', description: 'Abate al menos una Abominación.', icon: '👹' },
+  { id: 'UNTOUCHABLE_SURVIVOR', name: 'Superviviente Intocable', description: 'Gana una misión completa sin recibir ningún punto de daño.', icon: '🛡️' },
+  { id: 'TEAM_MVP_3', name: 'Leyenda del Sector', description: 'Sé elegido MVP del equipo en 3 o más partidas.', icon: '🏆' },
+  { id: 'VETERAN_10', name: 'Veterano de Guerra', description: 'Participa en 10 o más misiones.', icon: '🎖️' }
+];
+
+export interface PlayerLeaderboardEntry {
+  playerName: string;
+  matchesPlayed: number;
+  victories: number;
+  defeats: number;
+  winRate: number;
+  totalZombiesKilled: number;
+  abominationsKilled: number;
+  totalXpEarned: number;
+  mvpCount: number;
+  untouchableVictories: number;
+  unlockedAchievements: AchievementBadge[];
+}
+
 export interface Zombie {
   id: string;
   type: ZombieType;
@@ -455,6 +547,17 @@ export interface PlayerAssignment {
   playerName: string;
   controlledSurvivorIds: string[];
   lastSeenAt: string;
+}
+
+export interface SavedSurvivorProfile {
+  survivorId: string;
+  survivorName: string;
+  xp: number;
+  maxActions: number;
+  equipped: [Weapon | null, Weapon | null];
+  backpack: (Weapon | null)[];
+  unlockedSkills: Skill[];
+  updatedAt: string;
 }
 
 export interface PersistedGameState extends GameSnapshot {
@@ -524,6 +627,14 @@ export interface SupabaseGameRow {
   8. **Historial de Partidas y Ranking en el Lobby (`match_history`):**
      * Al alcanzar `VICTORY` o `DEFEAT`, invocar automáticamente `SupabaseSyncService.recordMatchHistory()` (protegido con `ON CONFLICT (game_id) DO NOTHING` en PostgreSQL para evitar duplicados entre jugadores) y guardar también una copia local en `localStorage` (`dead_sector_match_history`).
      * Añadir una pestaña o sección **"Historial / Ranking"** en `LobbyComponent` que muestre las últimas partidas completadas, porcentaje de victorias, total de zombis eliminados y el MVP de cada misión.
+     * Calcular un `computed` Signal `playerLeaderboard` agrupando los resúmenes de `match_history` por `controlledByPlayerName` (partidas, victorias, `%` victoria, zombis totales, abominaciones, XP, veces MVP y partidas ganadas sin daño) y evaluando las insignias de `ACHIEVEMENT_CATALOG`.
+     * En `LobbyComponent`, mostrar dos pestañas: **"Últimas Misiones"** (historial cronológico) y **"Ranking de Supervivientes"** (clasificación ordenada por victorias y bajas, mostrando las insignias desbloqueadas y detalle de logros al hacer clic en un jugador).
+  9. **Selector de Progreso en Selección de Superviviente (Conservar Progreso vs. Empezar de 0):**
+     * **Guardado al Finalizar Misión:** Cuando una misión termina en `VICTORY`, guardar automáticamente el estado final (`xp`, `maxActions`, `equipped`, `backpack`, `unlockedSkills`) de los supervivientes supervivientes (`hp > 0`) en el roster persistente local (`localStorage` -> `dead_sector_survivor_roster`). (En caso de `DEFEAT`, el personaje muere y se reinicia su perfil guardado).
+     * **Selector en `LobbyComponent`:** En cada tarjeta de superviviente reclamado por el jugador, si tiene progreso guardado previo, mostrar un selector/toggle con dos opciones claras:
+       * **🆕 Empezar de 0** (`0 XP`, equipo inicial).
+       * **⭐ Conservar Progreso** (muestra su XP, nivel, habilidades y armas guardadas que arrastrará a la partida).
+     * **Sincronización en Sala:** Al elegir una opción, actualizar el estado del superviviente en la sala (`claim_survivor` o `update_game_state`) para que todos los jugadores conectados vean el nivel y equipo con el que entra cada personaje antes de empezar.
 
 
 ---

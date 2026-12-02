@@ -2,11 +2,14 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import { EMPTY, Subscription, interval, switchMap, catchError, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { ACHIEVEMENT_CATALOG as achievementCatalog } from '../models/multiplayer.models';
 import type { DangerLevel } from '../models/game.models';
 import type {
+  AchievementBadge,
   MatchHistoryRecord,
   MatchHistorySurvivorSummary,
   PersistedGameState,
+  PlayerLeaderboardEntry,
   PlayerAssignment,
   SyncStatus,
 } from '../models/multiplayer.models';
@@ -38,12 +41,14 @@ export class SupabaseSyncService {
   private pollingSubscription: Subscription | null = null;
   private realtimeChannel: RealtimeChannel | null = null;
   private updateQueue: Promise<void> = Promise.resolve();
+  private latestStateUpdate: Promise<void> = Promise.resolve();
   private updateEpoch = 0;
   private observedRevision = 0;
   private readonly historyOperations = new Map<string, Promise<void>>();
   private readonly recordedHistoryGameIds = new Set<string>();
 
   private readonly roomCodeState = signal('');
+  private readonly matchHistoryState = signal<MatchHistoryRecord[]>([]);
   private readonly gameIdState = signal<string | null>(null);
   private readonly playerIdState = signal<string | null>(null);
   private readonly localVersionState = signal(0);
@@ -77,6 +82,9 @@ export class SupabaseSyncService {
   readonly hasControlAssignment = computed(() =>
     this.gameState.controlledSurvivorIds().length > 0,
   );
+  readonly playerLeaderboard = computed(() =>
+    this.buildPlayerLeaderboard(this.matchHistoryState()),
+  );
 
   constructor() {
     effect(() => {
@@ -86,7 +94,8 @@ export class SupabaseSyncService {
       this.observedRevision = revision;
       this.syncStatusState.set('SYNCING');
       this.statusMessage.set('Guardando cambios en Supabase…');
-      void this.pushStateUpdate(state).catch(() => undefined);
+      this.latestStateUpdate = this.pushStateUpdate(state);
+      void this.latestStateUpdate.catch(() => undefined);
     });
 
     effect(() => {
@@ -223,11 +232,12 @@ export class SupabaseSyncService {
         'id,game_id,room_code,mission_name,outcome,turns_played,total_zombies_killed,mvp_survivor_name,summary,completed_at',
       )
       .order('completed_at', { ascending: false })
-      .limit(20);
+      .limit(100);
 
     if (error) {
       if (backup.length > 0) {
         this.statusMessage.set('No se pudo actualizar el historial. Se muestra la copia local.');
+        this.matchHistoryState.set(backup);
         return backup;
       }
       throw new Error(this.rpcError(error, 'No se pudo cargar el historial de misiones.'));
@@ -238,6 +248,7 @@ export class SupabaseSyncService {
       backup,
     );
     this.writeMatchHistoryBackup(history);
+    this.matchHistoryState.set(history);
     return history;
   }
 
@@ -337,6 +348,29 @@ export class SupabaseSyncService {
     return operation;
   }
 
+  async synchronizeCurrentGameState(): Promise<void> {
+    if (!this.isInSession()) throw new Error('No hay una sala activa para sincronizar.');
+    const revision = this.gameState.actionRevision();
+    if (revision > this.observedRevision) {
+      this.observedRevision = revision;
+      this.syncStatusState.set('SYNCING');
+      this.statusMessage.set('Guardando cambios en Supabase…');
+      this.latestStateUpdate = this.pushStateUpdate(
+        this.gameState.serializePersistedState(),
+      );
+    }
+    try {
+      await this.latestStateUpdate;
+    } catch (error) {
+      if (this.observedRevision === revision) this.observedRevision = revision - 1;
+      throw error;
+    }
+    if (this.syncStatusState() !== 'IDLE') {
+      if (this.observedRevision === revision) this.observedRevision = revision - 1;
+      throw new Error('No se pudo confirmar la selección del superviviente en la sala.');
+    }
+  }
+
   ownerName(survivorId: string): string | null {
     return this.gameState.playerNameForSurvivor(survivorId);
   }
@@ -364,6 +398,7 @@ export class SupabaseSyncService {
     this.syncStatusState.set('IDLE');
     this.observedRevision = this.gameState.actionRevision();
     this.updateQueue = Promise.resolve();
+    this.latestStateUpdate = Promise.resolve();
     this.startPolling();
     this.startRealtime(gameId);
   }
@@ -636,7 +671,7 @@ export class SupabaseSyncService {
   }
 
   private writeMatchHistoryBackup(records: MatchHistoryRecord[]): void {
-    localStorage.setItem('dead_sector_match_history', JSON.stringify(records.slice(0, 20)));
+    localStorage.setItem('dead_sector_match_history', JSON.stringify(records.slice(0, 100)));
   }
 
   private mergeMatchHistory(
@@ -647,7 +682,92 @@ export class SupabaseSyncService {
     records.forEach((record) => byGameId.set(record.game_id, record));
     return [...byGameId.values()]
       .sort((left, right) => right.completed_at.localeCompare(left.completed_at))
-      .slice(0, 20);
+      .slice(0, 100);
+  }
+
+  private buildPlayerLeaderboard(records: MatchHistoryRecord[]): PlayerLeaderboardEntry[] {
+    const players = new Map<
+      string,
+      Omit<PlayerLeaderboardEntry, 'winRate' | 'unlockedAchievements'>
+    >();
+
+    for (const match of records) {
+      const survivorsByPlayer = new Map<string, MatchHistorySurvivorSummary[]>();
+      for (const survivor of match.summary) {
+        const playerName = survivor.controlledByPlayerName.trim();
+        if (!playerName) continue;
+        const survivors = survivorsByPlayer.get(playerName) ?? [];
+        survivors.push(survivor);
+        survivorsByPlayer.set(playerName, survivors);
+      }
+
+      for (const [playerName, survivors] of survivorsByPlayer) {
+        const entry = players.get(playerName) ?? {
+          playerName,
+          matchesPlayed: 0,
+          victories: 0,
+          defeats: 0,
+          totalZombiesKilled: 0,
+          abominationsKilled: 0,
+          totalXpEarned: 0,
+          mvpCount: 0,
+          untouchableVictories: 0,
+        };
+        entry.matchesPlayed += 1;
+        if (match.outcome === 'VICTORY') entry.victories += 1;
+        else entry.defeats += 1;
+        entry.totalZombiesKilled += survivors.reduce(
+          (total, survivor) => total + survivor.stats.zombiesKilled,
+          0,
+        );
+        entry.abominationsKilled += survivors.reduce(
+          (total, survivor) => total + survivor.stats.abominationsKilled,
+          0,
+        );
+        entry.totalXpEarned += survivors.reduce(
+          (total, survivor) => total + survivor.stats.xpEarned,
+          0,
+        );
+        if (survivors.some((survivor) => survivor.survivorName === match.mvp_survivor_name)) {
+          entry.mvpCount += 1;
+        }
+        if (
+          match.outcome === 'VICTORY' &&
+          survivors.some((survivor) => survivor.survived && survivor.stats.damageTaken === 0)
+        ) {
+          entry.untouchableVictories += 1;
+        }
+        players.set(playerName, entry);
+      }
+    }
+
+    return [...players.values()]
+      .map((entry) => ({
+        ...entry,
+        winRate: entry.matchesPlayed
+          ? Math.round((entry.victories / entry.matchesPlayed) * 100)
+          : 0,
+        unlockedAchievements: this.achievementsFor(entry),
+      }))
+      .sort(
+        (left, right) =>
+          right.victories - left.victories ||
+          right.totalZombiesKilled - left.totalZombiesKilled ||
+          left.playerName.localeCompare(right.playerName),
+      );
+  }
+
+  private achievementsFor(
+    entry: Omit<PlayerLeaderboardEntry, 'winRate' | 'unlockedAchievements'>,
+  ): AchievementBadge[] {
+    const earned = new Set<string>();
+    if (entry.victories >= 1) earned.add('FIRST_VICTORY');
+    if (entry.totalZombiesKilled >= 100) earned.add('ZOMBIE_SLAYER_100');
+    if (entry.abominationsKilled >= 1) earned.add('ABOMINATION_HUNTER');
+    if (entry.untouchableVictories >= 1) earned.add('UNTOUCHABLE_SURVIVOR');
+    if (entry.mvpCount >= 3) earned.add('TEAM_MVP_3');
+    if (entry.matchesPlayed >= 10) earned.add('VETERAN_10');
+    return achievementCatalog.filter((badge) => earned.has(badge.id));
   }
 
   private dangerLevelForXp(xp: number): DangerLevel {
