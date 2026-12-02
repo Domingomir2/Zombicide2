@@ -21,7 +21,7 @@
       </div>
     </div>
 
-    <div class="turn-status">
+    <div class="turn-status" [class.has-cloud-status]="supabaseSync.isInSession()">
       <div><span>Turno</span><b>{{ state.turn() }}</b></div>
       <div><span>Fase</span><b>{{ state.phase() === 'PLAYERS' ? 'Jugadores' : state.phase() === 'ZOMBIES' ? 'Zombis' : 'Final' }}</b></div>
       <div class="danger"><span>Peligro</span><b>{{ dangerLabel(state.dangerLevel()) }}</b></div>

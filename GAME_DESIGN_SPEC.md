@@ -381,6 +381,8 @@ export interface SupabaseGameRow {
   2. **Servicio de Sincronización (`SupabaseSyncService`):** Implementar `createGame()`, `joinGame(roomCode)`, `claimSurvivor()`, `pushStateUpdate()` y suscripciones Realtime. Cada actualización se realizará mediante RPC atómica con `expectedVersion`.
   3. **Lobby Multijugador (`features/lobby/`):** Pantalla inicial donde el usuario introduce su nombre y elige **Crear Nueva Partida** (muestra el código de sala generado con botón de copiar) o **Unirse con Código**, además de seleccionar qué superviviente(s) controla cada jugador.
   4. **Restricción de Turno y UI Cooperativa:** Bloquear los controles de acción cuando el superviviente seleccionado pertenezca a otro jugador conectado y mostrar en el HUD quién controla cada superviviente y el indicador de estado de sincronización con la nube.
+  5. **Layout y Cabecera Superior (UI):** La barra superior de cabecera debe tener altura suficiente (`min-height: 76px` o superior) y evitar `overflow: hidden` en sus contenedores de estado/sincronización, garantizando que el indicador de estado (`SINCRONIZADO`), el código de sala (`roomCode`) y el botón de volver al Lobby se muestren completos, sin recortes ni solapamientos respecto al tablero y los paneles laterales.
+
 
 ---
 

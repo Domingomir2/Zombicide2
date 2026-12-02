@@ -20,7 +20,7 @@
   height: 100vh;
   min-height: 640px;
   display: grid;
-  grid-template-rows: 64px minmax(0, 1fr) 82px;
+  grid-template-rows: minmax(72px, auto) minmax(0, 1fr) 82px;
   max-width: 1600px;
   margin: 0 auto;
   border-inline: 1px solid #252b26;
@@ -1024,7 +1024,7 @@
 
 @media (max-width: 680px) {
   .game-shell {
-    grid-template-rows: 56px minmax(0, 1fr) 70px;
+    grid-template-rows: minmax(64px, auto) minmax(0, 1fr) 70px;
   }
 
   .topbar {
