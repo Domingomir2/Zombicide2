@@ -3,7 +3,14 @@ import type { Zone } from '../models/board.models';
 import type { Weapon } from '../models/card.models';
 import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, TargetingMode, ZombieType } from '../models/game.models';
 import { SURVIVOR_SKILL_TREES } from '../models/entity.models';
-import type { FreeAttackBonus, SkillId, Survivor, SurvivorTurnBonuses, Zombie } from '../models/entity.models';
+import type {
+  FreeAttackBonus,
+  SkillId,
+  Survivor,
+  SurvivorMatchStats,
+  SurvivorTurnBonuses,
+  Zombie,
+} from '../models/entity.models';
 import type { PersistedGameState, PlayerAssignment } from '../models/multiplayer.models';
 import { BoardService } from './board.service';
 
@@ -71,6 +78,17 @@ const createTurnBonuses = (): SurvivorTurnBonuses => ({
   sprintUsed: false,
 });
 
+const createSurvivorMatchStats = (): SurvivorMatchStats => ({
+  zombiesKilled: 0,
+  walkersKilled: 0,
+  runnersKilled: 0,
+  fattiesKilled: 0,
+  abominationsKilled: 0,
+  xpEarned: 0,
+  turnsSurvived: 0,
+  damageTaken: 0,
+});
+
 @Injectable({ providedIn: 'root' })
 export class GameStateService {
   private readonly boardService = inject(BoardService);
@@ -103,6 +121,7 @@ export class GameStateService {
       unlockedSkills: [...SURVIVOR_SKILL_TREES['survivor-1'].BLUE],
       pendingLevelUpTier: null,
       turnBonuses: createTurnBonuses(),
+      stats: createSurvivorMatchStats(),
     },
     {
       id: 'survivor-2',
@@ -122,6 +141,7 @@ export class GameStateService {
       ],
       pendingLevelUpTier: null,
       turnBonuses: createTurnBonuses(),
+      stats: createSurvivorMatchStats(),
     },
   ]);
   readonly zombies = signal<Zombie[]>([
@@ -368,10 +388,10 @@ export class GameStateService {
   }
 
   returnToMenu(): void {
-    this.actionHistory.set([]);
-    this.pendingFoundItem.set(null);
+    this.resetGame();
     this.status.set('START');
-    this.phase.set('PLAYERS');
+    this.localPlayerId.set(null);
+    this.playerAssignments.set([]);
   }
 
   activateSurvivor(survivorId: string): void {
@@ -793,6 +813,7 @@ export class GameStateService {
         return {
           ...survivor,
           xp,
+          stats: { ...survivor.stats, xpEarned: survivor.stats.xpEarned + amount },
           unlockedSkills,
           maxActions,
           pendingLevelUpTier,
@@ -801,6 +822,33 @@ export class GameStateService {
             : survivor.actionsLeft,
         };
       }),
+    );
+  }
+
+  recordZombieKill(survivorId: string, type: ZombieType): void {
+    const counterByType: Record<
+      ZombieType,
+      'walkersKilled' | 'runnersKilled' | 'fattiesKilled' | 'abominationsKilled'
+    > = {
+      WALKER: 'walkersKilled',
+      RUNNER: 'runnersKilled',
+      FATTY: 'fattiesKilled',
+      ABOMINATION: 'abominationsKilled',
+    };
+    const counter = counterByType[type];
+    this.survivors.update((survivors) =>
+      survivors.map((survivor) =>
+        survivor.id === survivorId
+          ? {
+              ...survivor,
+              stats: {
+                ...survivor.stats,
+                zombiesKilled: survivor.stats.zombiesKilled + 1,
+                [counter]: survivor.stats[counter] + 1,
+              },
+            }
+          : survivor,
+      ),
     );
   }
 
@@ -926,7 +974,14 @@ export class GameStateService {
     this.survivors.update((survivors) =>
       survivors.map((survivor) =>
         survivor.id === survivorId
-          ? { ...survivor, hp: Math.max(0, survivor.hp - damage) }
+          ? {
+              ...survivor,
+              hp: Math.max(0, survivor.hp - damage),
+              stats: {
+                ...survivor.stats,
+                damageTaken: survivor.stats.damageTaken + Math.min(survivor.hp, Math.max(0, damage)),
+              },
+            }
           : survivor,
       ),
     );
@@ -975,6 +1030,10 @@ export class GameStateService {
         actionsLeft: survivor.maxActions,
         hasSearchedThisTurn: false,
         turnBonuses: createTurnBonuses(),
+        stats: {
+          ...survivor.stats,
+          turnsSurvived: survivor.stats.turnsSurvived + Number(survivor.hp > 0),
+        },
       })),
     );
 
@@ -1106,6 +1165,7 @@ export class GameStateService {
         unlockedSkills: [...SURVIVOR_SKILL_TREES['survivor-1'].BLUE],
         pendingLevelUpTier: null,
         turnBonuses: createTurnBonuses(),
+        stats: createSurvivorMatchStats(),
       },
       {
         id: 'survivor-2',
@@ -1125,6 +1185,7 @@ export class GameStateService {
         ],
         pendingLevelUpTier: null,
         turnBonuses: createTurnBonuses(),
+        stats: createSurvivorMatchStats(),
       },
     ]);
   }
@@ -1172,8 +1233,9 @@ export class GameStateService {
   }
 
   private normalizeSurvivor(
-    survivor: Omit<Survivor, 'turnBonuses'> & {
+    survivor: Omit<Survivor, 'turnBonuses' | 'stats'> & {
       turnBonuses?: Partial<SurvivorTurnBonuses>;
+      stats?: Partial<SurvivorMatchStats>;
       freeCombatActionUsedThisTurn?: boolean;
     },
   ): Survivor {
@@ -1199,6 +1261,7 @@ export class GameStateService {
       skillTree,
       unlockedSkills,
       pendingLevelUpTier: survivor.pendingLevelUpTier ?? null,
+      stats: { ...createSurvivorMatchStats(), ...survivor.stats },
       turnBonuses: {
         ...createTurnBonuses(),
         ...savedBonuses,

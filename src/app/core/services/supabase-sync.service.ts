@@ -2,7 +2,10 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import { EMPTY, Subscription, interval, switchMap, catchError, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import type { DangerLevel } from '../models/game.models';
 import type {
+  MatchHistoryRecord,
+  MatchHistorySurvivorSummary,
   PersistedGameState,
   PlayerAssignment,
   SyncStatus,
@@ -37,6 +40,8 @@ export class SupabaseSyncService {
   private updateQueue: Promise<void> = Promise.resolve();
   private updateEpoch = 0;
   private observedRevision = 0;
+  private readonly historyOperations = new Map<string, Promise<void>>();
+  private readonly recordedHistoryGameIds = new Set<string>();
 
   private readonly roomCodeState = signal('');
   private readonly gameIdState = signal<string | null>(null);
@@ -44,11 +49,20 @@ export class SupabaseSyncService {
   private readonly localVersionState = signal(0);
   private readonly playersState = signal<PlayerAssignment[]>([]);
   private readonly syncStatusState = signal<SyncStatus>('IDLE');
+  private readonly connectedOthersCountState = signal(0);
+  private readonly presenceReadyState = signal(false);
+  private readonly presenceErrorState = signal('');
+  private readonly roomClosedRevisionState = signal(0);
+  private locallyClosingGameId: string | null = null;
   readonly roomCode = this.roomCodeState.asReadonly();
   readonly playerId = this.playerIdState.asReadonly();
   readonly localVersion = this.localVersionState.asReadonly();
   readonly version = this.localVersion;
   readonly players = this.playersState.asReadonly();
+  readonly connectedOthersCount = this.connectedOthersCountState.asReadonly();
+  readonly presenceReady = this.presenceReadyState.asReadonly();
+  readonly presenceError = this.presenceErrorState.asReadonly();
+  readonly roomClosedRevision = this.roomClosedRevisionState.asReadonly();
   readonly syncStatus = this.syncStatusState.asReadonly();
   readonly statusMessage = signal('');
   readonly pollingPaused = signal(false);
@@ -73,6 +87,18 @@ export class SupabaseSyncService {
       this.syncStatusState.set('SYNCING');
       this.statusMessage.set('Guardando cambios en Supabase…');
       void this.pushStateUpdate(state).catch(() => undefined);
+    });
+
+    effect(() => {
+      const outcome = this.gameState.status();
+      const gameId = this.gameIdState();
+      if (!gameId || (outcome !== 'VICTORY' && outcome !== 'DEFEAT')) return;
+      void untracked(() => this.recordMatchHistory()).catch((error: unknown) => {
+        this.syncStatusState.set('ERROR');
+        this.statusMessage.set(
+          error instanceof Error ? error.message : 'No se pudo guardar el historial de la partida.',
+        );
+      });
     });
 
     void this.restoreSignedSession();
@@ -166,20 +192,140 @@ export class SupabaseSyncService {
     this.pollingPaused.set(paused);
   }
 
+  async recordMatchHistory(): Promise<void> {
+    const outcome = this.gameState.status();
+    if (outcome !== 'VICTORY' && outcome !== 'DEFEAT') {
+      throw new Error('Solo se puede guardar el historial de una partida finalizada.');
+    }
+
+    const gameId = this.gameIdState();
+    if (!gameId) throw new Error('No hay una sala cooperativa activa para guardar el historial.');
+    const historyGameId = gameId;
+    if (this.recordedHistoryGameIds.has(historyGameId)) return;
+    const pending = this.historyOperations.get(historyGameId);
+    if (pending) return pending;
+
+    const operation = this.persistMatchHistory(gameId, historyGameId, outcome);
+    this.historyOperations.set(historyGameId, operation);
+    try {
+      await operation;
+      this.recordedHistoryGameIds.add(historyGameId);
+    } finally {
+      this.historyOperations.delete(historyGameId);
+    }
+  }
+
+  async getMatchHistory(): Promise<MatchHistoryRecord[]> {
+    const backup = this.readMatchHistoryBackup();
+    const { data, error } = await this.supabase
+      .from('match_history')
+      .select(
+        'id,game_id,room_code,mission_name,outcome,turns_played,total_zombies_killed,mvp_survivor_name,summary,completed_at',
+      )
+      .order('completed_at', { ascending: false })
+      .limit(20);
+
+    if (error) {
+      if (backup.length > 0) {
+        this.statusMessage.set('No se pudo actualizar el historial. Se muestra la copia local.');
+        return backup;
+      }
+      throw new Error(this.rpcError(error, 'No se pudo cargar el historial de misiones.'));
+    }
+
+    const history = this.mergeMatchHistory(
+      (data ?? []) as MatchHistoryRecord[],
+      backup,
+    );
+    this.writeMatchHistoryBackup(history);
+    return history;
+  }
+
   leaveSession(): void {
     const gameId = this.gameIdState();
-    if (gameId) void this.supabase.rpc('leave_game', { p_game_id: gameId });
+    if (gameId) {
+      void this.supabase.rpc('leave_game', { p_game_id: gameId }).then(({ error }) => {
+        if (error) {
+          this.syncStatusState.set('ERROR');
+          this.statusMessage.set(this.rpcError(error, 'No se pudo salir de la sala.'));
+        }
+      });
+    }
+    void this.clearActiveSession().catch((error: unknown) => {
+      this.syncStatusState.set('ERROR');
+      this.statusMessage.set(
+        error instanceof Error ? error.message : 'No se pudo cerrar la conexión de sala.',
+      );
+    });
+  }
+
+  async deleteFinishedGame(): Promise<void> {
+    const gameId = this.gameIdState();
+    if (!gameId) throw new Error('No hay una sala activa que cerrar.');
+    this.locallyClosingGameId = gameId;
+    try {
+      await this.updateQueue;
+      await this.recordMatchHistory();
+      const { error } = await this.supabase.rpc('delete_finished_game', {
+        p_game_id: gameId,
+      });
+      if (error) throw new Error(this.rpcError(error, 'No se pudo cerrar la partida.'));
+      await this.finishLocalGameSession();
+    } catch (error) {
+      this.locallyClosingGameId = null;
+      throw error;
+    }
+  }
+
+  async leaveGame(): Promise<void> {
+    const gameId = this.gameIdState();
+    if (!gameId) throw new Error('No hay una sala activa.');
+    this.locallyClosingGameId = gameId;
+    try {
+      await this.updateQueue;
+      if (this.gameState.status() === 'VICTORY' || this.gameState.status() === 'DEFEAT') {
+        await this.recordMatchHistory();
+      }
+      const { error } = await this.supabase.rpc('leave_game', { p_game_id: gameId });
+      if (error) throw new Error(this.rpcError(error, 'No se pudo salir de la partida.'));
+      await this.finishLocalGameSession();
+    } catch (error) {
+      this.locallyClosingGameId = null;
+      throw error;
+    }
+  }
+
+  private async finishLocalGameSession(): Promise<void> {
+    this.gameState.clearSavedGame();
+    this.gameState.returnToMenu();
+    await this.clearActiveSession(true);
+    this.locallyClosingGameId = null;
+  }
+
+  private async clearActiveSession(waitForRealtime = false): Promise<void> {
     this.updateEpoch += 1;
     this.stopPolling();
-    this.stopRealtime();
+    const realtimeCleanup = this.stopRealtime();
     this.roomCodeState.set('');
     this.gameIdState.set(null);
     this.localVersionState.set(0);
     this.playersState.set([]);
+    this.connectedOthersCountState.set(0);
+    this.presenceReadyState.set(false);
+    this.presenceErrorState.set('');
     this.syncStatusState.set('IDLE');
     this.statusMessage.set('');
     this.gameState.localPlayerId.set(null);
     this.gameState.playerAssignments.set([]);
+    if (waitForRealtime) await realtimeCleanup;
+    else {
+      void realtimeCleanup.catch((error: unknown) => {
+        this.syncStatusState.set('ERROR');
+        this.statusMessage.set(
+          error instanceof Error ? error.message : 'No se pudo cerrar la conexión de sala.',
+        );
+      });
+    }
   }
 
   pushStateUpdate(newState: PersistedGameState): Promise<void> {
@@ -330,9 +476,17 @@ export class SupabaseSyncService {
   }
 
   private startRealtime(gameId: string): void {
-    this.stopRealtime();
-    this.realtimeChannel = this.supabase
-      .channel(`room:${gameId}`)
+    void this.stopRealtime().catch((error: unknown) => {
+      this.statusMessage.set(
+        error instanceof Error ? error.message : 'No se pudo reemplazar la conexión Realtime.',
+      );
+    });
+    this.presenceReadyState.set(false);
+    this.presenceErrorState.set('');
+    this.connectedOthersCountState.set(0);
+    const playerId = this.playerIdState();
+    const channel = this.supabase
+      .channel(`room:${gameId}`, { config: { presence: { key: playerId ?? gameId } } })
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` },
@@ -341,7 +495,57 @@ export class SupabaseSyncService {
           if (game.version > this.localVersion()) void this.applyGame(game);
         },
       )
-      .subscribe();
+      .on('presence', { event: 'sync' }, () => {
+        const connectedPlayerIds = new Set<string>();
+        Object.values(channel.presenceState()).forEach((entries) => {
+          entries.forEach((entry) => {
+            if ('playerId' in entry && typeof entry.playerId === 'string') {
+              connectedPlayerIds.add(entry.playerId);
+            }
+          });
+        });
+        if (playerId) connectedPlayerIds.delete(playerId);
+        this.connectedOthersCountState.set(connectedPlayerIds.size);
+        this.presenceReadyState.set(true);
+        this.presenceErrorState.set('');
+      })
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'games' },
+        (payload) => {
+          const deletedGame = payload.old as { id?: string };
+          if (deletedGame.id === gameId) void this.handleRemoteGameDeletion(gameId);
+        },
+      );
+    this.realtimeChannel = channel;
+    channel.subscribe((status) => {
+      if (status === 'SUBSCRIBED' && playerId) {
+        void channel.track({ playerId }).catch((error: unknown) => {
+          this.presenceErrorState.set(
+            error instanceof Error ? error.message : 'No se pudo comprobar quién sigue conectado.',
+          );
+        });
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        this.presenceReadyState.set(false);
+        this.presenceErrorState.set('No se pudo comprobar quién sigue conectado.');
+      }
+    });
+  }
+
+  private async handleRemoteGameDeletion(gameId: string): Promise<void> {
+    if (this.gameIdState() !== gameId || this.locallyClosingGameId === gameId) return;
+    let cleanupError = '';
+    try {
+      await this.clearActiveSession(true);
+    } catch (error) {
+      cleanupError = error instanceof Error ? ` ${error.message}` : ' Error al cerrar Realtime.';
+    }
+    this.gameState.clearSavedGame();
+    this.gameState.returnToMenu();
+    this.statusMessage.set(
+      `La partida fue cerrada por otro jugador. Has vuelto al Lobby.${cleanupError}`,
+    );
+    this.roomClosedRevisionState.update((revision) => revision + 1);
   }
 
   private stopPolling(): void {
@@ -349,9 +553,108 @@ export class SupabaseSyncService {
     this.pollingSubscription = null;
   }
 
-  private stopRealtime(): void {
-    if (this.realtimeChannel) void this.supabase.removeChannel(this.realtimeChannel);
+  private async stopRealtime(): Promise<void> {
+    const channel = this.realtimeChannel;
     this.realtimeChannel = null;
+    if (channel) await this.supabase.removeChannel(channel);
+  }
+
+  private async persistMatchHistory(
+    gameId: string,
+    historyGameId: string,
+    outcome: 'VICTORY' | 'DEFEAT',
+  ): Promise<void> {
+    const survivors = this.gameState.survivors();
+    const summary: MatchHistorySurvivorSummary[] = survivors.map((survivor) => ({
+      survivorId: survivor.id,
+      survivorName: survivor.name,
+      controlledByPlayerName: this.gameState.playerNameForSurvivor(survivor.id) ?? 'Sin asignar',
+      survived: survivor.hp > 0,
+      dangerLevel: this.dangerLevelForXp(survivor.xp),
+      stats: { ...survivor.stats },
+    }));
+    const mvp = survivors.reduce<typeof survivors[number] | null>((current, survivor) => {
+      if (
+        !current ||
+        survivor.stats.zombiesKilled > current.stats.zombiesKilled ||
+        (survivor.stats.zombiesKilled === current.stats.zombiesKilled &&
+          survivor.stats.xpEarned > current.stats.xpEarned)
+      ) return survivor;
+      return current;
+    }, null);
+    const record: MatchHistoryRecord = {
+      id: historyGameId,
+      game_id: historyGameId,
+      room_code: this.roomCodeState(),
+      mission_name: this.gameState.mission()?.name ?? 'Sector 01',
+      outcome,
+      turns_played: this.gameState.turn(),
+      total_zombies_killed: survivors.reduce(
+        (total, survivor) => total + survivor.stats.zombiesKilled,
+        0,
+      ),
+      mvp_survivor_name: mvp && mvp.stats.zombiesKilled > 0 ? mvp.name : 'Sin MVP',
+      summary,
+      completed_at: new Date().toISOString(),
+    };
+
+    this.writeMatchHistoryBackup(
+      this.mergeMatchHistory([record], this.readMatchHistoryBackup()),
+    );
+
+    await this.updateQueue;
+    let remoteGame = await this.fetchGame(gameId);
+    if (!remoteGame) throw new Error('La sala ya no está disponible para guardar su historial.');
+    if (remoteGame.state.currentPhase !== outcome) {
+      await this.pushStateUpdate(this.gameState.serializePersistedState());
+      remoteGame = await this.fetchGame(gameId);
+    }
+    if (!remoteGame || remoteGame.state.currentPhase !== outcome) {
+      throw new Error('La partida final aún no se ha sincronizado con Supabase.');
+    }
+
+    const { error } = await this.supabase.rpc('record_match_history', {
+      p_game_id: gameId,
+      p_mission_name: record.mission_name,
+      p_outcome: outcome,
+      p_turns_played: record.turns_played,
+      p_total_zombies_killed: record.total_zombies_killed,
+      p_mvp_survivor_name: record.mvp_survivor_name,
+      p_summary: summary,
+    });
+    if (error) {
+      throw new Error(this.rpcError(error, 'No se pudo guardar el historial de la partida.'));
+    }
+  }
+
+  private readMatchHistoryBackup(): MatchHistoryRecord[] {
+    const raw = localStorage.getItem('dead_sector_match_history');
+    if (!raw) return [];
+    const records: unknown = JSON.parse(raw);
+    if (!Array.isArray(records)) throw new Error('La copia local del historial no es válida.');
+    return records as MatchHistoryRecord[];
+  }
+
+  private writeMatchHistoryBackup(records: MatchHistoryRecord[]): void {
+    localStorage.setItem('dead_sector_match_history', JSON.stringify(records.slice(0, 20)));
+  }
+
+  private mergeMatchHistory(
+    records: MatchHistoryRecord[],
+    backup: MatchHistoryRecord[],
+  ): MatchHistoryRecord[] {
+    const byGameId = new Map(backup.map((record) => [record.game_id, record]));
+    records.forEach((record) => byGameId.set(record.game_id, record));
+    return [...byGameId.values()]
+      .sort((left, right) => right.completed_at.localeCompare(left.completed_at))
+      .slice(0, 20);
+  }
+
+  private dangerLevelForXp(xp: number): DangerLevel {
+    if (xp >= 43) return 'RED';
+    if (xp >= 19) return 'ORANGE';
+    if (xp >= 7) return 'YELLOW';
+    return 'BLUE';
   }
 
   private rpcError(error: { message?: string }, fallback: string): string {
@@ -360,6 +663,8 @@ export class SupabaseSyncService {
     if (message.includes('room_not_found')) return 'No se encontró una sala con ese código.';
     if (message.includes('survivor_already_claimed')) return 'Otro jugador ya controla ese superviviente.';
     if (message.includes('authentication_required')) return 'Debes iniciar sesión.';
+    if (message.includes('match_not_finished')) return 'La partida final aún no se ha sincronizado con Supabase.';
+    if (message.includes('forbidden_or_not_found')) return 'No tienes permiso para guardar el historial de esta sala.';
     return fallback;
   }
 

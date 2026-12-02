@@ -225,6 +225,7 @@ export class CombatService {
       ...stock,
       [zombie.type]: stock[zombie.type] + 1,
     }));
+    this.state.recordZombieKill(survivorId, zombie.type);
     this.state.addExperience(survivorId, stats.xpReward);
   }
 }

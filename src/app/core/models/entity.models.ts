@@ -26,6 +26,17 @@ export interface SurvivorTurnBonuses {
   sprintUsed: boolean;
 }
 
+export interface SurvivorMatchStats {
+  zombiesKilled: number;
+  walkersKilled: number;
+  runnersKilled: number;
+  fattiesKilled: number;
+  abominationsKilled: number;
+  xpEarned: number;
+  turnsSurvived: number;
+  damageTaken: number;
+}
+
 export interface Skill {
   id: SkillId;
   name: string;
@@ -92,6 +103,7 @@ export interface Survivor {
   unlockedSkills: Skill[];
   pendingLevelUpTier: DangerLevel | null;
   turnBonuses: SurvivorTurnBonuses;
+  stats: SurvivorMatchStats;
 }
 
 export interface Zombie {

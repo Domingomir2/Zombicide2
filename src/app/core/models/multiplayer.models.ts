@@ -1,6 +1,7 @@
 import type { Zone } from './board.models';
 import type { Weapon } from './card.models';
 import type { Survivor, Zombie } from './entity.models';
+import type { SurvivorMatchStats } from './entity.models';
 import type { CombatLogEntry, DangerLevel, GameStatus, ZombieType } from './game.models';
 
 export interface PlayerAssignment {
@@ -30,6 +31,28 @@ export interface PersistedGameState {
   currentPhase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';
   turnNumber: number;
   activeSurvivorId: string;
+}
+
+export interface MatchHistorySurvivorSummary {
+  survivorId: string;
+  survivorName: string;
+  controlledByPlayerName: string;
+  survived: boolean;
+  dangerLevel: DangerLevel;
+  stats: SurvivorMatchStats;
+}
+
+export interface MatchHistoryRecord {
+  id: string;
+  game_id: string;
+  room_code: string;
+  mission_name: string;
+  outcome: 'VICTORY' | 'DEFEAT';
+  turns_played: number;
+  total_zombies_killed: number;
+  mvp_survivor_name: string;
+  summary: MatchHistorySurvivorSummary[];
+  completed_at: string;
 }
 
 export interface SupabaseGameRow {
