@@ -14,6 +14,8 @@ export interface Mission {
   objective: string;
   difficulty: DangerLevel;
   survivorCount?: number;
+  zones?: Zone[];
+  startingZoneId?: string;
 }
 
 export interface CombatLogEntry {

@@ -37,6 +37,8 @@ export interface PersistedGameState {
     description: string;
     objective: string;
     difficulty: DangerLevel;
+    survivorCount?: number;
+    startingZoneId?: string;
   } | null;
   pendingFoundItem: Weapon | null;
   isFreeInventoryReorg?: boolean;

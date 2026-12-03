@@ -1,0 +1,220 @@
+import { Injectable } from '@angular/core';
+import type { Zone } from '../models/board.models';
+import type { Mission } from '../models/game.models';
+
+export interface MissionGenerationOptions {
+  gridSize: 6 | 8;
+  spawnCount: number;
+  objectiveCount: number;
+  survivorCount: number;
+}
+
+@Injectable({ providedIn: 'root' })
+export class MissionGeneratorService {
+  generateMission(options: MissionGenerationOptions): Mission {
+    this.validateOptions(options);
+
+    const { gridSize, spawnCount, objectiveCount, survivorCount } = options;
+    const startingZoneId = this.zoneId(0, 0);
+    const exitZoneId = this.zoneId(gridSize - 1, gridSize - 1);
+    const interiorCells = this.shuffle(
+      Array.from({ length: (gridSize - 2) ** 2 }, (_, index) => ({
+        x: (index % (gridSize - 2)) + 1,
+        y: Math.floor(index / (gridSize - 2)) + 1,
+      })),
+    );
+    const buildingCount = Math.max(
+      objectiveCount,
+      Math.round(interiorCells.length * 0.65),
+    );
+    const buildingKeys = new Set(
+      interiorCells.slice(0, buildingCount).map(({ x, y }) => `${x},${y}`),
+    );
+    const spawnCells = this.shuffle(
+      this.perimeterCells(gridSize).filter(
+        ({ x, y }) =>
+          this.zoneId(x, y) !== startingZoneId &&
+          this.zoneId(x, y) !== exitZoneId,
+      ),
+    ).slice(0, spawnCount);
+    const objectiveCells = this.shuffle(interiorCells.slice(0, buildingCount))
+      .slice(0, objectiveCount);
+    const objectiveKeys = new Set(objectiveCells.map(({ x, y }) => `${x},${y}`));
+    const buildingCells = Array.from(buildingKeys, (key) => {
+      const [x, y] = key.split(',').map(Number);
+      return { x, y };
+    });
+    const chestCount = Math.round(buildingCells.length * 0.7);
+    const chestKeys = new Set(
+      this.shuffle(buildingCells)
+        .slice(0, Math.max(chestCount, objectiveCount))
+        .map(({ x, y }) => `${x},${y}`),
+    );
+    const spawnKeys = new Set(spawnCells.map(({ x, y }) => `${x},${y}`));
+
+    const zones: Zone[] = [];
+    for (let y = 0; y < gridSize; y += 1) {
+      for (let x = 0; x < gridSize; x += 1) {
+        const key = `${x},${y}`;
+        const isBuilding = buildingKeys.has(key);
+        const type = this.zoneId(x, y) === exitZoneId
+          ? 'EXIT'
+          : isBuilding
+            ? 'BUILDING'
+            : 'STREET';
+        zones.push({
+          id: this.zoneId(x, y),
+          x,
+          y,
+          type,
+          noiseTokens: 0,
+          hasObjective: objectiveKeys.has(key),
+          isSpawnZone: spawnKeys.has(key),
+          ...(isBuilding
+            ? {
+                hasSearchChest: chestKeys.has(key),
+                isChestSearched: false,
+                isRevealed: false,
+                hasSpawned: false,
+              }
+            : {}),
+          connections: [],
+        });
+      }
+    }
+
+    for (const zone of zones) {
+      zone.connections = zones
+        .filter((neighbor) => this.areOrthogonallyAdjacent(zone, neighbor))
+        .map((neighbor) => ({
+          targetZoneId: neighbor.id,
+          hasDoor: zone.type === 'BUILDING' || neighbor.type === 'BUILDING',
+          isDoorOpen: false,
+        }));
+    }
+
+    const hydratedZones = this.hydrateMapMarkers(zones);
+    this.validateReachability(
+      hydratedZones,
+      [startingZoneId, ...objectiveCells.map(({ x, y }) => this.zoneId(x, y)), exitZoneId],
+    );
+
+    return {
+      id: 'procedural-mission',
+      name: `Sector Procedural ${gridSize}×${gridSize}`,
+      description: 'Explora el sector, recupera los objetivos y alcanza la zona de extracción.',
+      objective: `${objectiveCount} ${objectiveCount === 1 ? 'objetivo' : 'objetivos'} + salida`,
+      difficulty: 'YELLOW',
+      survivorCount,
+      zones: hydratedZones,
+      startingZoneId,
+    };
+  }
+
+  hydrateMapMarkers(zones: Zone[]): Zone[] {
+    const spawnOrders = new Map(
+      zones
+        .filter((zone) => zone.isSpawnZone)
+        .sort((first, second) => first.y - second.y || first.x - second.x)
+        .map((zone, index) => [zone.id, index + 1]),
+    );
+
+    return zones.map((zone) => {
+      const { spawnOrder: _spawnOrder, ...zoneWithoutSpawnOrder } = zone;
+      return {
+        ...zoneWithoutSpawnOrder,
+        ...(zone.isSpawnZone ? { spawnOrder: spawnOrders.get(zone.id) } : {}),
+        ...(zone.type === 'BUILDING' && zone.hasSearchChest
+          ? { hasSearchChest: true, isChestSearched: false }
+          : {}),
+      };
+    });
+  }
+
+  private validateOptions(options: MissionGenerationOptions): void {
+    if (options.gridSize !== 6 && options.gridSize !== 8) {
+      throw new Error('El tamaño del tablero debe ser 6 u 8.');
+    }
+    if (!Number.isInteger(options.spawnCount) || options.spawnCount < 2 || options.spawnCount > 6) {
+      throw new Error('La cantidad de zonas de aparición debe estar entre 2 y 6.');
+    }
+    if (
+      !Number.isInteger(options.objectiveCount) ||
+      options.objectiveCount < 1 ||
+      options.objectiveCount > 5
+    ) {
+      throw new Error('La cantidad de objetivos debe estar entre 1 y 5.');
+    }
+    if (
+      !Number.isInteger(options.survivorCount) ||
+      options.survivorCount < 2 ||
+      options.survivorCount > 6
+    ) {
+      throw new Error('La cantidad de supervivientes debe estar entre 2 y 6.');
+    }
+  }
+
+  private validateReachability(zones: Zone[], requiredZoneIds: string[]): void {
+    const zoneById = new Map(zones.map((zone) => [zone.id, zone]));
+    const startZoneId = requiredZoneIds[0];
+    if (!startZoneId || !zoneById.has(startZoneId)) {
+      throw new Error('No se pudo validar la zona inicial de la misión.');
+    }
+
+    const visited = new Set([startZoneId]);
+    const queue = [startZoneId];
+    while (queue.length > 0) {
+      const currentId = queue.shift();
+      const current = currentId ? zoneById.get(currentId) : undefined;
+      if (!current) continue;
+
+      for (const connection of current.connections) {
+        const target = zoneById.get(connection.targetZoneId);
+        if (
+          !target ||
+          visited.has(target.id) ||
+          !this.areOrthogonallyAdjacent(current, target)
+        ) continue;
+
+        visited.add(target.id);
+        queue.push(target.id);
+      }
+    }
+
+    if (requiredZoneIds.some((zoneId) => !visited.has(zoneId))) {
+      throw new Error('La misión generada contiene objetivos o salida inaccesibles.');
+    }
+  }
+
+  private perimeterCells(gridSize: number): Array<{ x: number; y: number }> {
+    const cells: Array<{ x: number; y: number }> = [];
+    for (let y = 0; y < gridSize; y += 1) {
+      for (let x = 0; x < gridSize; x += 1) {
+        if (x === 0 || y === 0 || x === gridSize - 1 || y === gridSize - 1) {
+          cells.push({ x, y });
+        }
+      }
+    }
+    return cells;
+  }
+
+  private shuffle<T>(items: T[]): T[] {
+    const shuffled = [...items];
+    for (let index = shuffled.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+    }
+    return shuffled;
+  }
+
+  private areOrthogonallyAdjacent(first: Zone, second: Zone): boolean {
+    return (
+      (Math.abs(first.x - second.x) === 1 && first.y === second.y) ||
+      (Math.abs(first.y - second.y) === 1 && first.x === second.x)
+    );
+  }
+
+  private zoneId(x: number, y: number): string {
+    return `z-${x}-${y}`;
+  }
+}

@@ -18,6 +18,7 @@ import type {
   SavedSurvivorProfile,
 } from '../models/multiplayer.models';
 import { BoardService } from './board.service';
+import { MissionGeneratorService } from './mission-generator.service';
 
 const PAN: Weapon = {
   id: 'pan',
@@ -270,16 +271,27 @@ const createStartingZombies = (): Zombie[] => [
 
 const STARTING_SURVIVOR_BUILDING_ZONE_IDS = new Set(['z-1-1', 'z-2-2']);
 
-const normalizeZoneDiscovery = (zones: Zone[], survivors: Survivor[]): Zone[] =>
-  zones.map((zone) => {
-    const isStartingRoom = STARTING_SURVIVOR_BUILDING_ZONE_IDS.has(zone.id);
+const normalizeZoneDiscovery = (zones: Zone[], survivors: Survivor[]): Zone[] => {
+  let spawnCount = 0;
+  return zones.map((zone) => {
     const isOccupied = survivors.some((survivor) => survivor.zoneId === zone.id);
     const hasSpawned =
       zone.type === 'BUILDING' &&
-      (zone.hasSpawned === true || isStartingRoom || isOccupied);
+      (zone.hasSpawned === true || isOccupied);
+    const spawnOrder = zone.isSpawnZone
+      ? zone.spawnOrder ?? spawnCount + 1
+      : zone.spawnOrder;
+    if (zone.isSpawnZone) spawnCount = Math.max(spawnCount + 1, spawnOrder ?? 0);
 
     return {
       ...zone,
+      ...(zone.isSpawnZone ? { spawnOrder } : {}),
+      ...(zone.type === 'BUILDING'
+        ? {
+            hasSearchChest: zone.hasSearchChest ?? true,
+            isChestSearched: zone.isChestSearched ?? false,
+          }
+        : {}),
       isRevealed:
         zone.type !== 'BUILDING' ||
         zone.isRevealed === true ||
@@ -287,6 +299,7 @@ const normalizeZoneDiscovery = (zones: Zone[], survivors: Survivor[]): Zone[] =>
       hasSpawned,
     };
   });
+};
 
 const savedSkillIds = new Set<string>([
   'START_WITH_WEAPON',
@@ -346,6 +359,7 @@ const isSavedSurvivorProfile = (value: unknown): value is SavedSurvivorProfile =
 
 @Injectable({ providedIn: 'root' })
 export class GameStateService {
+  private readonly missionGenerator = inject(MissionGeneratorService);
   private readonly boardService = inject(BoardService);
   readonly turn = signal(1);
   readonly phase = signal<GamePhase>('PLAYERS');
@@ -601,13 +615,47 @@ export class GameStateService {
   startMission(mission: Mission, includePlayableRoster = false): void {
     this.resetGame();
     this.mission.set(mission);
+    this.zones.set(
+      this.missionGenerator.hydrateMapMarkers(mission.zones ?? this.zones()),
+    );
+    if (mission.zones) {
+      const safeStreetZoneIds = this.zones()
+        .filter(
+          (zone) =>
+            zone.type === 'STREET' &&
+            zone.id !== mission.startingZoneId &&
+            !zone.isSpawnZone,
+        )
+        .map((zone) => zone.id);
+      this.zombies.update((zombies) =>
+        zombies.map((zombie, index) => ({
+          ...zombie,
+          zoneId: safeStreetZoneIds[index % safeStreetZoneIds.length],
+        })),
+      );
+    }
+    if (mission.startingZoneId) {
+      const startingZoneId = mission.startingZoneId;
+      this.survivors.update((survivors) =>
+        survivors.map((survivor) => ({ ...survivor, zoneId: startingZoneId })),
+      );
+    }
     if (includePlayableRoster) {
       this.survivors.set(
         createStartingSurvivors(SURVIVOR_CATALOG.map((survivor) => survivor.id)),
       );
+      if (mission.startingZoneId) {
+        const startingZoneId = mission.startingZoneId;
+        this.survivors.update((survivors) =>
+          survivors.map((survivor) => ({ ...survivor, zoneId: startingZoneId })),
+        );
+      }
     }
     this.status.set('PLAYING');
-    this.objectiveCollected.set(mission.objective.toLowerCase().includes('supervivencia'));
+    this.objectiveCollected.set(
+      mission.objective.toLowerCase().includes('supervivencia') ||
+        !this.zones().some((zone) => zone.hasObjective),
+    );
     this.addCombatLog(`Misión iniciada: ${mission.name}.`);
   }
 
@@ -633,7 +681,8 @@ export class GameStateService {
         ...survivor,
         hp: survivor.maxHp,
         actionsLeft: survivor.maxActions,
-        zoneId: STARTING_SURVIVOR_ZONES[index % STARTING_SURVIVOR_ZONES.length],
+        zoneId: this.mission()?.startingZoneId ??
+          STARTING_SURVIVOR_ZONES[index % STARTING_SURVIVOR_ZONES.length],
         hasSearchedThisTurn: false,
         pendingLevelUpTier: null,
         turnBonuses: createTurnBonuses(),
@@ -929,8 +978,18 @@ export class GameStateService {
 
     const targetZone = this.zones().find((zone) => zone.id === targetZoneId);
     if (targetZone?.hasObjective) {
-      this.objectiveCollected.set(true);
-      this.addCombatLog('Objetivo recuperado. Lleva al equipo hasta la salida.');
+      this.zones.update((zones) =>
+        zones.map((zone) =>
+          zone.id === targetZoneId ? { ...zone, hasObjective: false } : zone,
+        ),
+      );
+      const allObjectivesCollected = !this.zones().some((zone) => zone.hasObjective);
+      this.objectiveCollected.set(allObjectivesCollected);
+      this.addCombatLog(
+        allObjectivesCollected
+          ? 'Todos los objetivos recuperados. Lleva al equipo hasta la salida.'
+          : 'Objetivo recuperado. Busca los objetivos restantes.',
+      );
     }
     this.evaluateVictory();
 
@@ -1099,6 +1158,8 @@ export class GameStateService {
       this.status() !== 'PLAYING' ||
       !zone ||
       zone.type !== 'BUILDING' ||
+      !zone.hasSearchChest ||
+      zone.isChestSearched ||
       survivor.hasSearchedThisTurn ||
       (!freeSearch && survivor.actionsLeft < 1) ||
       this.zombies().some((zombie) => zombie.zoneId === zone.id)
@@ -1120,6 +1181,13 @@ export class GameStateService {
         : 'pending';
     this.recordActionSnapshot('buscar equipo');
 
+    this.zones.update((zones) =>
+      zones.map((candidate) =>
+        candidate.id === zone.id
+          ? { ...candidate, isChestSearched: true }
+          : candidate,
+      ),
+    );
     const nextDeck = [...deck.slice(0, deckIndex), ...deck.slice(deckIndex + 1)];
     this.equipmentDeck.set(nextDeck);
 
@@ -1614,6 +1682,7 @@ export class GameStateService {
           : this.phase() === 'ZOMBIES'
             ? 'ZOMBIE_PHASE'
             : 'PLAYER_PHASE';
+    const mission = this.mission();
     return structuredClone({
       survivors: this.survivors(),
       zombies: this.zombies(),
@@ -1623,7 +1692,17 @@ export class GameStateService {
       zombieStock: this.zombieStock(),
       objectiveCollected: this.objectiveCollected(),
       status: this.status(),
-      mission: this.mission(),
+      mission: mission
+        ? {
+            id: mission.id,
+            name: mission.name,
+            description: mission.description,
+            objective: mission.objective,
+            difficulty: mission.difficulty,
+            survivorCount: mission.survivorCount,
+            startingZoneId: mission.startingZoneId,
+          }
+        : null,
       pendingFoundItem: this.pendingFoundItem(),
       isFreeInventoryReorg: this.isFreeInventoryReorg(),
       currentPhase: phase,
@@ -1868,6 +1947,7 @@ export class GameStateService {
 
   private createMap(): Zone[] {
     const zones: Zone[] = [];
+    let spawnOrder = 0;
 
     for (let y = 0; y < 4; y += 1) {
       for (let x = 0; x < 4; x += 1) {
@@ -1879,6 +1959,7 @@ export class GameStateService {
 
         const id = `z-${x}-${y}`;
         const type = x === 3 && y === 3 ? 'EXIT' : isBuilding ? 'BUILDING' : 'STREET';
+        const isSpawnZone = (x === 0 && y === 0) || (x === 3 && y === 0);
         zones.push({
           id,
           x,
@@ -1886,7 +1967,11 @@ export class GameStateService {
           type,
           noiseTokens: 0,
           hasObjective: x === 3 && y === 1,
-          isSpawnZone: (x === 0 && y === 0) || (x === 3 && y === 0),
+          isSpawnZone,
+          ...(isSpawnZone ? { spawnOrder: ++spawnOrder } : {}),
+          ...(type === 'BUILDING'
+            ? { hasSearchChest: true, isChestSearched: false }
+            : {}),
           isRevealed:
             type !== 'BUILDING' || STARTING_SURVIVOR_BUILDING_ZONE_IDS.has(id),
           hasSpawned:

@@ -7,6 +7,7 @@ import type { ZombieType } from '../../core/models/game.models';
 import { BoardService } from '../../core/services/board.service';
 import { GameStateService } from '../../core/services/game-state.service';
 import { AiDirectorService } from '../../core/services/ai-director.service';
+import { ZoneMarkerComponent } from './zone-marker/zone-marker.component';
 
 interface ZombieGroup {
   type: ZombieType;
@@ -19,6 +20,12 @@ interface InspectedZombieGroup {
   type: ZombieType;
 }
 
+interface DoorIndicator {
+  targetZoneId: string;
+  edge: 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
+  isOpen: boolean;
+}
+
 const ZOMBIE_TYPE_ORDER: ZombieType[] = [
   'WALKER',
   'RUNNER',
@@ -29,6 +36,7 @@ const ZOMBIE_TYPE_ORDER: ZombieType[] = [
 @Component({
   selector: 'app-board',
   standalone: true,
+  imports: [ZoneMarkerComponent],
   templateUrl: './board.component.html',
   styleUrl: './board.component.css',
 })
@@ -45,6 +53,13 @@ export class BoardComponent {
     return this.state
       .survivors()
       .filter((survivor) => survivor.zoneId === zoneId);
+  }
+
+  protected boardGridSize(): number {
+    return Math.max(
+      1,
+      ...this.state.zones().map((zone) => Math.max(zone.x + 1, zone.y + 1)),
+    );
   }
 
   protected inspectSurvivor(event: MouseEvent, survivor: Survivor): void {
@@ -157,6 +172,29 @@ export class BoardComponent {
     if (zone.type === 'BUILDING') return 'EDIFICIO';
     if (zone.hasObjective) return 'OBJETIVO';
     return 'CALLE';
+  }
+
+  protected doorIndicators(zone: Zone): DoorIndicator[] {
+    return zone.connections.flatMap((connection) => {
+      if (!connection.hasDoor || zone.id.localeCompare(connection.targetZoneId) > 0) {
+        return [];
+      }
+
+      const target = this.state.zones().find(
+        (candidate) => candidate.id === connection.targetZoneId,
+      );
+      if (!target) return [];
+
+      const dx = target.x - zone.x;
+      const dy = target.y - zone.y;
+      const edge: DoorIndicator['edge'] =
+        dx > 0 ? 'RIGHT' : dx < 0 ? 'LEFT' : dy > 0 ? 'BOTTOM' : 'TOP';
+      return [{
+        targetZoneId: target.id,
+        edge,
+        isOpen: connection.isDoorOpen,
+      }];
+    });
   }
 
   protected isZoneUnrevealed(zone: Zone): boolean {

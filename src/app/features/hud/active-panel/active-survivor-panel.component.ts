@@ -120,6 +120,8 @@ export class ActiveSurvivorPanelComponent {
       this.state.status() === 'PLAYING' &&
       this.state.canControlActiveSurvivor() &&
       zone?.type === 'BUILDING' &&
+      zone.hasSearchChest === true &&
+      !zone.isChestSearched &&
       !survivor.hasSearchedThisTurn &&
       (survivor.actionsLeft > 0 || this.state.hasAvailableFreeSearch(survivor)) &&
       !this.state.survivorNeedingLevelUp() &&
