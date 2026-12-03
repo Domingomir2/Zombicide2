@@ -135,6 +135,30 @@ const isStoredWeapon = (value: unknown): value is Weapon | null => {
   );
 };
 
+const createZombieId = (usedIds: Set<string> = new Set()): string => {
+  let id = crypto.randomUUID();
+  while (usedIds.has(id)) id = crypto.randomUUID();
+  usedIds.add(id);
+  return id;
+};
+
+const normalizeZombieIds = (zombies: Zombie[]): Zombie[] => {
+  const usedIds = new Set<string>();
+  return zombies.map((zombie) => {
+    if (!usedIds.has(zombie.id)) {
+      usedIds.add(zombie.id);
+      return zombie;
+    }
+    return { ...zombie, id: createZombieId(usedIds) };
+  });
+};
+
+const createStartingZombies = (): Zombie[] => [
+  { id: crypto.randomUUID(), type: 'WALKER', zoneId: 'z-2-1', hp: 1 },
+  { id: crypto.randomUUID(), type: 'RUNNER', zoneId: 'z-3-2', hp: 1 },
+  { id: crypto.randomUUID(), type: 'FATTY', zoneId: 'z-2-2', hp: 2 },
+];
+
 const savedSkillIds = new Set<string>([
   'START_WITH_WEAPON',
   'FREE_SEARCH',
@@ -243,11 +267,7 @@ export class GameStateService {
       stats: createSurvivorMatchStats(),
     },
   ]);
-  readonly zombies = signal<Zombie[]>([
-    { id: 'zombie-1', type: 'WALKER', zoneId: 'z-2-1', hp: 1 },
-    { id: 'zombie-2', type: 'RUNNER', zoneId: 'z-3-2', hp: 1 },
-    { id: 'zombie-3', type: 'FATTY', zoneId: 'z-2-2', hp: 2 },
-  ]);
+  readonly zombies = signal<Zombie[]>(createStartingZombies());
   readonly equipmentDeck = signal<Weapon[]>([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
   readonly activeSurvivorId = signal('survivor-1');
   readonly targetingMode = signal<TargetingMode | null>(null);
@@ -647,7 +667,12 @@ export class GameStateService {
       return false;
     }
 
-    this.targetingMode.set({ weapon, stage: 'ZONE', zoneId: null });
+    const isMelee = weapon.range[1] === 0;
+    this.targetingMode.set({
+      weapon,
+      stage: isMelee ? 'ZOMBIE' : 'ZONE',
+      zoneId: isMelee ? survivor.zoneId : null,
+    });
     return true;
   }
 
@@ -1156,7 +1181,7 @@ export class GameStateService {
 
     this.actionHistory.set(history.slice(0, -1));
     this.survivors.set(structuredClone(snapshot.survivors));
-    this.zombies.set(structuredClone(snapshot.zombies));
+    this.zombies.set(normalizeZombieIds(structuredClone(snapshot.zombies)));
     this.zones.set(structuredClone(snapshot.zones));
     this.equipmentDeck.set(structuredClone(snapshot.equipmentDeck));
     this.combatLog.set(structuredClone(snapshot.combatLogEntries));
@@ -1172,11 +1197,41 @@ export class GameStateService {
   }
 
   moveZombie(zombieId: string, targetZoneId: string): void {
-    this.zombies.update((zombies) =>
-      zombies.map((zombie) =>
-        zombie.id === zombieId ? { ...zombie, zoneId: targetZoneId } : zombie,
-      ),
-    );
+    this.zombies.update((zombies) => {
+      const index = zombies.findIndex((zombie) => zombie.id === zombieId);
+      if (index < 0) return zombies;
+      return zombies.map((zombie, zombieIndex) =>
+        zombieIndex === index ? { ...zombie, zoneId: targetZoneId } : zombie,
+      );
+    });
+  }
+
+  updateZombieHp(zombieId: string, zoneId: string, hp: number): boolean {
+    let updated = false;
+    this.zombies.update((zombies) => {
+      const index = zombies.findIndex(
+        (zombie) => zombie.id === zombieId && zombie.zoneId === zoneId,
+      );
+      if (index < 0) return zombies;
+      updated = true;
+      return zombies.map((zombie, zombieIndex) =>
+        zombieIndex === index ? { ...zombie, hp } : zombie,
+      );
+    });
+    return updated;
+  }
+
+  removeZombie(zombieId: string, zoneId: string): Zombie | null {
+    let removed: Zombie | null = null;
+    this.zombies.update((zombies) => {
+      const index = zombies.findIndex(
+        (zombie) => zombie.id === zombieId && zombie.zoneId === zoneId,
+      );
+      if (index < 0) return zombies;
+      removed = zombies[index];
+      return [...zombies.slice(0, index), ...zombies.slice(index + 1)];
+    });
+    return removed;
   }
 
   damageSurvivor(survivorId: string, damage = 1): void {
@@ -1283,7 +1338,7 @@ export class GameStateService {
 
   applyPersistedState(saved: PersistedGameState): void {
     this.survivors.set(saved.survivors.map((survivor) => this.normalizeSurvivor(survivor)));
-    this.zombies.set(saved.zombies);
+    this.zombies.set(normalizeZombieIds(saved.zombies));
     this.zones.set(saved.zones);
     this.equipmentDeck.set(saved.equipmentDeck);
     this.combatLog.set(saved.combatLog);
@@ -1346,11 +1401,7 @@ export class GameStateService {
       ABOMINATION: 4,
     });
     this.zones.set(this.createMap());
-    this.zombies.set([
-      { id: 'zombie-1', type: 'WALKER', zoneId: 'z-2-1', hp: 1 },
-      { id: 'zombie-2', type: 'RUNNER', zoneId: 'z-3-2', hp: 1 },
-      { id: 'zombie-3', type: 'FATTY', zoneId: 'z-2-2', hp: 2 },
-    ]);
+    this.zombies.set(createStartingZombies());
     this.equipmentDeck.set([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
     this.activeSurvivorId.set('survivor-1');
     this.combatLog.set([
@@ -1431,7 +1482,7 @@ export class GameStateService {
       this.survivors.set(
         saved.survivors.map((survivor) => this.normalizeSurvivor(survivor)),
       );
-      this.zombies.set(saved.zombies);
+      this.zombies.set(normalizeZombieIds(saved.zombies));
       this.equipmentDeck.set(saved.equipmentDeck);
       this.activeSurvivorId.set(saved.activeSurvivorId);
       this.combatLog.set(saved.combatLog);

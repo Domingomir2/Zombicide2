@@ -47,9 +47,8 @@ export class ActiveSurvivorPanelComponent {
 
   protected attackIsFree(): boolean {
     const survivor = this.state.activeSurvivor();
-    const equipped = survivor.equipped.filter((weapon): weapon is Weapon => weapon !== null);
-    const weapon = equipped.find((item) => item.id === this.selectedWeapon()?.id) ?? equipped[0];
-    return weapon !== undefined && this.state.availableFreeAttackBonus(survivor, weapon) !== null;
+    const weapon = this.getSelectedAttackWeapon(survivor);
+    return weapon !== null && this.state.availableFreeAttackBonus(survivor, weapon) !== null;
   }
 
   protected searchIsFree(): boolean {
@@ -58,16 +57,43 @@ export class ActiveSurvivorPanelComponent {
 
   protected attack(): void {
     const survivor = this.state.activeSurvivor();
-    const equipped = survivor.equipped.filter((weapon): weapon is Weapon => weapon !== null);
-    const weapon = equipped.find((item) => item.id === this.selectedWeapon()?.id) ?? equipped[0];
+    const weapon = this.getSelectedAttackWeapon(survivor);
     if (!weapon) return;
+
+    const isMelee = weapon.range[1] === 0;
+    const zombiesInZone = isMelee
+      ? this.state.zombies().filter((zombie) => zombie.zoneId === survivor.zoneId)
+      : [];
     if (this.combat.getValidTargetZones(weapon, survivor).length === 0) {
       this.state.addCombatLog(`No hay zombis en rango y con línea de visión para ${weapon.name}.`);
       return;
     }
-    if (this.state.beginTargeting(weapon)) {
-      this.state.addCombatLog(`${survivor.name} apunta con ${weapon.name}. Selecciona una zona.`);
+    if (!this.state.beginTargeting(weapon)) return;
+
+    const zombieTypes = new Set(zombiesInZone.map((zombie) => zombie.type));
+    if (isMelee && (zombiesInZone.length === 1 || zombieTypes.size === 1)) {
+      const result = this.combat.resolveTargetedAttack(zombiesInZone[0].id);
+      if (result) {
+        this.combat.logAttackResult(result);
+      } else {
+        this.state.cancelTargeting();
+        this.state.addCombatLog('No se pudo resolver el ataque; comprueba el arma y el objetivo.');
+      }
+      return;
     }
+
+    const instruction = isMelee
+      ? 'Elige un zombi de tu casilla.'
+      : 'Selecciona una zona.';
+    this.state.addCombatLog(`${survivor.name} apunta con ${weapon.name}. ${instruction}`);
+  }
+
+  private getSelectedAttackWeapon(survivor: Survivor): Weapon | null {
+    const selectedWeapon = this.selectedWeapon();
+    if (selectedWeapon) {
+      return survivor.equipped.find((weapon) => weapon?.id === selectedWeapon.id) ?? null;
+    }
+    return survivor.equipped.find((weapon): weapon is Weapon => weapon !== null) ?? null;
   }
 
   protected cancelAttack(): void {

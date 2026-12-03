@@ -115,9 +115,8 @@ export class AiDirectorService {
       const types = this.getSpawnTypes(this.state.dangerLevel());
       const type = types[Math.floor(Math.random() * types.length)];
       if (!this.state.consumeZombieMiniature(type)) break;
-      const existingCount = this.state.zombies().length;
       const zombie: Zombie = {
-        id: `zombie-spawn-${existingCount}-${spawnZone.id}`,
+        id: crypto.randomUUID(),
         type,
         zoneId: spawnZone.id,
         hp: type === 'FATTY' ? 2 : type === 'ABOMINATION' ? 3 : 1,

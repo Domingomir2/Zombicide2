@@ -78,7 +78,8 @@ export class BoardComponent {
         return;
       }
 
-      this.logAttackResult(result);
+      this.combat.logAttackResult(result);
+      this.inspectedZombieId.set(null);
       return;
     }
 
@@ -143,7 +144,10 @@ export class BoardComponent {
         this.state.addCombatLog(`Zona ${zone.id.replace('z-', '')} seleccionada. Elige un zombi.`);
       } else if (selectedTargeting?.stage === 'RESOLVE') {
         const result = this.combat.resolveTargetedAttack();
-        if (result) this.logAttackResult(result);
+        if (result) {
+          this.combat.logAttackResult(result);
+          this.inspectedZombieId.set(null);
+        }
         else this.state.addCombatLog('No se pudo resolver el ataque; comprueba el arma y el objetivo.');
       }
       return;
@@ -165,19 +169,4 @@ export class BoardComponent {
     }
   }
 
-  private logAttackResult(result: NonNullable<ReturnType<CombatService['resolveTargetedAttack']>>): void {
-    const impact = result.damageDealt > 0
-      ? `${result.damageDealt} de daño${result.killedTargets.length ? `; eliminado(s): ${result.killedTargets.join(', ')}` : ''}.`
-      : result.hits > 0
-        ? 'Sin daño; el objetivo absorbe los impactos.'
-        : 'Ningún dado alcanzó la precisión necesaria.';
-    const reroll = result.reroll
-      ? ` | Suerte repite [${result.reroll.failed.join(', ')}] -> [${result.reroll.results.join(', ')}]`
-      : '';
-    const dice = `Tirada: [${result.initialRoll.join(', ')}]${reroll} | Total: ${result.hits} ${result.hits === 1 ? 'impacto' : 'impactos'}.`;
-    this.state.addCombatLog(
-      `${result.targetName}: ${dice} ${impact}`,
-    );
-    this.inspectedZombieId.set(null);
-  }
 }

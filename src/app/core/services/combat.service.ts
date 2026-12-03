@@ -30,6 +30,19 @@ export class CombatService {
       );
   }
 
+  logAttackResult(result: CombatResult): void {
+    const impact = result.damageDealt > 0
+      ? `${result.damageDealt} de daño${result.killedTargets.length ? `; eliminado(s): ${result.killedTargets.join(', ')}` : ''}.`
+      : result.hits > 0
+        ? 'Sin daño; el objetivo absorbe los impactos.'
+        : 'Ningún dado alcanzó la precisión necesaria.';
+    const reroll = result.reroll
+      ? ` | Suerte repite [${result.reroll.failed.join(', ')}] -> [${result.reroll.results.join(', ')}]`
+      : '';
+    const dice = `Tirada: [${result.initialRoll.join(', ')}]${reroll} | Total: ${result.hits} ${result.hits === 1 ? 'impacto' : 'impactos'}.`;
+    this.state.addCombatLog(`${result.targetName}: ${dice} ${impact}`);
+  }
+
   resolveTargetedAttack(zombieId?: string): CombatResult | null {
     const mode = this.state.targetingMode();
     const survivor = this.state.activeSurvivor();
@@ -79,7 +92,7 @@ export class CombatService {
     failedIndices.forEach((index, rerollIndex) => {
       roll[index] = rerolledDice[rerollIndex];
     });
-    const hits =
+    const successfulHits =
       initialRoll.filter((die) => die >= effectiveAccuracy).length +
       rerolledDice.filter((die) => die >= effectiveAccuracy).length;
     const reroll = failedIndices.length > 0
@@ -102,14 +115,19 @@ export class CombatService {
       const rangedResult = this.resolveRangedHits(
         mode.zoneId,
         effectiveDamage,
-        hits,
+        successfulHits,
       );
       targetNames.push(...rangedResult.targetNames);
       killedTargets.push(...rangedResult.killedTargets);
       targetId = rangedResult.targetId;
       damageDealt = rangedResult.damageDealt;
     } else if (zombie) {
-      const meleeResult = this.resolveMeleeHits(zombie, effectiveDamage, hits, survivor);
+      const meleeResult = this.resolveMeleeHits(
+        zombie,
+        effectiveDamage,
+        successfulHits,
+        survivor,
+      );
       targetNames.push(meleeResult.targetName);
       if (meleeResult.killed) killedTargets.push(meleeResult.targetName);
       targetId = zombie.id;
@@ -122,7 +140,7 @@ export class CombatService {
       roll,
       initialRoll,
       reroll,
-      hits,
+      hits: successfulHits,
       targetId,
       targetName: uniqueTargetNames.join(', ') || 'Sin objetivo alcanzado',
       targetNames: uniqueTargetNames,
@@ -135,26 +153,27 @@ export class CombatService {
   private resolveMeleeHits(
     zombie: Zombie,
     effectiveDamage: number,
-    hits: number,
+    successfulHits: number,
     survivor: Survivor,
   ): { targetName: string; damageDealt: number; killed: boolean } {
     const stats = ZOMBIE_CATALOG[zombie.type];
-    const damageDealt = effectiveDamage >= stats.minDamageRequired
-      ? hits * effectiveDamage
-      : 0;
-    const remainingHp = zombie.hp - damageDealt;
-    const killed = damageDealt > 0 && remainingHp <= 0;
+    let damageDealt = 0;
+    let killed = false;
 
+    for (let hit = 0; hit < successfulHits; hit += 1) {
+      if (killed || effectiveDamage < stats.minDamageRequired) continue;
+
+      const remainingHp = zombie.hp - damageDealt;
+      damageDealt += Math.min(effectiveDamage, remainingHp);
+      killed = remainingHp <= effectiveDamage;
+    }
+
+    const remainingHp = zombie.hp - damageDealt;
     if (killed) {
-      this.removeZombie(zombie, survivor.id);
+      killed = this.removeZombie(zombie, survivor.id);
+      if (!killed) damageDealt = 0;
     } else if (damageDealt > 0) {
-      this.state.zombies.update((zombies) =>
-        zombies.map((candidate) =>
-          candidate.id === zombie.id && candidate.zoneId === zombie.zoneId
-            ? { ...candidate, hp: remainingHp }
-            : candidate,
-        ),
-      );
+      this.state.updateZombieHp(zombie.id, zombie.zoneId, remainingHp);
     }
 
     return { targetName: stats.name, damageDealt, killed };
@@ -163,14 +182,14 @@ export class CombatService {
   private resolveRangedHits(
     targetZoneId: string,
     effectiveDamage: number,
-    hits: number,
+    successfulHits: number,
   ): { targetId: string | null; targetNames: string[]; killedTargets: string[]; damageDealt: number } {
     const targetNames: string[] = [];
     const killedTargets: string[] = [];
     let targetId: string | null = null;
     let damageDealt = 0;
 
-    for (let hit = 0; hit < hits; hit += 1) {
+    for (let hit = 0; hit < successfulHits; hit += 1) {
       const survivor = this.state.survivors().find(
         (candidate) => candidate.zoneId === targetZoneId && candidate.hp > 0,
       );
@@ -190,19 +209,13 @@ export class CombatService {
       targetNames.push(stats.name);
       if (effectiveDamage < stats.minDamageRequired) break;
 
-      damageDealt += effectiveDamage;
+      damageDealt += Math.min(effectiveDamage, target.hp);
       const remainingHp = target.hp - effectiveDamage;
       if (remainingHp <= 0) {
         killedTargets.push(stats.name);
         this.removeZombie(target, this.state.activeSurvivorId(), targetZoneId);
       } else {
-        this.state.zombies.update((zombies) =>
-          zombies.map((candidate) =>
-            candidate.id === target.id && candidate.zoneId === targetZoneId
-              ? { ...candidate, hp: remainingHp }
-              : candidate,
-          ),
-        );
+        this.state.updateZombieHp(target.id, targetZoneId, remainingHp);
       }
     }
 
@@ -224,19 +237,17 @@ export class CombatService {
     zombie: Zombie,
     survivorId: string,
     targetZoneId = zombie.zoneId,
-  ): void {
-    const stats = ZOMBIE_CATALOG[zombie.type];
-    this.state.zombies.update((zombies) =>
-      zombies.filter(
-        (candidate) =>
-          candidate.id !== zombie.id || candidate.zoneId !== targetZoneId,
-      ),
-    );
+  ): boolean {
+    const removed = this.state.removeZombie(zombie.id, targetZoneId);
+    if (!removed) return false;
+
+    const stats = ZOMBIE_CATALOG[removed.type];
     this.state.zombieStock.update((stock) => ({
       ...stock,
-      [zombie.type]: stock[zombie.type] + 1,
+      [removed.type]: stock[removed.type] + 1,
     }));
-    this.state.recordZombieKill(survivorId, zombie.type);
+    this.state.recordZombieKill(survivorId, removed.type);
     this.state.addExperience(survivorId, stats.xpReward);
+    return true;
   }
 }
