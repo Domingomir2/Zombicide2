@@ -136,6 +136,10 @@ Estructura recomendada dentro de `src/app/`:
    * **Cálculo de Ruido Total por Zona:** El nivel de ruido efectivo de cualquier casilla es la suma de sus fichas de ruido acumuladas más **1 punto de ruido por cada superviviente vivo presente en esa casilla** (`totalNoise(zone) = zone.noiseTokens + aliveSurvivorsInZone.length`).
    * **Activación:** Todos los zombis realizan primero su **1.ª Activación** (atacan si comparten zona con un superviviente, o se mueven 1 zona ortogonal hacia el superviviente visible con más ruido o, si no ven a ninguno, hacia la zona del tablero con mayor `totalNoise`). A continuación, **únicamente los zombis de tipo `RUNNER` (Corredor)** realizan una **2.ª Activación individual** (volviendo a evaluar si atacan en su nueva zona o se mueven 1 zona más), sin arrastrar ni reactivar a otros zombis (`WALKER`, `FATTY`, `ABOMINATION`) que compartan casilla con ellos. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
    * **Aparición (Spawn):** Por cada `SPAWN_ZONE`, se roba una carta de aparición que genera zombis según el color del nivel de peligro más alto del equipo.
+   * **Reparto de Heridas entre Múltiples Supervivientes:**
+     * Cuando uno o varios zombis atacan en una zona donde solo hay **1 superviviente vivo**, las heridas se aplican automáticamente a ese superviviente.
+     * Cuando se producen heridas en una zona donde hay **2 o más supervivientes vivos** (ya sea durante la **Fase de Zombis** o por fuego amigo en combate a distancia) y la suma total de heridas no supera la salud combinada de todos los presentes (en cuyo caso todos mueren directamente sin necesidad de elegir), el juego pausa la secuencia y abre un **Modal de Asignación de Daño (`PendingDamageAssignment`)**.
+     * En este modal, el jugador puede distribuir libremente cada punto de daño (`1` a `totalDamage`) entre los supervivientes vivos de esa zona mediante botones `+` / `-` hasta asignar el 100% del daño pendiente. Al confirmar, se aplican las heridas, se actualiza `stats.damageTaken`, se verifica si alguno muere (`hp <= 0` -> `DEFEAT` en modo hardcore) y se reanuda el flujo de la Fase de Zombis y la sincronización con Supabase.
 3. **Fase Final:** Se limpian las fichas de ruido (`zone.noiseTokens = 0`), manteniendo intacto el ruido inherente (+1 por superviviente vivo) de cada casilla, y comienza el siguiente turno.
 
 ### Fase 3.5: Gestión de Inventario, Reglas Tácticas de Movimiento/Combate e Inspección
@@ -631,6 +635,14 @@ export interface PersistedGameState extends GameSnapshot {
   activeSurvivorId: string;
 }
 
+export interface PendingDamageAssignment {
+  zoneId: string;
+  totalDamage: number;
+  sourceDescription: string; // ej. "Ataque de 2 Caminantes en Zona B2"
+  eligibleSurvivorIds: string[];
+  allocations: Record<string, number>; // survivorId -> heridas asignadas
+}
+
 export interface SupabaseGameRow {
   id?: string;
   room_code: string;
@@ -672,6 +684,10 @@ export interface SupabaseGameRow {
 * **Niebla de Guerra y Spawn de Edificios (`BoardComponent`, `BoardService` y `AiDirectorService`):**
   * Renderizar niebla de guerra visual sobre las zonas `BUILDING` con `!zone.isRevealed` ocultando zombis y objetivos internos hasta que se abra una puerta hacia ellas.
   * Al abrir una puerta perimetral, marcar `isRevealed = true` en todas las casillas del edificio completo; al abrir una puerta interior, marcar `isRevealed = true` en las salas conectadas al otro lado. En ambos casos, generar zombis en cada habitación conectada por paso abierto o puerta abierta (`isDoorOpen === true`) que tenga `!zone.hasSpawned` y marcar `hasSpawned = true`.
+* **Reparto Interactivo de Heridas (`AiDirectorService`, `GameStateService` y `features/hud/`):**
+    * Durante la ejecución de `AiDirectorService` (usando promesas `await waitForDamageAllocation(...)`), si una zona con `>= 2` supervivientes vivos recibe `D` heridas y `D < sum(hp)` de esos supervivientes, activar el Signal `pendingDamage = signal<PendingDamageAssignment | null>(null)` en `GameStateService`.
+    * Renderizar un modal táctico mostrando los supervivientes de esa casilla, sus puntos de vida actuales (`hp / maxHp`), controles `+` / `-` para repartir exactamente `D` heridas y un botón **Confirmar Daño** (habilitado solo cuando `asignadas === D`) que resuelva la promesa y continúe la activación de zombis.
+
 
 ### Fase 5: Condiciones de Victoria/Derrota y Persistencia
 * **Objetivo:** Añadir pantalla de inicio, selector de misiones (JSON estáticos) y guardado automático en `localStorage`.

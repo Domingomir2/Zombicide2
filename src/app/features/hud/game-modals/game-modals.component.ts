@@ -71,6 +71,49 @@ export class GameModalsComponent {
     return this.state.survivors().find((survivor) => survivor.id === this.inspectedSurvivorId()) ?? null;
   }
 
+  protected survivorForDamage(survivorId: string): Survivor | null {
+    return this.state.survivors().find((survivor) => survivor.id === survivorId) ?? null;
+  }
+
+  protected allocatedDamage(survivorId: string): number {
+    return this.state.pendingDamage()?.allocations[survivorId] ?? 0;
+  }
+
+  protected totalAllocatedDamage(): number {
+    const pending = this.state.pendingDamage();
+    return pending
+      ? Object.values(pending.allocations).reduce((total, amount) => total + amount, 0)
+      : 0;
+  }
+
+  protected remainingDamage(): number {
+    const pending = this.state.pendingDamage();
+    return pending ? pending.totalDamage - this.totalAllocatedDamage() : 0;
+  }
+
+  protected canAddDamage(survivorId: string): boolean {
+    const pending = this.state.pendingDamage();
+    const survivor = this.survivorForDamage(survivorId);
+    return Boolean(
+      pending &&
+      survivor &&
+      survivor.hp > this.allocatedDamage(survivorId) &&
+      this.totalAllocatedDamage() < pending.totalDamage,
+    );
+  }
+
+  protected adjustDamage(survivorId: string, change: -1 | 1): void {
+    this.state.adjustDamageAllocation(survivorId, change);
+  }
+
+  protected confirmDamage(): void {
+    const pending = this.state.pendingDamage();
+    if (!pending) return;
+    if (!this.state.confirmDamageAllocation(pending.allocations)) {
+      this.state.addCombatLog('No se pudo confirmar el reparto de heridas; revisa las asignaciones.');
+    }
+  }
+
   protected chooseLevelUpSkill(skillId: SkillId): void {
     const survivor = this.state.survivorNeedingLevelUp();
     if (survivor) this.state.chooseLevelUpSkill(survivor.id, skillId);

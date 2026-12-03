@@ -27,6 +27,14 @@ export interface TargetingMode {
   zoneId: string | null;
 }
 
+export interface PendingDamageAssignment {
+  zoneId: string;
+  totalDamage: number;
+  sourceDescription: string;
+  eligibleSurvivorIds: string[];
+  allocations: Record<string, number>;
+}
+
 export interface GameSnapshot {
   survivors: Survivor[];
   zombies: Zombie[];

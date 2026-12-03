@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import type { Zone } from '../models/board.models';
 import type { Weapon } from '../models/card.models';
-import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, TargetingMode, ZombieType } from '../models/game.models';
+import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, PendingDamageAssignment, TargetingMode, ZombieType } from '../models/game.models';
 import { SURVIVOR_SKILL_TREES } from '../models/entity.models';
 import type {
   FreeAttackBonus,
@@ -300,6 +300,7 @@ export class GameStateService {
   readonly activeSurvivorId = signal('survivor-1');
   readonly targetingMode = signal<TargetingMode | null>(null);
   readonly pendingFoundItem = signal<Weapon | null>(null);
+  readonly pendingDamage = signal<PendingDamageAssignment | null>(null);
   readonly actionHistory = signal<GameSnapshot[]>([]);
   readonly actionRevision = signal(0);
   readonly localPlayerId = signal<string | null>(null);
@@ -310,6 +311,7 @@ export class GameStateService {
     { id: 1, turn: 1, message: 'El equipo ha entrado en el Sector 4.' },
   ]);
   private lastRosterOutcome: 'VICTORY' | 'DEFEAT' | null = null;
+  private pendingDamageResolver: (() => void) | null = null;
 
   constructor() {
     this.loadSavedSurvivorProfiles();
@@ -1205,6 +1207,7 @@ export class GameStateService {
     if (
       this.survivorNeedingLevelUp() ||
       this.pendingFoundItem() !== null ||
+      this.pendingDamage() !== null ||
       !this.canControlSurvivor(this.activeSurvivorId()) ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
@@ -1305,6 +1308,129 @@ export class GameStateService {
       this.status.set('DEFEAT');
       this.addCombatLog(`${survivor.name} ha muerto. La misión ha terminado.`);
     }
+  }
+
+  requestDamageAllocation(
+    zoneId: string,
+    totalDamage: number,
+    sourceDescription: string,
+  ): Promise<void> {
+    if (this.pendingDamage() !== null) {
+      throw new Error('Ya hay una asignación de daño pendiente.');
+    }
+
+    const eligibleSurvivors = this.survivors().filter(
+      (survivor) => survivor.hp > 0 && survivor.zoneId === zoneId,
+    );
+    const combinedHealth = eligibleSurvivors.reduce(
+      (total, survivor) => total + survivor.hp,
+      0,
+    );
+    if (
+      eligibleSurvivors.length < 2 ||
+      !Number.isInteger(totalDamage) ||
+      totalDamage <= 0 ||
+      totalDamage >= combinedHealth
+    ) {
+      throw new Error('La solicitud de reparto de daño no es válida.');
+    }
+
+    const allocations = Object.fromEntries(
+      eligibleSurvivors.map((survivor) => [survivor.id, 0]),
+    );
+    this.pendingDamage.set({
+      zoneId,
+      totalDamage,
+      sourceDescription,
+      eligibleSurvivorIds: eligibleSurvivors.map((survivor) => survivor.id),
+      allocations,
+    });
+
+    return new Promise<void>((resolve) => {
+      this.pendingDamageResolver = resolve;
+    });
+  }
+
+  adjustDamageAllocation(survivorId: string, change: -1 | 1): void {
+    const pending = this.pendingDamage();
+    const survivor = this.survivors().find(
+      (candidate) =>
+        candidate.id === survivorId &&
+        candidate.zoneId === pending?.zoneId &&
+        candidate.hp > 0,
+    );
+    if (!pending || !survivor) return;
+
+    const currentAllocation = pending.allocations[survivorId] ?? 0;
+    const assignedDamage = Object.values(pending.allocations)
+      .reduce((total, amount) => total + amount, 0);
+    if (
+      (change === 1 &&
+        (currentAllocation >= survivor.hp || assignedDamage >= pending.totalDamage)) ||
+      (change === -1 && currentAllocation <= 0)
+    ) {
+      return;
+    }
+
+    this.pendingDamage.set({
+      ...pending,
+      allocations: {
+        ...pending.allocations,
+        [survivorId]: currentAllocation + change,
+      },
+    });
+  }
+
+  confirmDamageAllocation(allocations: Record<string, number>): boolean {
+    const pending = this.pendingDamage();
+    if (!pending) return false;
+
+    const eligibleIds = new Set(pending.eligibleSurvivorIds);
+    if (Object.keys(allocations).some((survivorId) => !eligibleIds.has(survivorId))) {
+      return false;
+    }
+
+    let totalAssigned = 0;
+    for (const survivorId of pending.eligibleSurvivorIds) {
+      const survivor = this.survivors().find(
+        (candidate) => candidate.id === survivorId,
+      );
+      const amount = allocations[survivorId] ?? 0;
+      if (
+        !survivor ||
+        survivor.hp <= 0 ||
+        survivor.zoneId !== pending.zoneId ||
+        !Number.isInteger(amount) ||
+        amount < 0 ||
+        amount > survivor.hp
+      ) {
+        return false;
+      }
+      totalAssigned += amount;
+    }
+    if (totalAssigned !== pending.totalDamage) return false;
+
+    const damageLog: string[] = [];
+    for (const survivorId of pending.eligibleSurvivorIds) {
+      const amount = allocations[survivorId] ?? 0;
+      if (amount === 0) continue;
+      const survivor = this.survivors().find(
+        (candidate) => candidate.id === survivorId,
+      );
+      if (!survivor) return false;
+      this.damageSurvivor(survivorId, amount);
+      damageLog.push(`${survivor.name} recibe ${amount} ${amount === 1 ? 'herida' : 'heridas'}`);
+    }
+
+    this.addCombatLog(
+      `${pending.sourceDescription}. Daño repartido: ${damageLog.join(', ')}.`,
+    );
+    const resolve = this.pendingDamageResolver;
+    this.pendingDamageResolver = null;
+    this.pendingDamage.set(null);
+    this.markLocalMutation();
+    resolve?.();
+    return true;
   }
 
   consumeZombieMiniature(type: ZombieType): boolean {
@@ -1438,6 +1564,7 @@ export class GameStateService {
   }
 
   resetGame(): void {
+    this.cancelPendingDamageAllocation();
     this.cancelTargeting();
     this.actionHistory.set([]);
     this.pendingFoundItem.set(null);
@@ -1500,6 +1627,13 @@ export class GameStateService {
         stats: createSurvivorMatchStats(),
       },
     ]);
+  }
+
+  private cancelPendingDamageAllocation(): void {
+    const resolve = this.pendingDamageResolver;
+    this.pendingDamageResolver = null;
+    this.pendingDamage.set(null);
+    resolve?.();
   }
 
   private restore(): void {

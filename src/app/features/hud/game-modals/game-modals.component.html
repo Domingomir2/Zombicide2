@@ -20,6 +20,67 @@
   <app-trade [survivor]="state.activeSurvivor()" [partner]="partner" (closed)="tradeOpen.set(false)" (confirmed)="confirmTrade($event)" />
 }
 
+@if (state.pendingDamage(); as pendingDamage) {
+  <div class="damage-allocation-backdrop">
+    <section
+      class="damage-allocation-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="damage-allocation-title"
+      aria-describedby="damage-allocation-source"
+    >
+      <span class="damage-allocation-kicker">Ataque recibido</span>
+      <h2 id="damage-allocation-title">Repartir heridas</h2>
+      <p id="damage-allocation-source">{{ pendingDamage.sourceDescription }}</p>
+
+      <div class="damage-total">
+        <span>Heridas pendientes</span>
+        <strong>{{ remainingDamage() }}</strong>
+      </div>
+
+      <div class="damage-survivor-list">
+        @for (survivorId of pendingDamage.eligibleSurvivorIds; track survivorId) {
+          @if (survivorForDamage(survivorId); as survivor) {
+            <article class="damage-survivor">
+              <div class="damage-survivor-identity">
+                <strong>{{ survivor.name }}</strong>
+                <span>{{ survivor.hp }} / {{ survivor.maxHp }} HP</span>
+              </div>
+              <div class="damage-controls">
+                <button
+                  type="button"
+                  [attr.aria-label]="'Quitar una herida a ' + survivor.name"
+                  [disabled]="allocatedDamage(survivor.id) === 0"
+                  (click)="adjustDamage(survivor.id, -1)"
+                >−</button>
+                <output [attr.aria-label]="'Heridas asignadas: ' + allocatedDamage(survivor.id)">
+                  {{ allocatedDamage(survivor.id) }}
+                </output>
+                <button
+                  type="button"
+                  [attr.aria-label]="'Asignar una herida a ' + survivor.name"
+                  [disabled]="!canAddDamage(survivor.id)"
+                  (click)="adjustDamage(survivor.id, 1)"
+                >+</button>
+              </div>
+            </article>
+          }
+        }
+      </div>
+
+      <div class="damage-allocation-footer">
+        <span>Asignadas {{ totalAllocatedDamage() }} / {{ pendingDamage.totalDamage }}</span>
+        <button
+          type="button"
+          class="confirm-damage"
+          [disabled]="totalAllocatedDamage() !== pendingDamage.totalDamage"
+          (click)="confirmDamage()"
+        >Confirmar Daño</button>
+      </div>
+    </section>
+  </div>
+}
+
 @if (state.status() === 'VICTORY' || state.status() === 'DEFEAT') {
   <section class="result-overlay" [class.defeat]="state.status() === 'DEFEAT'">
     <span>Operación terminada</span>
