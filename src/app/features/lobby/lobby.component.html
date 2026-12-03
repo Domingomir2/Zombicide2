@@ -22,15 +22,7 @@
       [attr.aria-selected]="activeLobbyTab() === 'history'"
       [class.active]="activeLobbyTab() === 'history'"
       (click)="showHistory()"
-    >Historial de Misiones</button>
-    <button
-      type="button"
-      role="tab"
-      id="lobby-leaderboard-tab"
-      [attr.aria-selected]="activeLobbyTab() === 'leaderboard'"
-      [class.active]="activeLobbyTab() === 'leaderboard'"
-      (click)="showLeaderboard()"
-    >Ranking de Jugadores</button>
+    >Historial y Ranking</button>
   </nav>
 
   @if (state.survivorRosterError()) {
@@ -38,169 +30,7 @@
   }
 
   @if (activeLobbyTab() === 'history') {
-    <section
-      class="lobby-card history-card"
-      role="tabpanel"
-      aria-labelledby="lobby-history-tab"
-    >
-      <header class="history-heading">
-        <div>
-          <span>Archivo de operaciones</span>
-          <h2>Historial de Misiones</h2>
-        </div>
-        <button
-          type="button"
-          class="history-refresh"
-          [disabled]="historyBusy()"
-          (click)="refreshMatchHistory()"
-        >{{ historyBusy() ? 'Actualizando…' : 'Actualizar' }}</button>
-      </header>
-
-      @if (matchHistory().length > 0) {
-        <div class="history-totals">
-          <div><span>Partidas registradas</span><strong>{{ matchHistory().length }}</strong></div>
-          <div><span>Victorias</span><strong>{{ historyWinRate() }}%</strong></div>
-          <div><span>Zombis abatidos</span><strong>{{ historyZombieKills() }}</strong></div>
-        </div>
-      }
-
-      @if (historyBusy()) {
-        <p class="history-message" role="status">Cargando las últimas misiones…</p>
-      } @else if (historyError()) {
-        <p class="history-error" role="alert">{{ historyError() }}</p>
-        <button type="button" class="history-retry" (click)="refreshMatchHistory()">Reintentar</button>
-      } @else if (matchHistory().length === 0) {
-        <p class="history-message">Aún no hay misiones completadas en el historial.</p>
-      } @else {
-        <div class="history-record-list">
-          @for (match of matchHistory(); track match.game_id) {
-            <article
-              class="history-record"
-              [class.history-victory]="match.outcome === 'VICTORY'"
-              [class.history-defeat]="match.outcome === 'DEFEAT'"
-            >
-              <header class="history-record-heading">
-                <div>
-                  <span class="history-outcome">
-                    {{ match.outcome === 'VICTORY' ? 'Victoria' : 'Derrota' }}
-                  </span>
-                  <h3>{{ match.mission_name }}</h3>
-                  <time [attr.datetime]="match.completed_at">
-                    {{ formattedCompletionDate(match.completed_at) }}
-                  </time>
-                </div>
-                <div class="history-mvp"><small>MVP</small><strong>{{ match.mvp_survivor_name }}</strong></div>
-              </header>
-              <dl class="history-record-stats">
-                <div><dt>Turnos jugados</dt><dd>{{ match.turns_played }}</dd></div>
-                <div><dt>Zombis abatidos</dt><dd>{{ match.total_zombies_killed }}</dd></div>
-              </dl>
-            </article>
-          }
-        </div>
-      }
-    </section>
-  } @else if (activeLobbyTab() === 'leaderboard') {
-    <section
-      class="lobby-card history-card leaderboard-card"
-      role="tabpanel"
-      aria-labelledby="lobby-leaderboard-tab"
-    >
-      <header class="history-heading">
-        <div>
-          <span>Clasificación acumulada</span>
-          <h2>Ranking de Jugadores</h2>
-        </div>
-        <button
-          type="button"
-          class="history-refresh"
-          [disabled]="historyBusy()"
-          (click)="refreshMatchHistory()"
-        >{{ historyBusy() ? 'Actualizando…' : 'Actualizar' }}</button>
-      </header>
-
-      @if (historyBusy()) {
-        <p class="history-message" role="status">Calculando la clasificación…</p>
-      } @else if (historyError()) {
-        <p class="history-error" role="alert">{{ historyError() }}</p>
-        <button type="button" class="history-retry" (click)="refreshMatchHistory()">Reintentar</button>
-      } @else if (sync.playerLeaderboard().length === 0) {
-        <p class="history-message">Aún no hay partidas con jugadores registradas para crear el ranking.</p>
-      } @else {
-        <div class="leaderboard-table-wrap">
-          <table class="leaderboard-table">
-            <thead>
-              <tr>
-                <th scope="col">#</th>
-                <th scope="col">Jugador</th>
-                <th scope="col">Victorias</th>
-                <th scope="col">Éxito</th>
-                <th scope="col">Bajas</th>
-                <th scope="col">Insignias</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (player of sync.playerLeaderboard(); track player.playerName; let rank = $index) {
-                <tr [class.leaderboard-selected]="selectedLeaderboardPlayerName() === player.playerName">
-                  <td class="leaderboard-rank">{{ rank + 1 }}</td>
-                  <td>
-                    <button
-                      type="button"
-                      class="leaderboard-player"
-                      [attr.aria-pressed]="selectedLeaderboardPlayerName() === player.playerName"
-                      (click)="selectLeaderboardPlayer(player)"
-                    >{{ player.playerName }}</button>
-                  </td>
-                  <td>{{ player.victories }} / {{ player.matchesPlayed }}</td>
-                  <td>{{ player.winRate }}%</td>
-                  <td>{{ player.totalZombiesKilled }}</td>
-                  <td>
-                    <span class="leaderboard-badges">
-                      @for (badge of player.unlockedAchievements; track badge.id) {
-                        <span [attr.title]="badge.name + ': ' + badge.description">{{ badge.icon }}</span>
-                      } @empty {
-                        <span class="no-badges">—</span>
-                      }
-                    </span>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-
-        @if (selectedLeaderboardPlayer(); as player) {
-          <section class="leaderboard-detail" aria-live="polite">
-            <header>
-              <div><span>Expediente del jugador</span><h3>{{ player.playerName }}</h3></div>
-              <strong>{{ player.matchesPlayed }} misiones</strong>
-            </header>
-            <dl class="history-totals leaderboard-detail-stats">
-              <div><dt>Victorias</dt><dd>{{ player.victories }}</dd></div>
-              <div><dt>Derrotas</dt><dd>{{ player.defeats }}</dd></div>
-              <div><dt>Porcentaje de victoria</dt><dd>{{ player.winRate }}%</dd></div>
-              <div><dt>Zombis eliminados</dt><dd>{{ player.totalZombiesKilled }}</dd></div>
-              <div><dt>Abominaciones</dt><dd>{{ player.abominationsKilled }}</dd></div>
-              <div><dt>Experiencia acumulada</dt><dd>{{ player.totalXpEarned }} XP</dd></div>
-              <div><dt>Veces MVP</dt><dd>{{ player.mvpCount }}</dd></div>
-              <div><dt>Victorias sin daño</dt><dd>{{ player.untouchableVictories }}</dd></div>
-            </dl>
-            <h4>Insignias</h4>
-            <ul class="leaderboard-achievements">
-              @for (badge of achievementCatalog; track badge.id) {
-                <li [class.achievement-earned]="isAchievementUnlocked(player, badge)">
-                  <span class="achievement-icon" aria-hidden="true">{{ badge.icon }}</span>
-                  <span><strong>{{ badge.name }}</strong><small>{{ badge.description }}</small></span>
-                  <span class="achievement-status">
-                    {{ isAchievementUnlocked(player, badge) ? 'Desbloqueada' : 'Pendiente' }}
-                  </span>
-                </li>
-              }
-            </ul>
-          </section>
-        }
-      }
-    </section>
+    <app-lobby-leaderboard />
   } @else if (!sync.isInSession()) {
     <section class="lobby-card">
       <div class="lobby-intro">
@@ -264,7 +94,10 @@
         <span>Misión</span>
         <select [value]="selectedMissionId()" (change)="updateMission($event)">
           @for (mission of missions(); track mission.id) {
-            <option [value]="mission.id">{{ mission.name }} · {{ mission.objective }}</option>
+            <option [value]="mission.id">
+              {{ mission.name }} · {{ mission.objective }}
+              ({{ missionSurvivorSummary(mission) }})
+            </option>
           }
         </select>
       </label>
@@ -329,63 +162,29 @@
         </div>
         <button type="button" class="copy-code" (click)="copyRoomCode()">Copiar Código</button>
       </div>
-      <p class="assignment-help">Controla o libera personajes para repartir el equipo entre los jugadores conectados.</p>
+      <p class="assignment-help">
+        Elige {{ missionSurvivorLimit() }} supervivientes para completar el cupo de la misión.
+        Puedes repartir el equipo entre los jugadores conectados.
+      </p>
+      <p class="assignment-help" aria-live="polite">
+        Supervivientes asignados · {{ claimedSurvivorCount() }} / {{ missionSurvivorLimit() }}
+      </p>
 
       <div class="survivor-assignments">
         @for (survivor of state.survivors(); track survivor.id) {
-          <div class="assignment-item">
-            <button
-              type="button"
-              class="assignment-option"
-              [class.selected]="isSurvivorControlledByMe(survivor.id)"
-              [class.unavailable]="isSurvivorUnavailable(survivor.id)"
-              [disabled]="busy() || isSurvivorUnavailable(survivor.id)"
-              (click)="toggleSurvivor(survivor.id)"
-            >
-              <span class="assignment-portrait">{{ survivor.name.charAt(0) }}</span>
-              <span class="assignment-copy">
-                <strong>{{ survivor.name }}</strong>
-                <small>{{ survivorOwner(survivor) === 'Sin asignar' ? 'Sin asignar' : 'Controla: ' + survivorOwner(survivor) }}</small>
-              </span>
-              <span class="control-action">
-                {{ isSurvivorControlledByMe(survivor.id) ? 'Liberar' : isSurvivorUnavailable(survivor.id) ? 'Ocupado' : 'Controlar' }}
-              </span>
-            </button>
-
-            @if (isSurvivorControlledByMe(survivor.id)) {
-              @if (state.getSavedSurvivorProfile(survivor.id); as profile) {
-                <fieldset class="saved-progress-selector" [disabled]="busy()">
-                  <legend>Progreso guardado</legend>
-                  <label class="progress-option">
-                    <input
-                      type="radio"
-                      [name]="'progress-' + survivor.id"
-                      [checked]="!keepsSavedProgress(survivor.id)"
-                      (change)="chooseSurvivorProgress(survivor.id, false)"
-                    />
-                    <span>
-                      <strong>Empezar de 0</strong>
-                      <small>0 XP · Nivel Azul · Equipo inicial</small>
-                    </span>
-                  </label>
-                  <label class="progress-option">
-                    <input
-                      type="radio"
-                      [name]="'progress-' + survivor.id"
-                      [checked]="keepsSavedProgress(survivor.id)"
-                      (change)="chooseSurvivorProgress(survivor.id, true)"
-                    />
-                    <span>
-                      <strong>Conservar Progreso</strong>
-                      <small>{{ savedProfileLevel(profile.xp) }} · {{ profile.xp }} XP · {{ profile.maxActions }} acciones</small>
-                      <small>Habilidades: {{ savedProfileSkills(profile) }}</small>
-                      <small>Armas guardadas: {{ savedProfileWeapons(profile) }}</small>
-                    </span>
-                  </label>
-                </fieldset>
-              }
-            }
-          </div>
+          <app-lobby-survivor-card
+            [survivor]="survivor"
+            [assignedToMe]="isSurvivorControlledByMe(survivor.id)"
+            [ownerName]="survivorOwner(survivor)"
+            [unavailable]="isSurvivorUnavailable(survivor.id)"
+            [canClaim]="canClaimSurvivor(survivor.id)"
+            [busy]="busy()"
+            [savedProgress]="state.getSavedSurvivorProfile(survivor.id)"
+            [progressApplied]="keepsSavedProgress(survivor.id)"
+            (claim)="claimSurvivor(survivor.id)"
+            (release)="releaseSurvivor(survivor.id)"
+            (toggleProgress)="chooseSurvivorProgress(survivor.id, $event)"
+          />
         }
       </div>
 
@@ -405,7 +204,7 @@
         <button
           type="button"
           class="create-room"
-          [disabled]="busy() || state.controlledSurvivorIds().length === 0"
+          [disabled]="busy() || state.controlledSurvivorIds().length === 0 || claimedSurvivorCount() !== missionSurvivorLimit()"
           (click)="enterGame()"
         >Entrar al Tablero</button>
       </div>

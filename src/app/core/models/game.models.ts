@@ -13,6 +13,7 @@ export interface Mission {
   description: string;
   objective: string;
   difficulty: DangerLevel;
+  survivorCount?: number;
 }
 
 export interface CombatLogEntry {

@@ -2,7 +2,7 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import type { Zone } from '../models/board.models';
 import type { Weapon } from '../models/card.models';
 import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, PendingDamageAssignment, TargetingMode, ZombieType } from '../models/game.models';
-import { SURVIVOR_SKILL_TREES } from '../models/entity.models';
+import { SURVIVOR_CATALOG, SURVIVOR_SKILL_TREES } from '../models/entity.models';
 import type {
   FreeAttackBonus,
   Skill,
@@ -63,10 +63,43 @@ const AXE: Weapon = {
   canOpenDoors: false,
 };
 
+const FIRE_AXE: Weapon = {
+  id: 'fire-axe',
+  name: 'Hacha de Bombero',
+  range: [0, 0],
+  dice: 1,
+  accuracy: 4,
+  damage: 2,
+  isNoisy: false,
+  canOpenDoors: false,
+};
+
+const MACHETE: Weapon = {
+  id: 'machete',
+  name: 'Machete',
+  range: [0, 0],
+  dice: 1,
+  accuracy: 3,
+  damage: 1,
+  isNoisy: false,
+  canOpenDoors: false,
+};
+
 const SHOTGUN: Weapon = {
   id: 'shotgun',
   name: 'Escopeta',
   range: [1, 3],
+  dice: 2,
+  accuracy: 4,
+  damage: 2,
+  isNoisy: true,
+  canOpenDoors: false,
+};
+
+const SHORT_SHOTGUN: Weapon = {
+  id: 'short-shotgun',
+  name: 'Escopeta Recortada',
+  range: [1, 2],
   dice: 2,
   accuracy: 4,
   damage: 2,
@@ -114,16 +147,84 @@ const STARTING_SURVIVOR_LOADOUTS: Record<
   'survivor-1': {
     maxActions: 3,
     actionsLeft: 3,
-    equipped: [PAN, CROWBAR],
-    backpack: [PISTOL, null, null],
+    equipped: [MACHETE, PISTOL],
+    backpack: [CROWBAR, null, null],
   },
   'survivor-2': {
     maxActions: 3,
     actionsLeft: 3,
-    equipped: [PISTOL, null],
+    equipped: [SHOTGUN, PISTOL],
+    backpack: [PAN, null, null],
+  },
+  'survivor-3': {
+    maxActions: 3,
+    actionsLeft: 3,
+    equipped: [FIRE_AXE, CROWBAR],
+    backpack: [PAN, null, null],
+  },
+  'survivor-4': {
+    maxActions: 3,
+    actionsLeft: 3,
+    equipped: [CROWBAR, PAN],
+    backpack: [PISTOL, null, null],
+  },
+  'survivor-5': {
+    maxActions: 3,
+    actionsLeft: 3,
+    equipped: [PISTOL, CROWBAR],
+    backpack: [CROWBAR, null, null],
+  },
+  'survivor-6': {
+    maxActions: 3,
+    actionsLeft: 3,
+    equipped: [AXE, MACHETE],
+    backpack: [PAN, null, null],
+  },
+  'survivor-7': {
+    maxActions: 3,
+    actionsLeft: 3,
+    equipped: [SHORT_SHOTGUN, MACHETE],
+    backpack: [CROWBAR, null, null],
+  },
+  'survivor-8': {
+    maxActions: 3,
+    actionsLeft: 3,
+    equipped: [CROWBAR, PISTOL],
     backpack: [PAN, null, null],
   },
 };
+
+const DEFAULT_SURVIVOR_IDS = ['survivor-1', 'survivor-2'];
+const STARTING_SURVIVOR_ZONES = ['z-1-1', 'z-2-2'];
+
+const createStartingSurvivors = (
+  survivorIds: readonly string[] = DEFAULT_SURVIVOR_IDS,
+): Survivor[] => survivorIds.map((survivorId, index) => {
+  const profile = SURVIVOR_CATALOG.find((candidate) => candidate.id === survivorId);
+  const loadout = STARTING_SURVIVOR_LOADOUTS[survivorId];
+  const skillTree = SURVIVOR_SKILL_TREES[survivorId];
+  if (!profile || !loadout || !skillTree) {
+    throw new Error(`No se pudo crear el perfil inicial de ${survivorId}.`);
+  }
+  return {
+    id: profile.id,
+    name: profile.name,
+    hp: profile.maxHp,
+    maxHp: profile.maxHp,
+    xp: 0,
+    actionsLeft: loadout.actionsLeft,
+    maxActions: loadout.maxActions,
+    zoneId: STARTING_SURVIVOR_ZONES[index % STARTING_SURVIVOR_ZONES.length],
+    equipped: structuredClone(loadout.equipped),
+    backpack: structuredClone(loadout.backpack),
+    hasSearchedThisTurn: false,
+    skillTree,
+    unlockedSkills: [...skillTree.BLUE],
+    pendingLevelUpTier: null,
+    turnBonuses: createTurnBonuses(),
+    stats: createSurvivorMatchStats(),
+  };
+});
 
 const isStoredWeapon = (value: unknown): value is Weapon | null => {
   if (value === null) return true;
@@ -213,7 +314,10 @@ const isStoredSkill = (value: unknown): value is Skill => {
     (skill.tier === 'BLUE' ||
       skill.tier === 'YELLOW' ||
       skill.tier === 'ORANGE' ||
-      skill.tier === 'RED')
+      skill.tier === 'RED') &&
+    (skill.weaponRange === undefined ||
+      skill.weaponRange === 'MELEE' ||
+      skill.weaponRange === 'RANGED')
   );
 };
 
@@ -255,46 +359,7 @@ export class GameStateService {
     ABOMINATION: 4,
   });
   readonly zones = signal<Zone[]>(this.createMap());
-  readonly survivors = signal<Survivor[]>([
-    {
-      id: 'survivor-1',
-      name: 'Ada Reyes',
-      hp: 4,
-      maxHp: 4,
-      xp: 0,
-      actionsLeft: 3,
-      maxActions: 3,
-      zoneId: 'z-1-1',
-      equipped: [PAN, CROWBAR],
-      backpack: [PISTOL, null, null],
-      hasSearchedThisTurn: false,
-      skillTree: SURVIVOR_SKILL_TREES['survivor-1'],
-      unlockedSkills: [...SURVIVOR_SKILL_TREES['survivor-1'].BLUE],
-      pendingLevelUpTier: null,
-      turnBonuses: createTurnBonuses(),
-      stats: createSurvivorMatchStats(),
-    },
-    {
-      id: 'survivor-2',
-      name: 'Niko Vale',
-      hp: 4,
-      maxHp: 4,
-      xp: 0,
-      actionsLeft: 3,
-      maxActions: 3,
-      zoneId: 'z-2-2',
-      equipped: [PISTOL, null],
-      backpack: [PAN, null, null],
-      hasSearchedThisTurn: false,
-      skillTree: SURVIVOR_SKILL_TREES['survivor-2'],
-      unlockedSkills: [
-        ...SURVIVOR_SKILL_TREES['survivor-2'].BLUE,
-      ],
-      pendingLevelUpTier: null,
-      turnBonuses: createTurnBonuses(),
-      stats: createSurvivorMatchStats(),
-    },
-  ]);
+  readonly survivors = signal<Survivor[]>(createStartingSurvivors());
   readonly zombies = signal<Zombie[]>(createStartingZombies());
   readonly equipmentDeck = signal<Weapon[]>([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
   readonly activeSurvivorId = signal('survivor-1');
@@ -533,12 +598,51 @@ export class GameStateService {
     return { objectiveDone, survivorsAtExit };
   });
 
-  startMission(mission: Mission): void {
+  startMission(mission: Mission, includePlayableRoster = false): void {
     this.resetGame();
     this.mission.set(mission);
+    if (includePlayableRoster) {
+      this.survivors.set(
+        createStartingSurvivors(SURVIVOR_CATALOG.map((survivor) => survivor.id)),
+      );
+    }
     this.status.set('PLAYING');
     this.objectiveCollected.set(mission.objective.toLowerCase().includes('supervivencia'));
     this.addCombatLog(`Misión iniciada: ${mission.name}.`);
+  }
+
+  prepareMissionSurvivors(survivorIds: readonly string[]): boolean {
+    const requiredCount = this.mission()?.survivorCount ?? DEFAULT_SURVIVOR_IDS.length;
+    if (
+      survivorIds.length !== requiredCount ||
+      new Set(survivorIds).size !== survivorIds.length
+    ) {
+      return false;
+    }
+
+    const survivorsById = new Map(this.survivors().map((survivor) => [survivor.id, survivor]));
+    const selectedSurvivors: Survivor[] = [];
+    for (const survivorId of survivorIds) {
+      const survivor = survivorsById.get(survivorId);
+      if (!survivor) return false;
+      selectedSurvivors.push(survivor);
+    }
+
+    this.survivors.set(
+      selectedSurvivors.map((survivor, index) => ({
+        ...survivor,
+        hp: survivor.maxHp,
+        actionsLeft: survivor.maxActions,
+        zoneId: STARTING_SURVIVOR_ZONES[index % STARTING_SURVIVOR_ZONES.length],
+        hasSearchedThisTurn: false,
+        pendingLevelUpTier: null,
+        turnBonuses: createTurnBonuses(),
+        stats: createSurvivorMatchStats(),
+      })),
+    );
+    this.activeSurvivorId.set(selectedSurvivors[0].id);
+    this.markLocalMutation();
+    return true;
   }
 
   continueSavedGame(): void {
@@ -1606,46 +1710,7 @@ export class GameStateService {
       { id: 1, turn: 1, message: 'El equipo ha entrado en el Sector 4.' },
     ]);
 
-    this.survivors.set([
-      {
-        id: 'survivor-1',
-        name: 'Ada Reyes',
-        hp: 4,
-        maxHp: 4,
-        xp: 0,
-        actionsLeft: 3,
-        maxActions: 3,
-        zoneId: 'z-1-1',
-        equipped: [PAN, CROWBAR],
-        backpack: [PISTOL, null, null],
-        hasSearchedThisTurn: false,
-        skillTree: SURVIVOR_SKILL_TREES['survivor-1'],
-        unlockedSkills: [...SURVIVOR_SKILL_TREES['survivor-1'].BLUE],
-        pendingLevelUpTier: null,
-        turnBonuses: createTurnBonuses(),
-        stats: createSurvivorMatchStats(),
-      },
-      {
-        id: 'survivor-2',
-        name: 'Niko Vale',
-        hp: 4,
-        maxHp: 4,
-        xp: 0,
-        actionsLeft: 3,
-        maxActions: 3,
-        zoneId: 'z-2-2',
-        equipped: [PISTOL, null],
-        backpack: [PAN, null, null],
-        hasSearchedThisTurn: false,
-        skillTree: SURVIVOR_SKILL_TREES['survivor-2'],
-        unlockedSkills: [
-          ...SURVIVOR_SKILL_TREES['survivor-2'].BLUE,
-        ],
-        pendingLevelUpTier: null,
-        turnBonuses: createTurnBonuses(),
-        stats: createSurvivorMatchStats(),
-      },
-    ]);
+    this.survivors.set(createStartingSurvivors());
   }
 
   private cancelPendingDamageAllocation(): void {

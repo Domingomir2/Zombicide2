@@ -1,0 +1,136 @@
+<section class="archive-panel" role="tabpanel" aria-labelledby="lobby-history-tab">
+  <nav class="archive-tabs" role="tablist" aria-label="Historial y ranking">
+    <button
+      type="button"
+      role="tab"
+      id="missions-subtab"
+      [attr.aria-selected]="activeTab() === 'missions'"
+      [class.active]="activeTab() === 'missions'"
+      (click)="showMissions()"
+    >Últimas Misiones</button>
+    <button
+      type="button"
+      role="tab"
+      id="ranking-subtab"
+      [attr.aria-selected]="activeTab() === 'ranking'"
+      [class.active]="activeTab() === 'ranking'"
+      (click)="showRanking()"
+    >Ranking de Supervivientes</button>
+  </nav>
+
+  @if (activeTab() === 'missions') {
+    <section class="archive-content" role="tabpanel" aria-labelledby="missions-subtab">
+      <header class="archive-heading">
+        <div><span>Archivo de operaciones</span><h2>Historial de Misiones</h2></div>
+        <button type="button" class="refresh-button" [disabled]="historyBusy()" (click)="refreshMatchHistory()">
+          {{ historyBusy() ? 'Actualizando…' : 'Actualizar' }}
+        </button>
+      </header>
+      @if (matchHistory().length > 0) {
+        <div class="history-totals">
+          <div><span>Partidas registradas</span><strong>{{ matchHistory().length }}</strong></div>
+          <div><span>Victorias</span><strong>{{ historyWinRate() }}%</strong></div>
+          <div><span>Zombis abatidos</span><strong>{{ historyZombieKills() }}</strong></div>
+        </div>
+      }
+      @if (historyBusy()) {
+        <p class="history-message" role="status">Cargando las últimas misiones…</p>
+      } @else if (historyError()) {
+        <p class="history-error" role="alert">{{ historyError() }}</p>
+        <button type="button" class="refresh-button" (click)="refreshMatchHistory()">Reintentar</button>
+      } @else if (matchHistory().length === 0) {
+        <p class="history-message">Aún no hay misiones completadas en el historial.</p>
+      } @else {
+        <div class="history-record-list">
+          @for (match of matchHistory(); track match.game_id) {
+            <article class="history-record" [class.victory]="match.outcome === 'VICTORY'">
+              <header class="record-heading">
+                <div>
+                  <span class="outcome">{{ match.outcome === 'VICTORY' ? 'Victoria' : 'Derrota' }}</span>
+                  <h3>{{ match.mission_name }}</h3>
+                  <time [attr.datetime]="match.completed_at">{{ formattedCompletionDate(match.completed_at) }}</time>
+                </div>
+                <div class="history-mvp"><small>MVP</small><strong>{{ match.mvp_survivor_name }}</strong></div>
+              </header>
+              <dl class="record-stats">
+                <div><dt>Turnos jugados</dt><dd>{{ match.turns_played }}</dd></div>
+                <div><dt>Zombis abatidos</dt><dd>{{ match.total_zombies_killed }}</dd></div>
+              </dl>
+            </article>
+          }
+        </div>
+      }
+    </section>
+  } @else {
+    <section class="archive-content" role="tabpanel" aria-labelledby="ranking-subtab">
+      <header class="archive-heading">
+        <div><span>Clasificación acumulada</span><h2>Ranking de Supervivientes</h2></div>
+        <button type="button" class="refresh-button" [disabled]="historyBusy()" (click)="refreshMatchHistory()">
+          {{ historyBusy() ? 'Actualizando…' : 'Actualizar' }}
+        </button>
+      </header>
+      @if (historyBusy()) {
+        <p class="history-message" role="status">Calculando la clasificación…</p>
+      } @else if (historyError()) {
+        <p class="history-error" role="alert">{{ historyError() }}</p>
+        <button type="button" class="refresh-button" (click)="refreshMatchHistory()">Reintentar</button>
+      } @else if (playerLeaderboard().length === 0) {
+        <p class="history-message">Aún no hay partidas con jugadores registradas para crear el ranking.</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="ranking-table">
+            <thead><tr><th scope="col">#</th><th scope="col">Jugador</th><th scope="col">Victorias</th><th scope="col">Éxito</th><th scope="col">Bajas</th><th scope="col">Insignias</th></tr></thead>
+            <tbody>
+              @for (player of playerLeaderboard(); track player.playerName; let rank = $index) {
+                <tr [class.selected]="selectedPlayer() === player.playerName">
+                  <td>{{ rank + 1 }}</td>
+                  <td>
+                    <button
+                      type="button"
+                      class="player-button"
+                      [attr.aria-pressed]="selectedPlayer() === player.playerName"
+                      (click)="selectPlayer(player)"
+                    >{{ player.playerName }}</button>
+                  </td>
+                  <td>{{ player.victories }} / {{ player.matchesPlayed }}</td>
+                  <td>{{ player.winRate }}%</td>
+                  <td>{{ player.totalZombiesKilled }}</td>
+                  <td><span class="badges">
+                    @for (badge of player.unlockedAchievements; track badge.id) {
+                      <span [attr.title]="badge.name + ': ' + badge.description">{{ badge.icon }}</span>
+                    } @empty { <span class="no-badges">—</span> }
+                  </span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (selectedPlayerDetails(); as player) {
+          <section class="player-detail" aria-live="polite">
+            <header><div><span>Expediente del jugador</span><h3>{{ player.playerName }}</h3></div><strong>{{ player.matchesPlayed }} misiones</strong></header>
+            <dl class="detail-stats">
+              <div><dt>Victorias</dt><dd>{{ player.victories }}</dd></div>
+              <div><dt>Derrotas</dt><dd>{{ player.defeats }}</dd></div>
+              <div><dt>Porcentaje de victoria</dt><dd>{{ player.winRate }}%</dd></div>
+              <div><dt>Zombis eliminados</dt><dd>{{ player.totalZombiesKilled }}</dd></div>
+              <div><dt>Abominaciones</dt><dd>{{ player.abominationsKilled }}</dd></div>
+              <div><dt>Experiencia acumulada</dt><dd>{{ player.totalXpEarned }} XP</dd></div>
+              <div><dt>Veces MVP</dt><dd>{{ player.mvpCount }}</dd></div>
+              <div><dt>Victorias sin daño</dt><dd>{{ player.untouchableVictories }}</dd></div>
+            </dl>
+            <h4>Logros</h4>
+            <ul class="achievements">
+              @for (badge of achievementCatalog; track badge.id) {
+                <li [class.earned]="isAchievementUnlocked(player, badge)">
+                  <span aria-hidden="true">{{ badge.icon }}</span>
+                  <span><strong>{{ badge.name }}</strong><small>{{ badge.description }}</small></span>
+                  <span>{{ isAchievementUnlocked(player, badge) ? 'Desbloqueada' : 'Pendiente' }}</span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      }
+    </section>
+  }
+</section>

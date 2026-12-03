@@ -4,13 +4,15 @@
     "name": "Sector 4",
     "description": "Recupera el transmisor y lleva al equipo hasta el punto de extracción.",
     "objective": "Objetivo + salida",
-    "difficulty": "YELLOW"
+    "difficulty": "YELLOW",
+    "survivorCount": 2
   },
   {
     "id": "bloque-c",
     "name": "Bloque C",
     "description": "Cruza el complejo industrial y abandona el sector por la salida oeste.",
     "objective": "Supervivencia + salida",
-    "difficulty": "ORANGE"
+    "difficulty": "ORANGE",
+    "survivorCount": 2
   }
 ]

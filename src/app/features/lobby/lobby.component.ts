@@ -2,19 +2,15 @@ import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, OnInit, output, signal } from '@angular/core';
 import type { Survivor } from '../../core/models/entity.models';
 import type { Mission } from '../../core/models/game.models';
-import { ACHIEVEMENT_CATALOG } from '../../core/models/multiplayer.models';
-import type {
-  AchievementBadge,
-  MatchHistoryRecord,
-  PlayerLeaderboardEntry,
-  SavedSurvivorProfile,
-} from '../../core/models/multiplayer.models';
 import { GameStateService } from '../../core/services/game-state.service';
 import { SupabaseSyncService } from '../../core/services/supabase-sync.service';
+import { LobbyLeaderboardComponent } from './lobby-leaderboard/lobby-leaderboard.component';
+import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor-card.component';
 
 @Component({
   selector: 'app-lobby',
   standalone: true,
+  imports: [LobbyLeaderboardComponent, LobbySurvivorCardComponent],
   templateUrl: './lobby.component.html',
   styleUrl: './lobby.component.css',
 })
@@ -23,6 +19,7 @@ export class LobbyComponent implements OnInit {
   protected readonly sync = inject(SupabaseSyncService);
   private readonly http = inject(HttpClient);
   protected readonly playerName = signal('');
+  private readonly playerNameEdited = signal(false);
   protected readonly missions = signal<Mission[]>([]);
   protected readonly selectedMissionId = signal('sector-4');
   protected readonly roomCodeInput = signal('');
@@ -32,35 +29,22 @@ export class LobbyComponent implements OnInit {
   protected readonly isAuthenticated = signal(false);
   protected readonly busy = signal(false);
   protected readonly errorMessage = signal('');
-  protected readonly activeLobbyTab = signal<'operations' | 'history' | 'leaderboard'>('operations');
-  protected readonly matchHistory = signal<MatchHistoryRecord[]>([]);
-  protected readonly achievementCatalog = ACHIEVEMENT_CATALOG;
-  protected readonly selectedLeaderboardPlayerName = signal('');
+  protected readonly activeLobbyTab = signal<'operations' | 'history'>('operations');
+  protected readonly claimedSurvivorIds = computed(
+    () => new Set(this.sync.players().flatMap((player) => player.controlledSurvivorIds)),
+  );
+  protected readonly claimedSurvivorCount = computed(() => this.claimedSurvivorIds().size);
+  protected readonly missionSurvivorLimit = computed(
+    () => this.state.mission()?.survivorCount ?? 2,
+  );
   protected readonly survivorProgressChoices = signal<Record<string, boolean>>({});
-  protected readonly historyBusy = signal(false);
-  protected readonly historyLoaded = signal(false);
-  protected readonly historyError = signal('');
-  protected readonly historyWins = computed(() =>
-    this.matchHistory().filter((match) => match.outcome === 'VICTORY').length,
-  );
-  protected readonly historyWinRate = computed(() =>
-    this.matchHistory().length
-      ? Math.round((this.historyWins() / this.matchHistory().length) * 100)
-      : 0,
-  );
-  protected readonly historyZombieKills = computed(() =>
-    this.matchHistory().reduce((total, match) => total + match.total_zombies_killed, 0),
-  );
-  protected readonly selectedLeaderboardPlayer = computed(() =>
-    this.sync.playerLeaderboard().find(
-      (entry) => entry.playerName === this.selectedLeaderboardPlayerName(),
-    ) ?? null,
-  );
   readonly enteredBoard = output<void>();
 
   ngOnInit(): void {
-    void this.sync.initializeAuth().then(async () => {
+    this.restorePlayerName(null, null);
+    void this.sync.initializeAuth().then(async ({ userId, email }) => {
       this.isAuthenticated.set(this.sync.isAuthenticated);
+      this.restorePlayerName(userId, email);
       await this.loadPlayerSurvivors();
     }).catch((error: unknown) => {
       this.errorMessage.set(this.messageFor(error));
@@ -77,6 +61,7 @@ export class LobbyComponent implements OnInit {
 
   protected updatePlayerName(event: Event): void {
     this.playerName.set((event.target as HTMLInputElement).value);
+    this.playerNameEdited.set(true);
   }
 
   protected updateEmail(event: Event): void {
@@ -124,8 +109,9 @@ export class LobbyComponent implements OnInit {
     try {
       if (signUp) await this.sync.auth.signUp(email, this.password());
       else await this.sync.auth.signIn(email, this.password());
-      await this.sync.initializeAuth();
+      const authenticatedUser = await this.sync.initializeAuth();
       this.isAuthenticated.set(this.sync.isAuthenticated);
+      this.restorePlayerName(authenticatedUser.userId, authenticatedUser.email ?? email);
       await this.loadPlayerSurvivors();
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -140,6 +126,17 @@ export class LobbyComponent implements OnInit {
 
   protected updateMission(event: Event): void {
     this.selectedMissionId.set((event.target as HTMLSelectElement).value);
+  }
+
+  protected missionSurvivorSummary(mission: Mission): string {
+    const count = mission.survivorCount ?? this.state.survivors().length;
+    return `${count} ${count === 1 ? 'superviviente' : 'supervivientes'}`;
+  }
+
+  protected canClaimSurvivor(survivorId: string): boolean {
+    return !this.isSurvivorControlledByMe(survivorId) &&
+      !this.isSurvivorUnavailable(survivorId) &&
+      this.claimedSurvivorCount() < this.missionSurvivorLimit();
   }
 
   protected keepsSavedProgress(survivorId: string): boolean {
@@ -195,82 +192,40 @@ export class LobbyComponent implements OnInit {
     }
   }
 
-  protected savedProfileLevel(xp: number): string {
-    if (xp >= 43) return 'Rojo';
-    if (xp >= 19) return 'Naranja';
-    if (xp >= 7) return 'Amarillo';
-    return 'Azul';
-  }
-
-  protected savedProfileSkills(profile: SavedSurvivorProfile): string {
-    return profile.unlockedSkills.map((skill) => skill.name).join(' · ') || 'Sin habilidades';
-  }
-
-  protected savedProfileWeapons(profile: SavedSurvivorProfile): string {
-    const weapons = [...profile.equipped, ...profile.backpack]
-      .filter((weapon) => weapon !== null)
-      .map((weapon) => weapon.name);
-    return weapons.length ? weapons.join(' · ') : 'Sin armas guardadas';
-  }
-
   protected showOperations(): void {
     this.activeLobbyTab.set('operations');
   }
 
-  protected async showHistory(): Promise<void> {
+  protected showHistory(): void {
     this.activeLobbyTab.set('history');
-    if (this.historyLoaded() || this.historyBusy()) return;
-    await this.refreshMatchHistory();
   }
 
-  protected async showLeaderboard(): Promise<void> {
-    this.activeLobbyTab.set('leaderboard');
-    if (this.historyLoaded() || this.historyBusy()) return;
-    await this.refreshMatchHistory();
-  }
-
-  protected selectLeaderboardPlayer(player: PlayerLeaderboardEntry): void {
-    this.selectedLeaderboardPlayerName.set(player.playerName);
-  }
-
-  protected isAchievementUnlocked(
-    player: PlayerLeaderboardEntry,
-    badge: AchievementBadge,
-  ): boolean {
-    return player.unlockedAchievements.some((unlocked) => unlocked.id === badge.id);
-  }
-
-  protected async refreshMatchHistory(): Promise<void> {
-    if (this.historyBusy()) return;
-    this.historyBusy.set(true);
-    this.historyError.set('');
-    try {
-      this.matchHistory.set(await this.sync.getMatchHistory());
-      this.historyLoaded.set(true);
-    } catch (error) {
-      this.historyError.set(this.messageFor(error));
-    } finally {
-      this.historyBusy.set(false);
-    }
-  }
-
-  protected formattedCompletionDate(date: string): string {
-    return new Intl.DateTimeFormat('es-ES', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(date));
-  }
-
-  protected async toggleSurvivor(survivorId: string): Promise<void> {
+  protected async claimSurvivor(survivorId: string): Promise<void> {
     if (this.busy()) return;
+    if (!this.canClaimSurvivor(survivorId)) {
+      if (
+        !this.isSurvivorUnavailable(survivorId) &&
+        this.claimedSurvivorCount() >= this.missionSurvivorLimit()
+      ) {
+        this.errorMessage.set(
+          `La misión admite un máximo de ${this.missionSurvivorLimit()} supervivientes.`,
+        );
+      }
+      return;
+    }
+    await this.updateSurvivorClaim(survivorId, true);
+  }
+
+  protected async releaseSurvivor(survivorId: string): Promise<void> {
+    if (this.busy() || !this.isSurvivorControlledByMe(survivorId)) return;
+    await this.updateSurvivorClaim(survivorId, false);
+  }
+
+  private async updateSurvivorClaim(survivorId: string, claim: boolean): Promise<void> {
     this.busy.set(true);
     this.errorMessage.set('');
     try {
-      if (this.isSurvivorControlledByMe(survivorId)) {
-        await this.sync.claimSurvivor(survivorId, false);
-      } else {
-        await this.sync.assignSurvivor(survivorId);
-      }
+      await this.sync.claimSurvivor(survivorId, claim);
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
     } finally {
@@ -301,13 +256,14 @@ export class LobbyComponent implements OnInit {
   }
 
   protected async createRoom(): Promise<void> {
+    this.errorMessage.set('');
     const name = this.normalizedPlayerName();
     if (!name) return;
+    this.savePlayerName(name);
     this.busy.set(true);
-    this.errorMessage.set('');
     this.survivorProgressChoices.set({});
     try {
-      this.state.startMission(this.selectedMission());
+      this.state.startMission(this.selectedMission(), true);
       await this.sync.createRoom(name, this.state.serializePersistedState());
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -329,10 +285,11 @@ export class LobbyComponent implements OnInit {
   }
 
   protected async joinRoom(): Promise<void> {
+    this.errorMessage.set('');
     const name = this.normalizedPlayerName();
     if (!name) return;
+    this.savePlayerName(name);
     this.busy.set(true);
-    this.errorMessage.set('');
     this.survivorProgressChoices.set({});
     try {
       await this.sync.joinRoom(this.roomCodeInput(), name);
@@ -346,6 +303,17 @@ export class LobbyComponent implements OnInit {
   protected async enterGame(): Promise<void> {
     if (this.state.controlledSurvivorIds().length === 0) {
       this.errorMessage.set('Controla al menos un superviviente para entrar al tablero.');
+      return;
+    }
+    const survivorIds = [...this.claimedSurvivorIds()];
+    if (survivorIds.length !== this.missionSurvivorLimit()) {
+      this.errorMessage.set(
+        `Asigna ${this.missionSurvivorLimit()} supervivientes para completar el cupo de la misión.`,
+      );
+      return;
+    }
+    if (!this.state.prepareMissionSurvivors(survivorIds)) {
+      this.errorMessage.set('No se pudo preparar el equipo de supervivientes de la misión.');
       return;
     }
     this.busy.set(true);
@@ -393,6 +361,46 @@ export class LobbyComponent implements OnInit {
     return name;
   }
 
+  private restorePlayerName(userId: string | null, email: string | null): void {
+    if (this.playerNameEdited()) return;
+    try {
+      const userName = userId
+        ? localStorage.getItem(`dead_sector_player_name_${userId}`)?.trim()
+        : null;
+      const lastName = localStorage.getItem('dead_sector_last_player_name')?.trim();
+      const savedName = userName || lastName;
+      if (savedName) {
+        this.playerName.set(savedName);
+        return;
+      }
+    } catch (error) {
+      this.errorMessage.set(
+        `No se pudo recuperar el nombre guardado. ${this.messageFor(error)}`,
+      );
+    }
+
+    const emailName = email?.split('@')[0]?.trim();
+    if (emailName) {
+      this.playerName.set(
+        emailName[0].toLocaleUpperCase('es-ES') + emailName.slice(1),
+      );
+    }
+  }
+
+  private savePlayerName(name: string): void {
+    try {
+      localStorage.setItem('dead_sector_last_player_name', name);
+      const userId = this.sync.playerId();
+      if (userId) {
+        localStorage.setItem(`dead_sector_player_name_${userId}`, name);
+      }
+    } catch (error) {
+      this.errorMessage.set(
+        `No se pudo recordar el nombre de jugador. ${this.messageFor(error)}`,
+      );
+    }
+  }
+
   private messageFor(error: unknown): string {
     return error instanceof Error ? error.message : 'No se pudo completar la operación de sala.';
   }
@@ -408,5 +416,6 @@ export class LobbyComponent implements OnInit {
     description: 'Recupera el transmisor y alcanza el punto de extracción.',
     objective: 'Objetivo + salida',
     difficulty: 'YELLOW' as const,
+    survivorCount: 2,
   };
 }
