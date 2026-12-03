@@ -30,7 +30,14 @@ export class ActiveSurvivorPanelComponent {
   }
 
   protected readyActionPips(survivor: Survivor): number {
-    return Math.min(6, survivor.actionsLeft + this.state.availableFreeActionCount(survivor));
+    return Math.min(
+      6,
+      this.baseActionPips(survivor) + Math.max(0, this.state.availableFreeActionCount(survivor)),
+    );
+  }
+
+  protected baseActionPips(survivor: Survivor): number {
+    return Math.min(6, Math.max(0, survivor.actionsLeft));
   }
 
   protected actionPipsLabel(survivor: Survivor): string {

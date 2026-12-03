@@ -86,6 +86,40 @@ export class BoardService {
       });
   }
 
+  getConnectedBuildingRooms(startZoneId: string, zones: Zone[]): Zone[] {
+    const start = zones.find(
+      (zone) => zone.id === startZoneId && zone.type === 'BUILDING',
+    );
+    if (!start) return [];
+
+    const rooms: Zone[] = [];
+    const queue = [start];
+    const visited = new Set([start.id]);
+
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current) continue;
+      rooms.push(current);
+
+      for (const connection of current.connections) {
+        if (connection.hasDoor && !connection.isDoorOpen) continue;
+        if (visited.has(connection.targetZoneId)) continue;
+
+        const next = zones.find((zone) => zone.id === connection.targetZoneId);
+        if (
+          !next ||
+          next.type !== 'BUILDING' ||
+          !this.areOrthogonallyAdjacent(current, next)
+        ) continue;
+
+        visited.add(next.id);
+        queue.push(next);
+      }
+    }
+
+    return rooms;
+  }
+
   private hasOpenConnection(first: Zone, second: Zone): boolean {
     const connection = first.connections.find(
       (candidate) => candidate.targetZoneId === second.id,

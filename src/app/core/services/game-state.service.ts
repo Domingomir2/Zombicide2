@@ -83,6 +83,14 @@ const createTurnBonuses = (): SurvivorTurnBonuses => ({
   sprintUsed: false,
 });
 
+const calculateMaxActions = (xp: number, skills: Skill[]): number =>
+  3 + skills.filter((skill) =>
+    skill.id === 'PLUS_ONE_ACTION' &&
+    ((skill.tier === 'YELLOW' && xp >= 7) ||
+      (skill.tier === 'ORANGE' && xp >= 19) ||
+      (skill.tier === 'RED' && xp >= 43)),
+  ).length;
+
 const createSurvivorMatchStats = (): SurvivorMatchStats => ({
   zombiesKilled: 0,
   walkersKilled: 0,
@@ -110,7 +118,7 @@ const STARTING_SURVIVOR_LOADOUTS: Record<
     backpack: [PISTOL, null, null],
   },
   'survivor-2': {
-    maxActions: 6,
+    maxActions: 3,
     actionsLeft: 3,
     equipped: [PISTOL, null],
     backpack: [PAN, null, null],
@@ -158,6 +166,18 @@ const createStartingZombies = (): Zombie[] => [
   { id: crypto.randomUUID(), type: 'RUNNER', zoneId: 'z-3-2', hp: 1 },
   { id: crypto.randomUUID(), type: 'FATTY', zoneId: 'z-2-2', hp: 2 },
 ];
+
+const STARTING_SURVIVOR_BUILDING_ZONE_IDS = new Set(['z-1-1', 'z-2-2']);
+
+const normalizeZoneSpawnFlags = (zones: Zone[], survivors: Survivor[]): Zone[] =>
+  zones.map((zone) => ({
+    ...zone,
+    hasSpawned:
+      zone.type === 'BUILDING' &&
+      (zone.hasSpawned === true ||
+        STARTING_SURVIVOR_BUILDING_ZONE_IDS.has(zone.id) ||
+        survivors.some((survivor) => survivor.zoneId === zone.id)),
+  }));
 
 const savedSkillIds = new Set<string>([
   'START_WITH_WEAPON',
@@ -235,7 +255,7 @@ export class GameStateService {
       maxHp: 4,
       xp: 0,
       actionsLeft: 3,
-      maxActions: 6,
+      maxActions: 3,
       zoneId: 'z-1-1',
       equipped: [PAN, CROWBAR],
       backpack: [PISTOL, null, null],
@@ -253,7 +273,7 @@ export class GameStateService {
       maxHp: 4,
       xp: 0,
       actionsLeft: 3,
-      maxActions: 6,
+      maxActions: 3,
       zoneId: 'z-2-2',
       equipped: [PISTOL, null],
       backpack: [PAN, null, null],
@@ -566,7 +586,7 @@ export class GameStateService {
 
     return (
       profile.xp === survivor.xp &&
-      profile.maxActions === survivor.maxActions &&
+      calculateMaxActions(profile.xp, profile.unlockedSkills) === survivor.maxActions &&
       profile.equipped.map((weapon) => weapon?.id ?? null).join('|') ===
         survivor.equipped.map((weapon) => weapon?.id ?? null).join('|') &&
       profile.backpack.map((weapon) => weapon?.id ?? null).join('|') ===
@@ -584,11 +604,12 @@ export class GameStateService {
     if (keepProgress) {
       const profile = this.getSavedSurvivorProfile(survivorId);
       if (!profile) return false;
+      const maxActions = calculateMaxActions(profile.xp, profile.unlockedSkills);
       updatedSurvivor = {
         ...survivor,
         xp: profile.xp,
-        maxActions: profile.maxActions,
-        actionsLeft: profile.maxActions,
+        maxActions,
+        actionsLeft: maxActions,
         equipped: structuredClone(profile.equipped),
         backpack: structuredClone(profile.backpack),
         unlockedSkills: structuredClone(profile.unlockedSkills),
@@ -794,7 +815,7 @@ export class GameStateService {
     return true;
   }
 
-  openDoor(targetZoneId: string): boolean {
+  openDoor(targetZoneId: string): string[] | null {
     const survivor = this.activeSurvivor();
     if (
       !survivor ||
@@ -805,7 +826,7 @@ export class GameStateService {
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
     ) {
-      return false;
+      return null;
     }
 
     const connection = this.boardService
@@ -815,17 +836,28 @@ export class GameStateService {
       (weapon) => weapon?.canOpenDoors === true,
     );
 
-    if (!connection || !hasDoorTool) return false;
+    if (!connection || !hasDoorTool) return null;
+
+    const zonesBeforeOpening = this.zones();
+    const openedZones = this.boardService.openDoor(
+      zonesBeforeOpening,
+      survivor.zoneId,
+      targetZoneId,
+    );
+    if (openedZones === zonesBeforeOpening) return null;
+
+    const roomsToSpawn = this.boardService
+      .getConnectedBuildingRooms(targetZoneId, openedZones)
+      .filter((zone) => !zone.hasSpawned)
+      .map((zone) => zone.id);
 
     this.recordActionSnapshot('abrir una puerta');
-    this.zones.update((zones) =>
-      this.boardService
-        .openDoor(zones, survivor.zoneId, targetZoneId)
-        .map((zone) =>
-          zone.id === targetZoneId
-            ? { ...zone, noiseTokens: zone.noiseTokens + 1 }
-            : zone,
-        ),
+    this.zones.set(
+      openedZones.map((zone) =>
+        zone.id === targetZoneId
+          ? { ...zone, noiseTokens: zone.noiseTokens + 1 }
+          : zone,
+      ),
     );
 
     this.survivors.update((survivors) =>
@@ -836,7 +868,7 @@ export class GameStateService {
       ),
     );
     this.addCombatLog(`${survivor.name} abre una puerta y genera ruido.`);
-    return true;
+    return roomsToSpawn;
   }
 
   spendAction(
@@ -1033,9 +1065,7 @@ export class GameStateService {
         const reachedYellow =
           xp >= 7 && !unlockedSkills.some((unlocked) => unlocked.tier === 'YELLOW');
         if (reachedYellow) unlockedSkills.push(...survivor.skillTree.YELLOW);
-        const maxActions = 3 + unlockedSkills.filter(
-          (unlocked) => unlocked.id === 'PLUS_ONE_ACTION',
-        ).length;
+        const maxActions = calculateMaxActions(xp, unlockedSkills);
         const pendingLevelUpTier =
           survivor.pendingLevelUpTier ??
           (xp >= 19 && !unlockedSkills.some((unlocked) => unlocked.tier === 'ORANGE')
@@ -1182,7 +1212,12 @@ export class GameStateService {
     this.actionHistory.set(history.slice(0, -1));
     this.survivors.set(structuredClone(snapshot.survivors));
     this.zombies.set(normalizeZombieIds(structuredClone(snapshot.zombies)));
-    this.zones.set(structuredClone(snapshot.zones));
+    this.zones.set(
+      normalizeZoneSpawnFlags(
+        structuredClone(snapshot.zones),
+        snapshot.survivors,
+      ),
+    );
     this.equipmentDeck.set(structuredClone(snapshot.equipmentDeck));
     this.combatLog.set(structuredClone(snapshot.combatLogEntries));
     this.zombieStock.set(structuredClone(snapshot.zombieStock));
@@ -1337,9 +1372,10 @@ export class GameStateService {
   }
 
   applyPersistedState(saved: PersistedGameState): void {
-    this.survivors.set(saved.survivors.map((survivor) => this.normalizeSurvivor(survivor)));
+    const survivors = saved.survivors.map((survivor) => this.normalizeSurvivor(survivor));
+    this.survivors.set(survivors);
     this.zombies.set(normalizeZombieIds(saved.zombies));
-    this.zones.set(saved.zones);
+    this.zones.set(normalizeZoneSpawnFlags(saved.zones, survivors));
     this.equipmentDeck.set(saved.equipmentDeck);
     this.combatLog.set(saved.combatLog);
     this.zombieStock.set(saved.zombieStock);
@@ -1434,7 +1470,7 @@ export class GameStateService {
         maxHp: 4,
         xp: 0,
         actionsLeft: 3,
-        maxActions: 6,
+        maxActions: 3,
         zoneId: 'z-2-2',
         equipped: [PISTOL, null],
         backpack: [PAN, null, null],
@@ -1478,10 +1514,9 @@ export class GameStateService {
       this.mission.set(saved.mission);
       this.objectiveCollected.set(saved.objectiveCollected);
       this.zombieStock.set(saved.zombieStock);
-      this.zones.set(saved.zones);
-      this.survivors.set(
-        saved.survivors.map((survivor) => this.normalizeSurvivor(survivor)),
-      );
+      const survivors = saved.survivors.map((survivor) => this.normalizeSurvivor(survivor));
+      this.zones.set(normalizeZoneSpawnFlags(saved.zones, survivors));
+      this.survivors.set(survivors);
       this.zombies.set(normalizeZombieIds(saved.zombies));
       this.equipmentDeck.set(saved.equipmentDeck);
       this.activeSurvivorId.set(saved.activeSurvivorId);
@@ -1509,17 +1544,15 @@ export class GameStateService {
     const unlockedSkills = savedSkills.some((skill) => skill.tier === 'BLUE')
       ? savedSkills
       : [...skillTree.BLUE, ...savedSkills];
-    const derivedMaxActions = 3 + unlockedSkills.filter(
-      (skill) => skill.id === 'PLUS_ONE_ACTION',
-    ).length;
-    const maxActions = Number.isFinite(survivor.maxActions) && survivor.maxActions > 0
-      ? survivor.maxActions
-      : derivedMaxActions;
+    const maxActions = calculateMaxActions(survivor.xp, unlockedSkills);
+    const actionsLeft = Number.isFinite(survivor.actionsLeft)
+      ? survivor.actionsLeft
+      : maxActions;
     const { freeCombatActionUsedThisTurn, ...currentSurvivor } = survivor;
 
     return {
       ...currentSurvivor,
-      actionsLeft: survivor.actionsLeft ?? maxActions,
+      actionsLeft: Math.min(maxActions, Math.max(0, actionsLeft)),
       maxActions,
       skillTree,
       unlockedSkills,
@@ -1601,14 +1634,18 @@ export class GameStateService {
           (x === 1 && y === 2) ||
           (x === 2 && y === 2);
 
+        const id = `z-${x}-${y}`;
+        const type = x === 3 && y === 3 ? 'EXIT' : isBuilding ? 'BUILDING' : 'STREET';
         zones.push({
-          id: `z-${x}-${y}`,
+          id,
           x,
           y,
-          type: x === 3 && y === 3 ? 'EXIT' : isBuilding ? 'BUILDING' : 'STREET',
+          type,
           noiseTokens: 0,
           hasObjective: x === 3 && y === 1,
           isSpawnZone: (x === 0 && y === 0) || (x === 3 && y === 0),
+          hasSpawned:
+            type === 'BUILDING' && STARTING_SURVIVOR_BUILDING_ZONE_IDS.has(id),
           connections: [],
         });
       }

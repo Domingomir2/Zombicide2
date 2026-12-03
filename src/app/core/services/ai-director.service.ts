@@ -42,6 +42,38 @@ export class AiDirectorService {
     this.isRunning.set(false);
   }
 
+  spawnBuildingRooms(roomIds: string[]): void {
+    const rooms = roomIds
+      .map((roomId) => this.state.zones().find((zone) => zone.id === roomId))
+      .filter(
+        (zone): zone is NonNullable<typeof zone> =>
+          zone !== undefined && zone.type === 'BUILDING' && !zone.hasSpawned,
+      );
+    if (rooms.length === 0) return;
+
+    const roomIdsToSpawn = new Set(rooms.map((room) => room.id));
+    this.state.zones.update((zones) =>
+      zones.map((zone) =>
+        roomIdsToSpawn.has(zone.id) ? { ...zone, hasSpawned: true } : zone,
+      ),
+    );
+
+    const types = this.getSpawnTypes(this.state.dangerLevel());
+    let spawnedCount = 0;
+    for (const room of rooms) {
+      const type = types[Math.floor(Math.random() * types.length)];
+      if (!this.spawnZombieInZone(room.id, type)) break;
+      spawnedCount += 1;
+    }
+
+    const roomLabel = rooms.length === 1 ? 'habitación' : 'habitaciones';
+    const zombieLabel = spawnedCount === 1 ? 'zombi' : 'zombis';
+    this.state.addCombatLog(
+      `¡Puerta abierta! Se revelan ${rooms.length} ${roomLabel} y aparecen ${spawnedCount} ${zombieLabel}.`,
+    );
+    this.state.markLocalMutation();
+  }
+
   /**
    * Encuentra el objetivo visible por BFS o, si no hay línea de visión,
    * elige la zona con más ruido. Las rutas candidatas empatadas se dividen.
@@ -114,18 +146,23 @@ export class AiDirectorService {
     for (const spawnZone of spawnZones) {
       const types = this.getSpawnTypes(this.state.dangerLevel());
       const type = types[Math.floor(Math.random() * types.length)];
-      if (!this.state.consumeZombieMiniature(type)) break;
-      const zombie: Zombie = {
-        id: crypto.randomUUID(),
-        type,
-        zoneId: spawnZone.id,
-        hp: type === 'FATTY' ? 2 : type === 'ABOMINATION' ? 3 : 1,
-      };
-      this.state.zombies.update((zombies) => [...zombies, zombie]);
+      if (!this.spawnZombieInZone(spawnZone.id, type)) break;
       this.state.addCombatLog(
         `Aparición en ${spawnZone.id.replace('z-', '')}: ${this.getZombieName(type)}.`,
       );
     }
+  }
+
+  private spawnZombieInZone(zoneId: string, type: ZombieType): boolean {
+    if (!this.state.consumeZombieMiniature(type)) return false;
+    const zombie: Zombie = {
+      id: crypto.randomUUID(),
+      type,
+      zoneId,
+      hp: type === 'FATTY' ? 2 : type === 'ABOMINATION' ? 3 : 1,
+    };
+    this.state.zombies.update((zombies) => [...zombies, zombie]);
+    return true;
   }
 
   private getSpawnTypes(dangerLevel: DangerLevel): ZombieType[] {

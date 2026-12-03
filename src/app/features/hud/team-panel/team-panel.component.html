@@ -37,7 +37,10 @@
       </span>
       <span class="action-pips" [attr.aria-label]="actionPipsLabel(survivor)">
         @for (action of actionSlots; track action) {
-          <i [class.ready]="action <= readyActionPips(survivor)"></i>
+          <i
+            [class.ready]="action <= baseActionPips(survivor)"
+            [class.free]="action > baseActionPips(survivor) && action <= readyActionPips(survivor)"
+          ></i>
         }
       </span>
     </button>

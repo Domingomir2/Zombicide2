@@ -48,10 +48,16 @@ Estructura recomendada dentro de `src/app/`:
 * **Tipos de Zona:** Calle (`STREET`), Edificio (`BUILDING`), Puerta (`DOOR` - cerrada/abierta), Punto de Aparición (`SPAWN_ZONE`), Objetivo (`OBJECTIVE`), Salida (`EXIT`).
 * **Movimiento y Ataque Ortogonal Estricto:** Todas las adyacencias, cálculos de distancia, movimientos y ataques (tanto cuerpo a cuerpo como a distancia) son **estrictamente ortogonales** (Norte, Sur, Este, Oeste). **Está prohibido moverse o atacar en diagonal.**
 * **Línea de Visión (LoS):** En calles es infinita en línea recta ortogonal; dentro de edificios solo alcanza a la zona adyacente ortogonal si hay una puerta abierta.
+* **Revelación de Edificios al Abrir Puertas (Building Spawn):**
+  * Cada zona de tipo `BUILDING` mantiene una bandera booleana `hasSpawned: boolean` (inicializada en `false`, o `true` únicamente si un superviviente empieza la misión dentro de esa sala).
+  * Cuando un superviviente ejecuta **Abrir Puerta** (ya sea desde la calle hacia un edificio o desde una habitación interior hacia otra sala contigua cerrada), el sistema ejecuta un recorrido **BFS (Flood-Fill)** partiendo de la habitación recién abierta para localizar **todas las zonas `BUILDING` conectadas entre sí mediante pasos abiertos o puertas ya abiertas** (`isDoorOpen === true` o sin puerta entre ellas).
+  * Por cada habitación conectada encontrada cuyo valor sea `hasSpawned === false`, se roba una carta de aparición (`AiDirectorService`), se generan los zombis correspondientes según el `DangerLevel` global (con `crypto.randomUUID()`) y se marca `hasSpawned = true` para que nunca vuelva a generar zombis al abrir otra puerta del mismo complejo ya explorado.
 
 ### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
 * El jugador controla de **2 a 4 supervivientes**.
-* **Indicador Visual de Acciones (6 Rombos):** En el HUD (tanto en las tarjetas laterales de equipo como en el panel activo), el indicador de acciones disponibles debe renderizar **6 rombos** (`maxActionsDisplay = 6`) para soportar personajes que superen las 4 acciones base mediante habilidades pasivas o acciones gratuitas específicas.
+* **Indicador Visual de Acciones (6 Rombos) y Configuración Base:**
+  * Todos los supervivientes comienzan la partida (Nivel Azul, `0 XP`) con **`maxActions = 3` y `actionsLeft = 3`** (subiendo a `4` al alcanzar Nivel Amarillo con `PLUS_ONE_ACTION`, y a `5` solo si desbloquea otra habilidad de `+1 Acción` en Naranja/Rojo).
+  * El HUD renderiza siempre **6 contenedores de rombo** (`[0, 1, 2, 3, 4, 5]`), pero **únicamente deben mostrarse iluminados/activos** tantos rombos como `actionsLeft` tenga el superviviente en ese momento (más `1` rombo diferenciado si tiene una acción gratuita específica sin usar, por ejemplo un superviviente Nivel 1 con `FREE_SEARCH` debe mostrar **4 rombos iluminados** —3 acciones base + 1 búsqueda gratuita— y **2 rombos apagados/vacíos**, nunca los 6 iluminados de inicio).
 * **Árbol de Habilidades Funcional (4 Niveles):** Cada superviviente posee un `SurvivorSkillTree` cuyas habilidades deben aplicarse activamente en la lógica de `GameStateService`, `BoardService` y `CombatService`:
   * **Azul (0-6 XP) — Habilidad Inicial Activa desde el inicio de la partida:**
     * `PLUS_ONE_TO_HIT` (*Tiradora*): Suma `+1` al resultado de cada dado lanzado (o reduce en 1 el valor `accuracy` necesario para impactar, mínimo `2+`).
@@ -575,7 +581,6 @@ export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
   ABOMINATION: { type: 'ABOMINATION', name: 'Abominación', maxHp: 3, actionsPerTurn: 1, minDamageRequired: 3, xpReward: 5, description: 'Monstruo imparable. Requiere daño 3 o Molotov.' }
 };
 
-
 export interface Zone {
   id: string;
   x: number;
@@ -584,6 +589,7 @@ export interface Zone {
   noiseTokens: number;
   hasObjective: boolean;
   isSpawnZone: boolean;
+  hasSpawned?: boolean; // Controla si una habitación BUILDING ya generó su oleada al abrirse
   connections: {
     targetZoneId: string;
     hasDoor: boolean;
@@ -660,6 +666,8 @@ export interface SupabaseGameRow {
   * Algoritmo BFS (Breadth-First Search) para calcular la ruta más corta hacia la zona con línea de visión a un superviviente o mayor cantidad de ruido.
   * Lógica de división de hordas si hay empate de rutas.
   * Generador de oleadas en los `SPAWN_ZONE` leyendo el `DangerLevel` global.
+* **Spawn de Edificios al Abrir Puertas (`BoardService` / `AiDirectorService`):** Al abrir una puerta hacia una zona `BUILDING`, calcular mediante BFS el grupo completo de zonas `BUILDING` conectadas sin puertas cerradas de por medio. Para cada zona del grupo con `!zone.hasSpawned`, invocar la aparición de zombis según el nivel de peligro más alto del equipo y marcar `zone.hasSpawned = true` (registrándolo también en el `GameSnapshot` para que la acción **Deshacer** pueda revertirlo).
+
 
 ### Fase 5: Condiciones de Victoria/Derrota y Persistencia
 * **Objetivo:** Añadir pantalla de inicio, selector de misiones (JSON estáticos) y guardado automático en `localStorage`.

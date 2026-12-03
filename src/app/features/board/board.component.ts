@@ -6,6 +6,7 @@ import type { Survivor, Zombie } from '../../core/models/entity.models';
 import type { ZombieType } from '../../core/models/game.models';
 import { BoardService } from '../../core/services/board.service';
 import { GameStateService } from '../../core/services/game-state.service';
+import { AiDirectorService } from '../../core/services/ai-director.service';
 
 @Component({
   selector: 'app-board',
@@ -16,6 +17,7 @@ import { GameStateService } from '../../core/services/game-state.service';
 export class BoardComponent {
   protected readonly state = inject(GameStateService);
   protected readonly boardService = inject(BoardService);
+  private readonly aiDirector = inject(AiDirectorService);
   protected readonly combat = inject(CombatService);
   protected readonly inspectedZombieId = signal<string | null>(null);
   readonly zoom = input(100);
@@ -165,7 +167,8 @@ export class BoardComponent {
     }
 
     if (this.isClosedDoorZone(zone.id) && this.canOpenDoors()) {
-      this.state.openDoor(zone.id);
+      const roomsToSpawn = this.state.openDoor(zone.id);
+      if (roomsToSpawn !== null) this.aiDirector.spawnBuildingRooms(roomsToSpawn);
     }
   }
 
