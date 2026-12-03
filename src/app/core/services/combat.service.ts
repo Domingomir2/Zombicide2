@@ -150,7 +150,9 @@ export class CombatService {
     } else if (damageDealt > 0) {
       this.state.zombies.update((zombies) =>
         zombies.map((candidate) =>
-          candidate.id === zombie.id ? { ...candidate, hp: remainingHp } : candidate,
+          candidate.id === zombie.id && candidate.zoneId === zombie.zoneId
+            ? { ...candidate, hp: remainingHp }
+            : candidate,
         ),
       );
     }
@@ -159,7 +161,7 @@ export class CombatService {
   }
 
   private resolveRangedHits(
-    zoneId: string,
+    targetZoneId: string,
     effectiveDamage: number,
     hits: number,
   ): { targetId: string | null; targetNames: string[]; killedTargets: string[]; damageDealt: number } {
@@ -170,7 +172,7 @@ export class CombatService {
 
     for (let hit = 0; hit < hits; hit += 1) {
       const survivor = this.state.survivors().find(
-        (candidate) => candidate.zoneId === zoneId && candidate.hp > 0,
+        (candidate) => candidate.zoneId === targetZoneId && candidate.hp > 0,
       );
       if (survivor) {
         targetId ??= survivor.id;
@@ -180,7 +182,7 @@ export class CombatService {
         continue;
       }
 
-      const target = this.findRangedZombieTarget(zoneId);
+      const target = this.findRangedZombieTarget(targetZoneId);
       if (!target) break;
 
       const stats = ZOMBIE_CATALOG[target.type];
@@ -192,11 +194,13 @@ export class CombatService {
       const remainingHp = target.hp - effectiveDamage;
       if (remainingHp <= 0) {
         killedTargets.push(stats.name);
-        this.removeZombie(target, this.state.activeSurvivorId());
+        this.removeZombie(target, this.state.activeSurvivorId(), targetZoneId);
       } else {
         this.state.zombies.update((zombies) =>
           zombies.map((candidate) =>
-            candidate.id === target.id ? { ...candidate, hp: remainingHp } : candidate,
+            candidate.id === target.id && candidate.zoneId === targetZoneId
+              ? { ...candidate, hp: remainingHp }
+              : candidate,
           ),
         );
       }
@@ -205,8 +209,10 @@ export class CombatService {
     return { targetId, targetNames, killedTargets, damageDealt };
   }
 
-  private findRangedZombieTarget(zoneId: string): Zombie | undefined {
-    const zombies = this.state.zombies().filter((zombie) => zombie.zoneId === zoneId);
+  private findRangedZombieTarget(targetZoneId: string): Zombie | undefined {
+    const zombies = this.state.zombies().filter(
+      (zombie) => zombie.zoneId === targetZoneId,
+    );
     for (const type of RANGED_TARGET_PRIORITY) {
       const target = zombies.find((zombie) => zombie.type === type);
       if (target) return target;
@@ -214,10 +220,17 @@ export class CombatService {
     return undefined;
   }
 
-  private removeZombie(zombie: Zombie, survivorId: string): void {
+  private removeZombie(
+    zombie: Zombie,
+    survivorId: string,
+    targetZoneId = zombie.zoneId,
+  ): void {
     const stats = ZOMBIE_CATALOG[zombie.type];
     this.state.zombies.update((zombies) =>
-      zombies.filter((candidate) => candidate.id !== zombie.id),
+      zombies.filter(
+        (candidate) =>
+          candidate.id !== zombie.id || candidate.zoneId !== targetZoneId,
+      ),
     );
     this.state.zombieStock.update((stock) => ({
       ...stock,

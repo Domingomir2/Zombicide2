@@ -118,6 +118,8 @@ Estructura recomendada dentro de `src/app/`:
   * **Combate a Distancia (`maxRange >= 1` - Prioridad de Blancos Clásica):** El jugador elige la **zona objetivo** en rango y LoS, pero **no elige el blanco individual**. Los impactos obtenidos se asignan automáticamente siguiendo el orden estricto de prioridad de Zombicide:
     1. **Otros Supervivientes** en la zona objetivo (fuego amigo; reciben 1 herida por impacto).
     2. **Caminantes (`WALKER`)** (y Corredores si comparten prioridad o según regla estándar: Caminantes -> Gordos/Abominaciones -> Corredores). *Orden exacto a implementar:* **Supervivientes -> Caminantes (`WALKER`) -> Gordos (`FATTY`) / Abominaciones (`ABOMINATION`) -> Corredores (`RUNNER`)**. (Si el arma no tiene `damage` suficiente para matar a un Gordo o Abominación, absorbe el impacto sin morir y detiene el daño a objetivos de menor prioridad).
+  * **Aislamiento de Zona en Combate (Sin desbordamiento entre zonas):** Todos los impactos generados en una acción de ataque (tanto cuerpo a cuerpo como a distancia) se aplican **exclusivamente** a los objetivos situados dentro de la `targetZoneId` seleccionada. Si el número de impactos obtenidos supera la cantidad de objetivos válidos en esa zona, **los impactos sobrantes se pierden**; nunca deben propagarse ni dañar a zombis o supervivientes de otras casillas.
+
 
 1. **Fase de Jugadores:** Se activan los supervivientes en el orden que el jugador elija.
    * *Acciones disponibles:* Moverse (coste `1 + zombis en zona`), Buscar (solo en edificios sin zombis, 1 vez por turno), Abrir Puerta (genera ruido y revela zombis dentro del edificio), Combate Cuerpo a Cuerpo, Combate a Distancia, Reorganizar Inventario, Hacer Ruido, Interactuar con Objetivo.
