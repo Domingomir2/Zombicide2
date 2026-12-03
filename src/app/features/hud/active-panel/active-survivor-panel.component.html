@@ -11,7 +11,12 @@
       }
     </div>
     <span class="action-pips" [attr.aria-label]="actionPipsLabel(state.activeSurvivor())">
-      @for (action of actionSlots; track action) { <i [class.ready]="action <= readyActionPips(state.activeSurvivor())"></i> }
+      @for (action of actionSlots; track action) {
+        <i
+          [class.ready]="action <= baseActionPips(state.activeSurvivor())"
+          [class.free]="action > baseActionPips(state.activeSurvivor()) && action <= readyActionPips(state.activeSurvivor())"
+        ></i>
+      }
     </span>
   </button>
 

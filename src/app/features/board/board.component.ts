@@ -6,6 +6,25 @@ import type { Survivor, Zombie } from '../../core/models/entity.models';
 import type { ZombieType } from '../../core/models/game.models';
 import { BoardService } from '../../core/services/board.service';
 import { GameStateService } from '../../core/services/game-state.service';
+import { AiDirectorService } from '../../core/services/ai-director.service';
+
+interface ZombieGroup {
+  type: ZombieType;
+  count: number;
+  zombies: Zombie[];
+}
+
+interface InspectedZombieGroup {
+  zoneId: string;
+  type: ZombieType;
+}
+
+const ZOMBIE_TYPE_ORDER: ZombieType[] = [
+  'WALKER',
+  'RUNNER',
+  'FATTY',
+  'ABOMINATION',
+];
 
 @Component({
   selector: 'app-board',
@@ -16,8 +35,9 @@ import { GameStateService } from '../../core/services/game-state.service';
 export class BoardComponent {
   protected readonly state = inject(GameStateService);
   protected readonly boardService = inject(BoardService);
+  private readonly aiDirector = inject(AiDirectorService);
   protected readonly combat = inject(CombatService);
-  protected readonly inspectedZombieId = signal<string | null>(null);
+  protected readonly inspectedZombieGroupKey = signal<InspectedZombieGroup | null>(null);
   readonly zoom = input(100);
   readonly survivorSelected = output<string>();
 
@@ -32,30 +52,64 @@ export class BoardComponent {
     this.survivorSelected.emit(survivor.id);
   }
 
-  protected zombieCountInZone(zoneId: string): number {
-    return this.state.zombies().filter((zombie) => zombie.zoneId === zoneId).length;
+  protected survivorTitle(survivor: Survivor): string {
+    const details = [`${survivor.hp}/${survivor.maxHp} HP`];
+    if (survivor.id === this.state.activeSurvivorId()) details.push('Turno activo');
+    const playerName = this.state.playerNameForSurvivor(survivor.id);
+    if (playerName) details.push(`Controla: ${playerName}`);
+    return `Inspeccionar a ${survivor.name} · ${details.join(' · ')}`;
   }
 
-  protected zombiesInZone(zoneId: string): Zombie[] {
-    return this.state.zombies().filter((zombie) => zombie.zoneId === zoneId);
+  protected zombieGroups(zoneId: string): ZombieGroup[] {
+    const zombiesByType = new Map<ZombieType, Zombie[]>();
+    for (const zombie of this.state.zombies()) {
+      if (zombie.zoneId !== zoneId) continue;
+      const group = zombiesByType.get(zombie.type) ?? [];
+      group.push(zombie);
+      zombiesByType.set(zombie.type, group);
+    }
+
+    return ZOMBIE_TYPE_ORDER.flatMap((type) => {
+      const zombies = zombiesByType.get(type);
+      return zombies ? [{ type, count: zombies.length, zombies }] : [];
+    });
+  }
+
+  protected noiseInZone(zoneId: string): number {
+    const zone = this.state.zones().find((candidate) => candidate.id === zoneId);
+    if (!zone) return 0;
+    return zone.noiseTokens + this.state.survivors().filter(
+      (survivor) => survivor.hp > 0 && survivor.zoneId === zoneId,
+    ).length;
   }
 
   protected zombieIcon(type: ZombieType): string {
     return { WALKER: 'C', RUNNER: 'R', FATTY: 'G', ABOMINATION: 'A' }[type];
   }
 
-  protected zombieTitle(zombie: Zombie): string {
-    const stats = ZOMBIE_CATALOG[zombie.type];
-    return `${stats.name} · ${zombie.hp}/${stats.maxHp} HP · ${stats.actionsPerTurn} acción(es) · Daño ${stats.minDamageRequired}+ · ${stats.xpReward} XP`;
+  protected zombieGroupTitle(group: ZombieGroup): string {
+    const stats = ZOMBIE_CATALOG[group.type];
+    const unitLabel = group.count === 1 ? 'zombi' : 'zombis';
+    return `${stats.name} · ${group.count} ${unitLabel} · ${stats.maxHp} HP · ${stats.actionsPerTurn} acción(es) · Daño ${stats.minDamageRequired}+ · ${stats.xpReward} XP`;
   }
 
-  protected inspectedZombie(): Zombie | null {
-    return this.state.zombies().find((zombie) => zombie.id === this.inspectedZombieId()) ?? null;
+  protected inspectedZombieGroup(): ZombieGroup | null {
+    const inspected = this.inspectedZombieGroupKey();
+    if (!inspected) return null;
+    const zone = this.state.zones().find((candidate) => candidate.id === inspected.zoneId);
+    if (!zone || this.isZoneUnrevealed(zone)) return null;
+    return this.zombieGroups(inspected.zoneId)
+      .find((group) => group.type === inspected.type) ?? null;
   }
 
   protected inspectedZombieStats() {
-    const zombie = this.inspectedZombie();
-    return zombie ? ZOMBIE_CATALOG[zombie.type] : null;
+    const group = this.inspectedZombieGroup();
+    return group ? ZOMBIE_CATALOG[group.type] : null;
+  }
+
+  protected isInspectedZombieGroup(zoneId: string, type: ZombieType): boolean {
+    const inspected = this.inspectedZombieGroupKey();
+    return inspected?.zoneId === zoneId && inspected.type === type;
   }
 
   protected attackZoneIds(): string[] {
@@ -66,31 +120,47 @@ export class BoardComponent {
     return this.state.canControlActiveSurvivor() && this.attackZoneIds().includes(zoneId);
   }
 
-  protected onZombieClick(event: MouseEvent, zombie: Zombie): void {
+  protected onZombieGroupClick(
+    event: MouseEvent,
+    zoneId: string,
+    group: ZombieGroup,
+  ): void {
     event.stopPropagation();
     const targeting = this.state.targetingMode();
 
-    if (targeting?.stage === 'ZOMBIE' && targeting.zoneId === zombie.zoneId) {
+    if (targeting?.stage === 'ZOMBIE' && targeting.zoneId === zoneId) {
       if (!this.state.canControlActiveSurvivor()) return;
-      const result = this.combat.resolveTargetedAttack(zombie.id);
+      const target = group.zombies[0];
+      if (!target) return;
+      const result = this.combat.resolveTargetedAttack(target.id);
       if (!result) {
         this.state.addCombatLog('No se pudo resolver el ataque; comprueba el arma y el objetivo.');
         return;
       }
 
-      this.logAttackResult(result);
+      this.combat.logAttackResult(result);
+      this.inspectedZombieGroupKey.set(null);
       return;
     }
 
-    this.inspectedZombieId.update((id) => id === zombie.id ? null : zombie.id);
+    this.inspectedZombieGroupKey.update((current) =>
+      current?.zoneId === zoneId && current.type === group.type
+        ? null
+        : { zoneId, type: group.type },
+    );
   }
 
   protected zoneLabel(zone: Zone): string {
+    if (this.isZoneUnrevealed(zone)) return 'EDIFICIO SIN EXPLORAR';
     if (zone.isSpawnZone) return 'APARICIÓN';
     if (zone.type === 'EXIT') return 'SALIDA';
     if (zone.type === 'BUILDING') return 'EDIFICIO';
     if (zone.hasObjective) return 'OBJETIVO';
     return 'CALLE';
+  }
+
+  protected isZoneUnrevealed(zone: Zone): boolean {
+    return zone.type === 'BUILDING' && zone.isRevealed !== true;
   }
 
   protected isValidMovementZone(zoneId: string): boolean {
@@ -143,7 +213,10 @@ export class BoardComponent {
         this.state.addCombatLog(`Zona ${zone.id.replace('z-', '')} seleccionada. Elige un zombi.`);
       } else if (selectedTargeting?.stage === 'RESOLVE') {
         const result = this.combat.resolveTargetedAttack();
-        if (result) this.logAttackResult(result);
+        if (result) {
+          this.combat.logAttackResult(result);
+          this.inspectedZombieGroupKey.set(null);
+        }
         else this.state.addCombatLog('No se pudo resolver el ataque; comprueba el arma y el objetivo.');
       }
       return;
@@ -161,23 +234,9 @@ export class BoardComponent {
     }
 
     if (this.isClosedDoorZone(zone.id) && this.canOpenDoors()) {
-      this.state.openDoor(zone.id);
+      const roomsToSpawn = this.state.openDoor(zone.id);
+      if (roomsToSpawn !== null) this.aiDirector.spawnBuildingRooms(roomsToSpawn);
     }
   }
 
-  private logAttackResult(result: NonNullable<ReturnType<CombatService['resolveTargetedAttack']>>): void {
-    const impact = result.damageDealt > 0
-      ? `${result.damageDealt} de daño${result.killedTargets.length ? `; eliminado(s): ${result.killedTargets.join(', ')}` : ''}.`
-      : result.hits > 0
-        ? 'Sin daño; el objetivo absorbe los impactos.'
-        : 'Ningún dado alcanzó la precisión necesaria.';
-    const reroll = result.reroll
-      ? ` | Suerte repite [${result.reroll.failed.join(', ')}] -> [${result.reroll.results.join(', ')}]`
-      : '';
-    const dice = `Tirada: [${result.initialRoll.join(', ')}]${reroll} | Total: ${result.hits} ${result.hits === 1 ? 'impacto' : 'impactos'}.`;
-    this.state.addCombatLog(
-      `${result.targetName}: ${dice} ${impact}`,
-    );
-    this.inspectedZombieId.set(null);
-  }
 }

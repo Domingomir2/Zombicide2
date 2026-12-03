@@ -9,15 +9,27 @@
     >
       <header>
         <div>
-          <span>{{ pendingWeapon() ? 'Arma encontrada / sin coste adicional' : 'Gestión de equipo / 1 acción' }}</span>
+          <span>
+            @if (state.isFreeInventoryReorg() || pendingWeapon()) {
+              Gestión de equipo / búsqueda
+            } @else {
+              Gestión de equipo / 1 acción
+            }
+          </span>
           <h2 id="inventory-title">Inventario de {{ state.activeSurvivor().name }}</h2>
         </div>
         <button type="button" class="close-button" aria-label="Cerrar" (click)="requestClose()">×</button>
       </header>
 
+      @if (state.isFreeInventoryReorg() || pendingWeapon()) {
+        <p class="inventory-free-notice">Reorganización gratuita por búsqueda (0 acciones)</p>
+      }
+
       <p class="inventory-help">
         @if (pendingWeapon()) {
           El arma encontrada está temporalmente fuera de los huecos. Asígnala intercambiando espacios o descártala; esta gestión forma parte de la búsqueda.
+        } @else if (state.isFreeInventoryReorg()) {
+          El objeto encontrado ya está en tu inventario. Puedes reorganizarlo o descartar objetos antes de continuar, sin gastar acciones.
         } @else {
           Selecciona dos espacios para intercambiar. Puedes descartar un objeto antes de confirmar.
         }
@@ -86,13 +98,19 @@
           Descartar seleccionado
         </button>
         <div>
-          @if (pendingWeapon()) {
+          @if (state.isFreeInventoryReorg() || pendingWeapon()) {
             <button type="button" class="cancel-button" (click)="undoPendingSearch()">Deshacer búsqueda</button>
           } @else {
             <button type="button" class="cancel-button" (click)="requestClose()">Cancelar</button>
           }
           <button type="button" class="confirm-button" [disabled]="!canConfirm()" (click)="confirm()">
-            {{ pendingWeapon() ? 'Confirmar asignación' : 'Confirmar · gastar 1 acción' }}
+            {{
+              pendingWeapon()
+                ? 'Confirmar asignación'
+                : state.isFreeInventoryReorg()
+                  ? 'Confirmar · 0 acciones'
+                  : 'Confirmar · gastar 1 acción'
+            }}
           </button>
         </div>
       </footer>

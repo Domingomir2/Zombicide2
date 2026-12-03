@@ -48,10 +48,16 @@ Estructura recomendada dentro de `src/app/`:
 * **Tipos de Zona:** Calle (`STREET`), Edificio (`BUILDING`), Puerta (`DOOR` - cerrada/abierta), Punto de Aparición (`SPAWN_ZONE`), Objetivo (`OBJECTIVE`), Salida (`EXIT`).
 * **Movimiento y Ataque Ortogonal Estricto:** Todas las adyacencias, cálculos de distancia, movimientos y ataques (tanto cuerpo a cuerpo como a distancia) son **estrictamente ortogonales** (Norte, Sur, Este, Oeste). **Está prohibido moverse o atacar en diagonal.**
 * **Línea de Visión (LoS):** En calles es infinita en línea recta ortogonal; dentro de edificios solo alcanza a la zona adyacente ortogonal si hay una puerta abierta.
+* **Niebla de Guerra y Revelación de Edificios / Habitaciones (`Fog of War`):**
+  * **Estado de Visibilidad (`isRevealed` / `hasSpawned`):** Todas las zonas de tipo `BUILDING` comienzan cubiertas por **Niebla de Guerra** (`isRevealed: false`, `hasSpawned: false`), salvo aquellas donde inicien supervivientes. Mientras una zona tenga `isRevealed === false`, el tablero (`BoardComponent`) oculta visualmente su contenido interior (zombis, fichas de objetivo o detalles internos) bajo una capa oscura de niebla con icono de zona inexplorada.
+  * **Apertura de Puerta Perimetral (Calle -> Edificio):** Al abrir una puerta exterior hacia un edificio (`STREET` -> `BUILDING`), se **descubren todas las casillas `BUILDING` que componen ese edificio completo** (`isRevealed = true`), disipando la niebla de guerra de todo el inmueble. Además, se ejecuta un recorrido BFS desde la sala de entrada para localizar **todas las habitaciones conectadas mediante pasos abiertos o puertas abiertas** (`isDoorOpen === true` o sin puerta) cuyo `hasSpawned === false`, generando en cada una de ellas su carta de aparición de zombis (`AiDirectorService`) y marcándolas con `hasSpawned = true`.
+  * **Apertura de Puerta Interior (Habitación -> Habitación):** Al abrir una puerta cerrada dentro de un edificio (`BUILDING` -> `BUILDING`), se aplica exactamente la misma regla: se revelan (`isRevealed = true`) las habitaciones recién conectadas al otro lado de la puerta y, por cada habitación del grupo conectado sin puertas cerradas de por medio cuyo `hasSpawned === false`, se generan zombis según el `DangerLevel` global y se marca `hasSpawned = true`.
 
 ### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
 * El jugador controla de **2 a 4 supervivientes**.
-* **Indicador Visual de Acciones (6 Rombos):** En el HUD (tanto en las tarjetas laterales de equipo como en el panel activo), el indicador de acciones disponibles debe renderizar **6 rombos** (`maxActionsDisplay = 6`) para soportar personajes que superen las 4 acciones base mediante habilidades pasivas o acciones gratuitas específicas.
+* **Indicador Visual de Acciones (6 Rombos) y Configuración Base:**
+  * Todos los supervivientes comienzan la partida (Nivel Azul, `0 XP`) con **`maxActions = 3` y `actionsLeft = 3`** (subiendo a `4` al alcanzar Nivel Amarillo con `PLUS_ONE_ACTION`, y a `5` solo si desbloquea otra habilidad de `+1 Acción` en Naranja/Rojo).
+  * El HUD renderiza siempre **6 contenedores de rombo** (`[0, 1, 2, 3, 4, 5]`), pero **únicamente deben mostrarse iluminados/activos** tantos rombos como `actionsLeft` tenga el superviviente en ese momento (más `1` rombo diferenciado si tiene una acción gratuita específica sin usar, por ejemplo un superviviente Nivel 1 con `FREE_SEARCH` debe mostrar **4 rombos iluminados** —3 acciones base + 1 búsqueda gratuita— y **2 rombos apagados/vacíos**, nunca los 6 iluminados de inicio).
 * **Árbol de Habilidades Funcional (4 Niveles):** Cada superviviente posee un `SurvivorSkillTree` cuyas habilidades deben aplicarse activamente en la lógica de `GameStateService`, `BoardService` y `CombatService`:
   * **Azul (0-6 XP) — Habilidad Inicial Activa desde el inicio de la partida:**
     * `PLUS_ONE_TO_HIT` (*Tiradora*): Suma `+1` al resultado de cada dado lanzado (o reduce en 1 el valor `accuracy` necesario para impactar, mínimo `2+`).
@@ -84,7 +90,7 @@ Estructura recomendada dentro de `src/app/`:
   * **Empezar de 0 (Estándar):** El superviviente inicia la misión en Nivel Azul (`0 XP`), sin habilidades adicionales desbloqueadas y con su equipo básico inicial.
   * **Conservar Progreso (Campaña):** Si existe un perfil guardado de ese superviviente (en `localStorage` bajo `dead_sector_survivor_roster` o vinculado al usuario en Supabase), conserva su **XP acumulada**, **Nivel de Peligro**, **Habilidades desbloqueadas (`unlockedSkills`)**, `maxActions` y su **inventario (`equipped` y `backpack`)** de misiones anteriores.
   * *Equilibrio automático:* Al conservar un superviviente de nivel alto, la **Regla de Oro de Zombicide** aplica desde el turno 1, haciendo que las zonas de aparición generen zombis acordes al nivel más alto del equipo.
-
+  * **Escalado Adaptativo de Fichas en el Tablero (`BoardComponent`):** Cuando **2 o más supervivientes** coinciden en la misma casilla (`zoneId`), sus fichas visuales deben reducir automáticamente su tamaño (aplicando una clase CSS dinámica como `.survivor-token--compact` o `.survivor-token--crowded`) y distribuirse en una mini-cuadrícula o fila flexible (`flex-wrap`) para que todos los actores de la zona (supervivientes y grupos de zombis) sean claramente visibles, distinguibles y clicables sin solaparse ni salirse de los bordes de la casilla.
 
 ### 3.3. Entidades Zombis
 1. **Caminante (Walker):** 1 acción, 1 HP (Daño 1 para matar), 1 XP.
@@ -92,40 +98,48 @@ Estructura recomendada dentro de `src/app/`:
 3. **Gordo (Fatty):** 1 acción, 2 HP (requiere arma de Daño 2+), 1 XP.
 4. **Abominación (Abomination):** 1 acción, 3 HP (requiere Daño 3 o Cóctel Molotov), 5 XP.
 
-* **Distinción Visual e Inspección:** En cada zona del tablero, los zombis deben agruparse o mostrarse con iconos/badges distintos según su `ZombieType` (indicando cantidad por tipo). Al hacer hover o clic sobre un zombi (o su icono en el tablero), se debe mostrar un panel o tooltip con sus estadísticas actuales (HP, Acciones, Daño requerido para matarlo y XP que otorga).
+* **Agrupación Visual por Tipo y Contador en Casillas:** Dentro de cada zona del tablero (`BoardComponent`), las fichas de zombis **deben agruparse por `ZombieType`** (`WALKER`, `RUNNER`, `FATTY`, `ABOMINATION`), mostrando como máximo **1 única ficha/badge por cada tipo presente en la casilla** acompañada de un **contador numérico destacado** cuando haya más de 1 unidad de ese tipo (ej. `x4` o badge `4` sobre el icono del Caminante). Al hacer hover o clic sobre el grupo/ficha, se muestra el tooltip con las estadísticas de ese tipo de zombi (`ZOMBIE_CATALOG`) y el total acumulado en la casilla.
+
+* **Identificadores Únicos por Instancia (`UUID` / `crypto.randomUUID()`):** Cada zombi generado (tanto al inicio de la partida como durante las oleadas de *Spawn* en `AiDirectorService`) **debe recibir un `id` estrictamente único** generado mediante `crypto.randomUUID()` (o un prefijo + contador incremental + índice de bucle), garantizando que nunca existan dos zombis con el mismo `id` en el array `zombies()` ni claves duplicadas en los bucles `@for` de Angular (`NG0955`).
+
 
 ### 3.4. Estructura del Turno (Detalle de Reglas y Acciones)
-* **Búsqueda con Inventario Lleno (Descarte / Reorganización):** Al ejecutar **Buscar** en un edificio sin zombis y robar una carta (`Weapon`), si tanto las 2 manos (`equipped`) como los 3 huecos de mochila (`backpack`) están llenos, se muestra un modal de **"Carta Encontrada (Inventario Lleno)"**. Desde ahí el jugador puede:
-  * Equipar o guardar la nueva carta descartando una existente (o usándola inmediatamente si es un consumible), o
-  * Descartar directamente la carta recién encontrada sin perder su efecto de búsqueda.
+* **Búsqueda y Reorganización Gratuita Inmediata:** Al ejecutar la acción **Buscar** en un edificio sin zombis y robar una carta (`Weapon`):
+  * **Auto-equipamiento inicial:** Si el superviviente tiene algún hueco libre (`null`) en sus manos (`equipped[0]` o `equipped[1]`), el objeto se coloca inicialmente ahí; si ambas manos están llenas y hay hueco en la mochila (`backpack`), pasa al primer hueco disponible de `backpack`.
+  * **Reorganización Gratuita al Encontrar Objeto:** Siempre que se encuentre un objeto al buscar (tanto si había hueco libre como si el inventario estaba lleno), se ofrece al jugador la opción de **reorganizar libremente su propio inventario (`equipped` y `backpack`) o descartar objetos de forma totalmente gratuita (0 acciones adicionales)** antes de continuar, ya que el coste de la acción de Buscar ya fue abonado (o cubierto por `FREE_SEARCH`). Si el inventario estaba completamente lleno (2 manos + 3 mochila), se abre directamente el modal de **"Carta Encontrada (Inventario Lleno)"** para elegir qué objeto descartar, usar o intercambiar por el recién encontrado sin coste extra.
 * **Intercambiar Objetos entre Supervivientes (1 Acción):** Si el superviviente activo comparte la **misma zona** (`zoneId`) con otro superviviente, se habilita el botón **"Intercambiar"** en el HUD. Al pulsarlo, se abre una vista dual con los inventarios (`equipped` y `backpack`) de ambos supervivientes, permitiendo mover y reorganizar libremente objetos entre los dos por el coste de **1 única acción** para el superviviente activo al confirmar.
-
-* **Auto-equipar al Buscar:** Al ejecutar la acción **Buscar** en un edificio sin zombis y obtener un arma (`Weapon`), el sistema debe comprobar si el superviviente tiene algún hueco libre (`null`) en sus manos (`equipped` o `equipped`). Si hay espacio libre, se equipa automáticamente en el primer hueco disponible sin gastar acciones adicionales; solo si ambas manos están llenas pasa a la mochila (`backpack`) o abre el modal de inventario si también está llena.
 * **Deshacer Acciones (Undo paso a paso):** Durante la **Fase de Jugadores**, el jugador dispone de un botón **"Deshacer Acción"** en el HUD que revierte las acciones realizadas **una a una en orden inverso** (LIFO) dentro del turno actual (movimientos, apertura de puertas, ataques, reorganización de inventario, búsquedas, ruido). El historial de deshacer se limpia automáticamente al finalizar la Fase de Jugadores e iniciar la Fase de Zombis.
-
 * **Coste de Movimiento y Escape:** Moverse a una zona adyacente ortogonal cuesta **1 acción base**, más **1 acción adicional por cada zombi presente en la zona de origen** (ej. salir de una casilla con 2 zombis cuesta `1 + 2 = 3 acciones`). Si el superviviente no tiene `actionsLeft` suficientes para cubrir el coste total, no puede abandonar la zona.
 * **Reorganizar Inventario e Inspección de Equipo (1 Acción):**
   * Abre un modal o panel en el HUD que permite intercambiar libremente armas entre los 2 huecos de mano (`equipped`) y los 3 huecos de mochila (`backpack`), así como descartar objetos. Toda la reorganización realizada en esa ventana consume **1 única acción** al confirmar.
   * **Tooltip de Armas/Objetos:** Tanto en los huecos equipados como al hacer hover/posicionarse sobre cualquier objeto de la mochila (`backpack`), se debe mostrar un tooltip o panel de detalle con todas sus estadísticas (`range`, `dice`, `accuracy`, `damage`, `isNoisy`, `canOpenDoors`).
 * **Reglas de Combate y Prioridad de Blancos:**
-* **Habilidad Suerte (`LUCKY_REROLL`):** Cuando un superviviente con `LUCKY_REROLL` realiza un ataque (cuerpo a cuerpo o a distancia), el `CombatService` evalúa los dados iniciales contra `effectiveAccuracy`. Si existen dados fallidos (`roll < effectiveAccuracy`), vuelve a lanzar automáticamente una única vez todos los dados fallidos, suma los nuevos éxitos al total de impactos y registra tanto la tirada inicial como la repetición por Suerte en el `combatLog`.
-* **Cálculo de Daño Efectivo (`effectiveDamage`):** Antes de resolver los impactos en `CombatService`, se calcula `effectiveDamage = weapon.damage + (hasSkill('PLUS_ONE_DAMAGE') ? 1 : 0)`.
-  * Para eliminar a un objetivo, debe cumplirse `effectiveDamage >= ZOMBIE_CATALOG[zombie.type].minDamageRequired` (1 para Walker/Runner, 2 para Fatty, 3 para Abomination).
-  * Así, un arma base de Daño 1 usada por un superviviente con `PLUS_ONE_DAMAGE` alcanza **Daño 2**, permitiéndole eliminar Gordos (`FATTY`) con cada dado exitoso.
+  * **Habilidad Suerte (`LUCKY_REROLL`):** Cuando un superviviente con `LUCKY_REROLL` realiza un ataque (cuerpo a cuerpo o a distancia), el `CombatService` evalúa los dados iniciales contra `effectiveAccuracy`. Si existen dados fallidos (`roll < effectiveAccuracy`), vuelve a lanzar automáticamente una única vez todos los dados fallidos, suma los nuevos éxitos al total de impactos y registra tanto la tirada inicial como la repetición por Suerte en el `combatLog`.
+  * **Cálculo de Daño Efectivo (`effectiveDamage`):** Antes de resolver los impactos en `CombatService`, se calcula `effectiveDamage = weapon.damage + (hasSkill('PLUS_ONE_DAMAGE') ? 1 : 0)`. Para eliminar a un objetivo debe cumplirse `effectiveDamage >= ZOMBIE_CATALOG[zombie.type].minDamageRequired` (1 para Walker/Runner, 2 para Fatty, 3 para Abomination).
+  * **1 Dado Exitoso = Máximo 1 Objetivo Eliminado:** Cada dado que iguale o supere `effectiveAccuracy` genera **1 único golpe** capaz de eliminar como máximo a **1 sola entidad objetivo**. El exceso de daño de un arma (ej. Daño 2 contra Caminantes de 1 HP) nunca se reparte ni elimina a un segundo zombi.
   * **No acumulación entre dados:** Si `effectiveDamage < minDamageRequired` (ej. Daño 2 contra una Abominación que requiere 3), el objetivo no muere ni pierde HP residual entre turnos, pero en combate a distancia absorbe los impactos y detiene el daño hacia objetivos de menor prioridad.
   * **Alcance (Rango):** Al seleccionar un arma equipada y pulsar "Atacar", el tablero resalta las zonas válidas ortogonales según el `range: [min, max]` del arma y la Línea de Visión (LoS).
-  * **Combate Cuerpo a Cuerpo (`range: [0, 0]`):** El jugador puede elegir manualmente a qué zombi específico de su zona dirigir los impactos.
-  * **Combate a Distancia (`maxRange >= 1` - Prioridad de Blancos Clásica):** El jugador elige la **zona objetivo** en rango y LoS, pero **no elige el blanco individual**. Los impactos obtenidos se asignan automáticamente siguiendo el orden estricto de prioridad de Zombicide:
+  * **Combate Cuerpo a Cuerpo (`range: [0, 0]` — Sin selección de casilla y auto-selección):** Al pulsar atacar con un arma cuerpo a cuerpo (`weapon.range[1] === 0`), **nunca se activa el selector de zona del tablero ni se mezcla el rango de otras armas equipadas en la otra mano**. La zona objetivo es automáticamente `survivor.zoneId`:
+    * Si en `survivor.zoneId` hay **1 único zombi** o varios zombis pero todos del **mismo `ZombieType`** (ej. 2 Caminantes), no se pide selección de objetivo: se selecciona automáticamente y ejecuta el ataque al instante.
+    * Únicamente cuando existan **2 o más zombis de distinto tipo** en `survivor.zoneId` (ej. un Caminante y un Gordo), se muestra el selector de blanco de esa misma casilla.
+  * **Combate a Distancia (`maxRange >= 1` - Prioridad de Blancos Clásica):** El jugador elige la **zona objetivo** en rango y LoS, pero **no elige el blanco individual**. Los impactos obtenidos se asignan automáticamente siguiendo este orden estricto:
     1. **Otros Supervivientes** en la zona objetivo (fuego amigo; reciben 1 herida por impacto).
-    2. **Caminantes (`WALKER`)** (y Corredores si comparten prioridad o según regla estándar: Caminantes -> Gordos/Abominaciones -> Corredores). *Orden exacto a implementar:* **Supervivientes -> Caminantes (`WALKER`) -> Gordos (`FATTY`) / Abominaciones (`ABOMINATION`) -> Corredores (`RUNNER`)**. (Si el arma no tiene `damage` suficiente para matar a un Gordo o Abominación, absorbe el impacto sin morir y detiene el daño a objetivos de menor prioridad).
+    2. **Caminantes (`WALKER`)**.
+    3. **Gordos (`FATTY`) / Abominaciones (`ABOMINATION`)** (si el arma no tiene `effectiveDamage` suficiente, absorbe el impacto sin morir y detiene el daño a objetivos de menor prioridad).
+    4. **Corredores (`RUNNER`)**.
+  * **Aislamiento de Zona en Combate (Sin desbordamiento entre zonas):** Todos los impactos generados en una acción de ataque se aplican **exclusivamente** a los objetivos situados dentro de la `targetZoneId` seleccionada. Si los impactos superan los objetivos válidos en esa zona, **los impactos sobrantes se pierden** y nunca afectan a otras casillas.
 
 1. **Fase de Jugadores:** Se activan los supervivientes en el orden que el jugador elija.
    * *Acciones disponibles:* Moverse (coste `1 + zombis en zona`), Buscar (solo en edificios sin zombis, 1 vez por turno), Abrir Puerta (genera ruido y revela zombis dentro del edificio), Combate Cuerpo a Cuerpo, Combate a Distancia, Reorganizar Inventario, Hacer Ruido, Interactuar con Objetivo.
 2. **Fase de Zombis:**
-   * **Activación:** Todos los zombis atacan (si están en la misma zona que un superviviente, hacen 1 herida automática) o se mueven 1 zona ortogonal hacia el superviviente visible o hacia la zona con más **Fichas de Ruido**. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
+   * **Cálculo de Ruido Total por Zona:** El nivel de ruido efectivo de cualquier casilla es la suma de sus fichas de ruido acumuladas más **1 punto de ruido por cada superviviente vivo presente en esa casilla** (`totalNoise(zone) = zone.noiseTokens + aliveSurvivorsInZone.length`).
+   * **Activación:** Todos los zombis realizan primero su **1.ª Activación** (atacan si comparten zona con un superviviente, o se mueven 1 zona ortogonal hacia el superviviente visible con más ruido o, si no ven a ninguno, hacia la zona del tablero con mayor `totalNoise`). A continuación, **únicamente los zombis de tipo `RUNNER` (Corredor)** realizan una **2.ª Activación individual** (volviendo a evaluar si atacan en su nueva zona o se mueven 1 zona más), sin arrastrar ni reactivar a otros zombis (`WALKER`, `FATTY`, `ABOMINATION`) que compartan casilla con ellos. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
    * **Aparición (Spawn):** Por cada `SPAWN_ZONE`, se roba una carta de aparición que genera zombis según el color del nivel de peligro más alto del equipo.
-3. **Fase Final:** Se limpian las fichas de ruido y comienza el siguiente turno.
-
+   * **Reparto de Heridas entre Múltiples Supervivientes:**
+     * Cuando uno o varios zombis atacan en una zona donde solo hay **1 superviviente vivo**, las heridas se aplican automáticamente a ese superviviente.
+     * Cuando se producen heridas en una zona donde hay **2 o más supervivientes vivos** (ya sea durante la **Fase de Zombis** o por fuego amigo en combate a distancia) y la suma total de heridas no supera la salud combinada de todos los presentes (en cuyo caso todos mueren directamente sin necesidad de elegir), el juego pausa la secuencia y abre un **Modal de Asignación de Daño (`PendingDamageAssignment`)**.
+     * En este modal, el jugador puede distribuir libremente cada punto de daño (`1` a `totalDamage`) entre los supervivientes vivos de esa zona mediante botones `+` / `-` hasta asignar el 100% del daño pendiente. Al confirmar, se aplican las heridas, se actualiza `stats.damageTaken`, se verifica si alguno muere (`hp <= 0` -> `DEFEAT` en modo hardcore) y se reanuda el flujo de la Fase de Zombis y la sincronización con Supabase.
+3. **Fase Final:** Se limpian las fichas de ruido (`zone.noiseTokens = 0`), manteniendo intacto el ruido inherente (+1 por superviviente vivo) de cada casilla, y comienza el siguiente turno.
 
 ### Fase 3.5: Gestión de Inventario, Reglas Tácticas de Movimiento/Combate e Inspección
 * **Objetivo:** Implementar las restricciones tácticas de movimiento, prioridad de blancos a distancia, ortogonalidad estricta e inspección de items/zombis.
@@ -133,12 +147,12 @@ Estructura recomendada dentro de `src/app/`:
   1. **Ortogonalidad y Coste de Escape (`BoardService`):** Asegurar que `getValidMoveZones`, `getValidAttackZones`, `hasLineOfSight` y el pathfinding solo evalúen conexiones ortogonales (`dx === 0 || dy === 0`). Calcular el coste de movimiento como `1 + zombiesInCurrentZone` y bloquear el movimiento si `survivor.actionsLeft < moveCost`.
   2. **Prioridad de Blancos a Distancia (`CombatService`):** En ataques con `range[1] > 0`, resolver los impactos automáticamente en el orden: `Survivor` -> `WALKER` -> `FATTY` / `ABOMINATION` -> `RUNNER`. Mantener la selección manual de zombi solo para ataques cuerpo a cuerpo (`range[1] === 0`).
   3. **Inventario y Tooltips de Armas (`features/hud/`):** Implementar el modal de reorganización (1 acción al confirmar) y añadir tooltips detallados al pasar el cursor sobre cualquier arma en `equipped` o `backpack` mostrando rango, dados, precisión, daño, ruido y apertura de puertas.
-  4. **Visualización e Info de Zombis (`BoardComponent`):** Renderizar fichas diferenciadas por `ZombieType` dentro de cada zona y habilitar un tooltip/panel leyendo `ZOMBIE_CATALOG`.
+  4. **Agrupación Visual e Info de Zombis (`BoardComponent`):** Agrupar los zombis de cada zona por `ZombieType` (renderizando una sola ficha/icono por tipo presente con su contador `xN`, trackeado por `group.type` en el `@for`) y habilitar el tooltip/panel leyendo `ZOMBIE_CATALOG`.
 
 ### Fase 3.6: Auto-equipamiento en Búsqueda e Historial de Deshacer (Undo)
 * **Objetivo:** Agilizar la gestión de equipo tras buscar y permitir revertir errores tácticos paso a paso durante el turno del jugador.
 * **Tareas:**
-  1. **Auto-equipamiento (`GameStateService` / `CombatService`):** Al resolver la acción `search()`, verificar `equipped.findIndex(slot => slot === null)`. Si existe índice válido (`0` o `1`), asignar ahí la carta robada; de lo contrario, buscar hueco en `backpack` o disparar el modal de descarte/intercambio.
+  1. **Auto-equipamiento y Reorganización Gratuita tras Buscar (`GameStateService` / `features/hud/`):** Al resolver `search()` y encontrar un objeto, colocarlo en el primer hueco libre (`equipped` -> `backpack`) si existe y abrir automáticamente el modal de inventario en modo **Reorganización Gratuita (`freeReorganizeAfterSearch = true`)** (o el modal de inventario lleno si no hay huecos), permitiendo intercambiar objetos entre manos y mochila o descartar sin consumir `actionsLeft` adicionales al confirmar.
   2. **Pila de Deshacer (`GameStateService`):** Mantener un Signal `actionHistory = signal<GameSnapshot[]>([])`. Antes de ejecutar cada acción válida del jugador, clonar de forma inmutable el estado relevante (`structuredClone`) y apilarlo. Implementar `undoLastAction()` para restaurar el último snapshot y actualizar el log. Vaciar `actionHistory` al pasar a la Fase de Zombis.
   3. **Botón en el HUD (`features/hud/`):** Añadir el botón "Deshacer" deshabilitado cuando `actionHistory().length === 0` o fuera de la Fase de Jugadores, mostrando en su tooltip qué acción se va a revertir.
 
@@ -570,7 +584,6 @@ export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
   ABOMINATION: { type: 'ABOMINATION', name: 'Abominación', maxHp: 3, actionsPerTurn: 1, minDamageRequired: 3, xpReward: 5, description: 'Monstruo imparable. Requiere daño 3 o Molotov.' }
 };
 
-
 export interface Zone {
   id: string;
   x: number;
@@ -579,6 +592,8 @@ export interface Zone {
   noiseTokens: number;
   hasObjective: boolean;
   isSpawnZone: boolean;
+  isRevealed?: boolean; // Controla la Niebla de Guerra en zonas BUILDING (false = oculto)
+  hasSpawned?: boolean; // Controla si la habitación ya generó su oleada al abrirse
   connections: {
     targetZoneId: string;
     hasDoor: boolean;
@@ -619,6 +634,14 @@ export interface PersistedGameState extends GameSnapshot {
   activeSurvivorId: string;
 }
 
+export interface PendingDamageAssignment {
+  zoneId: string;
+  totalDamage: number;
+  sourceDescription: string; // ej. "Ataque de 2 Caminantes en Zona B2"
+  eligibleSurvivorIds: string[];
+  allocations: Record<string, number>; // survivorId -> heridas asignadas
+}
+
 export interface SupabaseGameRow {
   id?: string;
   room_code: string;
@@ -641,6 +664,8 @@ export interface SupabaseGameRow {
 ### Fase 2: Renderizado del Tablero y Movimiento
 * **Objetivo:** Crear el componente `BoardComponent` usando CSS Grid.
 * **Mecánica:** Al seleccionar un superviviente, resaltar las zonas adyacentes válidas (sin muros ni puertas cerradas). Permitir moverse gastando 1 acción. Implementar acción de "Abrir Puerta" si tiene un arma adecuada.
+* **Escalado Dinámico por Ocupación de Casilla (`BoardComponent`):** Si `survivorsInZone.length >= 2`, aplicar una escala compacta a las fichas de los supervivientes de esa zona (ej. reduciendo dimensiones, fuente e icono un ~25-35%, y usando iniciales o nombre abreviado si hay 3-4 juntos) para mantener la legibilidad completa de todos los actores en la celda.
+
 
 ### Fase 3: Sistema de Combate y Búsqueda
 * **Objetivo:** Implementar `CombatService` y el mazo de cartas de equipo.
@@ -652,9 +677,16 @@ export interface SupabaseGameRow {
 ### Fase 4: Inteligencia Artificial de Zombis y Spawn
 * **Objetivo:** Implementar `AiDirectorService` para ejecutar la Fase de Zombis automáticamente con animaciones/retardos (`async/await` de 500ms entre pasos para legibilidad).
 * **Mecánica:**
-  * Algoritmo BFS (Breadth-First Search) para calcular la ruta más corta hacia la zona con línea de visión a un superviviente o mayor cantidad de ruido.
+  * Algoritmo BFS (Breadth-First Search) para calcular la ruta más corta hacia la zona con línea de visión a un superviviente o mayor cantidad de **ruido total (`zone.noiseTokens + supervivientes vivos en esa zona`)**, de modo que cada ficha de superviviente actúe siempre como fuente base de ruido (+1).
   * Lógica de división de hordas si hay empate de rutas.
   * Generador de oleadas en los `SPAWN_ZONE` leyendo el `DangerLevel` global.
+* **Niebla de Guerra y Spawn de Edificios (`BoardComponent`, `BoardService` y `AiDirectorService`):**
+  * Renderizar niebla de guerra visual sobre las zonas `BUILDING` con `!zone.isRevealed` ocultando zombis y objetivos internos hasta que se abra una puerta hacia ellas.
+  * Al abrir una puerta perimetral, marcar `isRevealed = true` en todas las casillas del edificio completo; al abrir una puerta interior, marcar `isRevealed = true` en las salas conectadas al otro lado. En ambos casos, generar zombis en cada habitación conectada por paso abierto o puerta abierta (`isDoorOpen === true`) que tenga `!zone.hasSpawned` y marcar `hasSpawned = true`.
+* **Reparto Interactivo de Heridas (`AiDirectorService`, `GameStateService` y `features/hud/`):**
+    * Durante la ejecución de `AiDirectorService` (usando promesas `await waitForDamageAllocation(...)`), si una zona con `>= 2` supervivientes vivos recibe `D` heridas y `D < sum(hp)` de esos supervivientes, activar el Signal `pendingDamage = signal<PendingDamageAssignment | null>(null)` en `GameStateService`.
+    * Renderizar un modal táctico mostrando los supervivientes de esa casilla, sus puntos de vida actuales (`hp / maxHp`), controles `+` / `-` para repartir exactamente `D` heridas y un botón **Confirmar Daño** (habilitado solo cuando `asignadas === D`) que resuelva la promesa y continúe la activación de zombis.
+
 
 ### Fase 5: Condiciones de Victoria/Derrota y Persistencia
 * **Objetivo:** Añadir pantalla de inicio, selector de misiones (JSON estáticos) y guardado automático en `localStorage`.
@@ -690,7 +722,7 @@ export interface SupabaseGameRow {
        * **⭐ Conservar Progreso** (muestra su XP, nivel, habilidades y armas guardadas desde la nube).
      * **Sincronización en Sala:** Al elegir una opción, aplicar los datos al `Survivor` correspondiente y sincronizar el estado de la sala (`update_game_state`) para que el resto de jugadores vea su nivel real antes de empezar.
   10. **Barra de Progreso de Experiencia en Panel 01 (`features/hud/`):** En la lista de supervivientes del panel **01 EQUIPO**, añadir debajo o junto a la barra de salud (`health-track`) una barra de experiencia (`xp-track`) que muestre numéricamente `XP actual / XP siguiente nivel` y rellene dinámicamente su ancho y color CSS según el `DangerLevel` actual del superviviente (`BLUE`, `YELLOW`, `ORANGE`, `RED`).
-
+  11. **Modal de Registro Completo de Acciones (`03 Registro`):** En la cabecera del módulo **03 Registro** (que en vista compacta muestra solo las últimas 3 entradas de `state.combatLog()`), añadir un botón **"Ver historial completo"** (o icono de expandir). Al pulsarlo, abrir un modal táctico con scroll que liste **todas las entradas registradas en `state.combatLog()`** ordenadas cronológicamente (con su número de turno `T{{ entry.turn }}` y mensaje), permitiendo filtrar opcionalmente por turno o buscar texto y cerrar el modal fácilmente.
 
 ---
 

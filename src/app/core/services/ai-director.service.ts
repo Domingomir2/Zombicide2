@@ -4,6 +4,11 @@ import type { DangerLevel, ZombieType } from '../models/game.models';
 import { BoardService } from './board.service';
 import { GameStateService } from './game-state.service';
 
+interface ZombieAttack {
+  zoneId: string;
+  type: ZombieType;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AiDirectorService {
   private readonly state = inject(GameStateService);
@@ -13,46 +18,94 @@ export class AiDirectorService {
   async executeZombiePhase(): Promise<void> {
     if (this.isRunning()) return;
     this.isRunning.set(true);
-    if (!this.state.beginZombiePhase()) {
-      this.isRunning.set(false);
-      return;
-    }
-    this.state.addCombatLog('Fase de zombis iniciada.');
+    try {
+      if (!this.state.beginZombiePhase()) return;
+      this.state.addCombatLog('Fase de zombis iniciada.');
 
-    const zombies = [...this.state.zombies()];
-    for (const zombie of zombies) {
-      const actions = zombie.type === 'RUNNER' ? 2 : 1;
-      for (let action = 0; action < actions; action += 1) {
+      const zombiesAtPhaseStart = this.state.zombies().filter((zombie) => zombie.hp > 0);
+      const firstPassAttacks: ZombieAttack[] = [];
+      for (const { id } of zombiesAtPhaseStart) {
         await this.wait(500);
-        this.activateZombie(zombie.id);
+        this.activateZombie(id, firstPassAttacks);
       }
+      await this.resolveZombieAttacks(firstPassAttacks);
+      if (!this.isZombiePhaseActive()) return;
+
+      const livingRunnerIds = this.state.zombies()
+        .filter((zombie) => zombie.type === 'RUNNER' && zombie.hp > 0)
+        .map((zombie) => zombie.id);
+      const runnerAttacks: ZombieAttack[] = [];
+      for (const zombieId of livingRunnerIds) {
+        await this.wait(500);
+        this.activateZombie(zombieId, runnerAttacks);
+      }
+      await this.resolveZombieAttacks(runnerAttacks);
+      if (!this.isZombiePhaseActive()) return;
+
+      await this.wait(500);
+      this.spawnZombies();
+
+      await this.wait(500);
+      this.state.finishZombiePhase();
+      this.state.addCombatLog('Fase final completada. Ruido eliminado y nuevas acciones asignadas.');
+    } finally {
+      this.isRunning.set(false);
+    }
+  }
+
+  spawnBuildingRooms(roomIds: string[]): void {
+    const requestedRoomIds = new Set(roomIds);
+    const connectedRooms = this.state.zones().filter(
+      (zone) => requestedRoomIds.has(zone.id) && zone.type === 'BUILDING',
+    );
+    if (connectedRooms.length === 0) return;
+
+    const roomsToSpawn = connectedRooms.filter((room) => !room.hasSpawned);
+    const connectedRoomIds = new Set(connectedRooms.map((room) => room.id));
+    const roomIdsToSpawn = new Set(roomsToSpawn.map((room) => room.id));
+    this.state.zones.update((zones) =>
+      zones.map((zone) =>
+        connectedRoomIds.has(zone.id)
+          ? {
+              ...zone,
+              isRevealed: true,
+              hasSpawned: zone.hasSpawned === true || roomIdsToSpawn.has(zone.id),
+            }
+          : zone,
+      ),
+    );
+
+    const types = this.getSpawnTypes(this.state.dangerLevel());
+    let spawnedCount = 0;
+    for (const room of roomsToSpawn) {
+      const type = types[Math.floor(Math.random() * types.length)];
+      if (!this.spawnZombieInZone(room.id, type)) break;
+      spawnedCount += 1;
     }
 
-    await this.wait(500);
-    this.spawnZombies();
-
-    await this.wait(500);
-    this.state.finishZombiePhase();
-    this.state.addCombatLog('Fase final completada. Ruido eliminado y nuevas acciones asignadas.');
-    this.isRunning.set(false);
+    const roomLabel = connectedRooms.length === 1 ? 'habitación' : 'habitaciones';
+    const zombieLabel = spawnedCount === 1 ? 'zombi' : 'zombis';
+    this.state.addCombatLog(
+      `¡Puerta abierta! Se revelan ${connectedRooms.length} ${roomLabel} y aparecen ${spawnedCount} ${zombieLabel}.`,
+    );
+    this.state.markLocalMutation();
   }
 
   /**
    * Encuentra el objetivo visible por BFS o, si no hay línea de visión,
    * elige la zona con más ruido. Las rutas candidatas empatadas se dividen.
    */
-  private activateZombie(zombieId: string): void {
-    const zombie = this.state.zombies().find((candidate) => candidate.id === zombieId);
+  private activateZombie(zombieId: string, attacks: ZombieAttack[]): void {
+    const zombie = this.state.zombies().find(
+      (candidate) => candidate.id === zombieId && candidate.hp > 0,
+    );
     if (!zombie) return;
 
-    const survivorInZone = this.state
+    const survivorsInZone = this.state
       .survivors()
-      .find((survivor) => survivor.hp > 0 && survivor.zoneId === zombie.zoneId);
-    if (survivorInZone) {
-      this.state.damageSurvivor(survivorInZone.id);
-      this.state.addCombatLog(
-        `${this.getZombieName(zombie.type)} hiere automáticamente a ${survivorInZone.name}.`,
-      );
+      .filter((survivor) => survivor.hp > 0 && survivor.zoneId === zombie.zoneId);
+    if (survivorsInZone.length > 0) {
+      attacks.push({ zoneId: zombie.zoneId, type: zombie.type });
       return;
     }
 
@@ -91,15 +144,101 @@ export class AiDirectorService {
     );
   }
 
+  private async resolveZombieAttacks(attacks: ZombieAttack[]): Promise<void> {
+    const attacksByZone = new Map<string, ZombieAttack[]>();
+    for (const attack of attacks) {
+      const zoneAttacks = attacksByZone.get(attack.zoneId) ?? [];
+      zoneAttacks.push(attack);
+      attacksByZone.set(attack.zoneId, zoneAttacks);
+    }
+
+    for (const [zoneId, zoneAttacks] of attacksByZone) {
+      const survivors = this.state.survivors().filter(
+        (survivor) => survivor.hp > 0 && survivor.zoneId === zoneId,
+      );
+      if (survivors.length === 0) continue;
+
+      const totalDamage = zoneAttacks.length;
+      const sourceDescription = this.attackSourceDescription(zoneId, zoneAttacks);
+      if (survivors.length === 1) {
+        const survivor = survivors[0];
+        this.state.damageSurvivor(survivor.id, totalDamage);
+        this.state.addCombatLog(
+          `${sourceDescription}: ${survivor.name} recibe ${totalDamage} ${totalDamage === 1 ? 'herida' : 'heridas'}.`,
+        );
+        this.state.markLocalMutation();
+      } else {
+        const combinedHealth = survivors.reduce(
+          (total, survivor) => total + survivor.hp,
+          0,
+        );
+        if (totalDamage >= combinedHealth) {
+          for (const survivor of survivors) {
+            this.state.damageSurvivor(survivor.id, survivor.hp);
+          }
+          this.state.addCombatLog(
+            `${sourceDescription}: el daño derriba a todos los supervivientes de la zona.`,
+          );
+          this.state.markLocalMutation();
+        } else {
+          await this.state.requestDamageAllocation(
+            zoneId,
+            totalDamage,
+            sourceDescription,
+          );
+        }
+      }
+
+      if (!this.isZombiePhaseActive()) return;
+    }
+  }
+
+  private attackSourceDescription(zoneId: string, attacks: ZombieAttack[]): string {
+    const counts = new Map<ZombieType, number>();
+    for (const attack of attacks) {
+      counts.set(attack.type, (counts.get(attack.type) ?? 0) + 1);
+    }
+
+    const attackers = Array.from(counts, ([type, count]) => {
+      const name = count === 1 ? this.getZombieName(type) : this.getZombiePluralName(type);
+      return `${count} ${name}`;
+    });
+    return `Ataque de ${attackers.join(', ')} en la zona ${zoneId.replace('z-', '')}`;
+  }
+
+  private getZombiePluralName(type: ZombieType): string {
+    const names: Record<ZombieType, string> = {
+      WALKER: 'Caminantes',
+      RUNNER: 'Corredores',
+      FATTY: 'Gordos',
+      ABOMINATION: 'Abominaciones',
+    };
+    return names[type];
+  }
+
+  private isZombiePhaseActive(): boolean {
+    return this.state.phase() === 'ZOMBIES' && this.state.status() === 'PLAYING';
+  }
+
   private getNoisiestZoneIds(): string[] {
     const zones = this.state.zones();
-    const highestNoise = Math.max(0, ...zones.map((zone) => zone.noiseTokens));
-    if (highestNoise === 0) {
-      return this.state.survivors().filter((survivor) => survivor.hp > 0).map((survivor) => survivor.zoneId);
-    }
-    return zones
-      .filter((zone) => zone.noiseTokens === highestNoise)
-      .map((zone) => zone.id);
+    const livingSurvivors = this.state.survivors().filter((survivor) => survivor.hp > 0);
+    const totalNoiseByZone = zones.map((zone) => ({
+      zoneId: zone.id,
+      totalNoise:
+        zone.noiseTokens +
+        livingSurvivors.filter((survivor) => survivor.zoneId === zone.id).length,
+    }));
+    const highestNoise = Math.max(
+      0,
+      ...totalNoiseByZone.map((zone) => zone.totalNoise),
+    );
+
+    return highestNoise > 0
+      ? totalNoiseByZone
+          .filter((zone) => zone.totalNoise === highestNoise)
+          .map((zone) => zone.zoneId)
+      : [];
   }
 
   private spawnZombies(): void {
@@ -107,19 +246,23 @@ export class AiDirectorService {
     for (const spawnZone of spawnZones) {
       const types = this.getSpawnTypes(this.state.dangerLevel());
       const type = types[Math.floor(Math.random() * types.length)];
-      if (!this.state.consumeZombieMiniature(type)) break;
-      const existingCount = this.state.zombies().length;
-      const zombie: Zombie = {
-        id: `zombie-spawn-${existingCount}-${spawnZone.id}`,
-        type,
-        zoneId: spawnZone.id,
-        hp: type === 'FATTY' ? 2 : type === 'ABOMINATION' ? 3 : 1,
-      };
-      this.state.zombies.update((zombies) => [...zombies, zombie]);
+      if (!this.spawnZombieInZone(spawnZone.id, type)) break;
       this.state.addCombatLog(
         `Aparición en ${spawnZone.id.replace('z-', '')}: ${this.getZombieName(type)}.`,
       );
     }
+  }
+
+  private spawnZombieInZone(zoneId: string, type: ZombieType): boolean {
+    if (!this.state.consumeZombieMiniature(type)) return false;
+    const zombie: Zombie = {
+      id: crypto.randomUUID(),
+      type,
+      zoneId,
+      hp: type === 'FATTY' ? 2 : type === 'ABOMINATION' ? 3 : 1,
+    };
+    this.state.zombies.update((zombies) => [...zombies, zombie]);
+    return true;
   }
 
   private getSpawnTypes(dangerLevel: DangerLevel): ZombieType[] {

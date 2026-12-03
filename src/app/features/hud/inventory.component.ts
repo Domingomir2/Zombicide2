@@ -48,6 +48,7 @@ export class InventoryComponent {
       this.errorMessage.set('Asigna o descarta el arma encontrada, o deshaz la búsqueda.');
       return;
     }
+    this.state.cancelFreeInventoryReorganization();
     this.closed.emit();
   }
 
@@ -74,10 +75,12 @@ export class InventoryComponent {
     if (this.pendingWeapon()) {
       return this.draft().length === 6 && this.draft()[5] === null;
     }
+    if (this.state.isFreeInventoryReorg()) return this.draft().length === 5;
     return this.state.activeSurvivor().actionsLeft >= 1;
   }
 
   protected undoPendingSearch(): void {
+    if (!this.state.isFreeInventoryReorg() && !this.pendingWeapon()) return;
     if (this.state.nextUndoAction() !== 'buscar equipo') return;
     if (this.state.undoLastAction()) this.closed.emit();
   }
@@ -92,7 +95,11 @@ export class InventoryComponent {
     const equipped: [Weapon | null, Weapon | null] = [slots[0], slots[1]];
     const backpack = slots.slice(2, 5);
     if (!this.state.commitInventory(this.state.activeSurvivorId(), equipped, backpack)) {
-      this.errorMessage.set('No quedan acciones para reorganizar el inventario.');
+      this.errorMessage.set(
+        this.state.isFreeInventoryReorg()
+          ? 'No se pudo guardar la distribución del inventario.'
+          : 'No quedan acciones para reorganizar el inventario.',
+      );
       return;
     }
 

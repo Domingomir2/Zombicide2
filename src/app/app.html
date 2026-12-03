@@ -56,7 +56,19 @@
     </section>
 
     <footer class="combat-log">
-      <div class="log-label"><span>03</span><b>Registro</b></div>
+      <div class="log-label">
+        <div class="log-title"><span>03</span><b>Registro</b></div>
+        <button
+          type="button"
+          class="log-history-button"
+          aria-label="Ver historial completo"
+          title="Ver historial completo"
+          (click)="openFullLogModal()"
+        >
+          <span>Ver</span>
+          <b aria-hidden="true">↗</b>
+        </button>
+      </div>
       <div class="log-entries" aria-live="polite">
         @for (entry of state.combatLog().slice(-3); track entry.id) {
           <p><span>T{{ entry.turn }}</span>{{ entry.message }}</p>
@@ -67,3 +79,7 @@
 }
 
 <app-game-modals #modals (lobbyRequested)="openLobby()" />
+<app-combat-log-modal
+  [open]="fullLogModalOpen()"
+  (closed)="fullLogModalOpen.set(false)"
+/>

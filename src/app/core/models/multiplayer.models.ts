@@ -39,6 +39,7 @@ export interface PersistedGameState {
     difficulty: DangerLevel;
   } | null;
   pendingFoundItem: Weapon | null;
+  isFreeInventoryReorg?: boolean;
   currentPhase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';
   turnNumber: number;
   activeSurvivorId: string;

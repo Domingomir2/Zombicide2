@@ -8,6 +8,8 @@ export interface Zone {
   noiseTokens: number;
   hasObjective: boolean;
   isSpawnZone: boolean;
+  isRevealed?: boolean;
+  hasSpawned?: boolean;
   connections: {
     targetZoneId: string;
     hasDoor: boolean;

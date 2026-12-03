@@ -17,4 +17,5 @@
 .action-pips { display:grid; grid-template-columns:repeat(2,7px); gap:4px; }
 .action-pips i { width:7px; height:7px; border:1px solid #596158; transform:rotate(45deg); }
 .action-pips i.ready { background:var(--acid); border-color:var(--acid); }
+.action-pips i.free { background:#eab308; border-color:#eab308; box-shadow:0 0 4px rgba(234,179,8,.55); }
 @media (max-width:680px){ .survivor-list{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;border-right:0;border-bottom:1px solid var(--line);padding:8px}.panel-heading{height:auto;border:0;margin:0}.panel-heading h2{display:none}.survivor-card{min-height:58px;grid-template-columns:34px minmax(0,1fr) 24px}.portrait{width:34px;height:42px} }
