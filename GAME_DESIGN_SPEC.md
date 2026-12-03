@@ -48,10 +48,10 @@ Estructura recomendada dentro de `src/app/`:
 * **Tipos de Zona:** Calle (`STREET`), Edificio (`BUILDING`), Puerta (`DOOR` - cerrada/abierta), Punto de Aparición (`SPAWN_ZONE`), Objetivo (`OBJECTIVE`), Salida (`EXIT`).
 * **Movimiento y Ataque Ortogonal Estricto:** Todas las adyacencias, cálculos de distancia, movimientos y ataques (tanto cuerpo a cuerpo como a distancia) son **estrictamente ortogonales** (Norte, Sur, Este, Oeste). **Está prohibido moverse o atacar en diagonal.**
 * **Línea de Visión (LoS):** En calles es infinita en línea recta ortogonal; dentro de edificios solo alcanza a la zona adyacente ortogonal si hay una puerta abierta.
-* **Revelación de Edificios al Abrir Puertas (Building Spawn):**
-  * Cada zona de tipo `BUILDING` mantiene una bandera booleana `hasSpawned: boolean` (inicializada en `false`, o `true` únicamente si un superviviente empieza la misión dentro de esa sala).
-  * Cuando un superviviente ejecuta **Abrir Puerta** (ya sea desde la calle hacia un edificio o desde una habitación interior hacia otra sala contigua cerrada), el sistema ejecuta un recorrido **BFS (Flood-Fill)** partiendo de la habitación recién abierta para localizar **todas las zonas `BUILDING` conectadas entre sí mediante pasos abiertos o puertas ya abiertas** (`isDoorOpen === true` o sin puerta entre ellas).
-  * Por cada habitación conectada encontrada cuyo valor sea `hasSpawned === false`, se roba una carta de aparición (`AiDirectorService`), se generan los zombis correspondientes según el `DangerLevel` global (con `crypto.randomUUID()`) y se marca `hasSpawned = true` para que nunca vuelva a generar zombis al abrir otra puerta del mismo complejo ya explorado.
+* **Niebla de Guerra y Revelación de Edificios / Habitaciones (`Fog of War`):**
+  * **Estado de Visibilidad (`isRevealed` / `hasSpawned`):** Todas las zonas de tipo `BUILDING` comienzan cubiertas por **Niebla de Guerra** (`isRevealed: false`, `hasSpawned: false`), salvo aquellas donde inicien supervivientes. Mientras una zona tenga `isRevealed === false`, el tablero (`BoardComponent`) oculta visualmente su contenido interior (zombis, fichas de objetivo o detalles internos) bajo una capa oscura de niebla con icono de zona inexplorada.
+  * **Apertura de Puerta Perimetral (Calle -> Edificio):** Al abrir una puerta exterior hacia un edificio (`STREET` -> `BUILDING`), se **descubren todas las casillas `BUILDING` que componen ese edificio completo** (`isRevealed = true`), disipando la niebla de guerra de todo el inmueble. Además, se ejecuta un recorrido BFS desde la sala de entrada para localizar **todas las habitaciones conectadas mediante pasos abiertos o puertas abiertas** (`isDoorOpen === true` o sin puerta) cuyo `hasSpawned === false`, generando en cada una de ellas su carta de aparición de zombis (`AiDirectorService`) y marcándolas con `hasSpawned = true`.
+  * **Apertura de Puerta Interior (Habitación -> Habitación):** Al abrir una puerta cerrada dentro de un edificio (`BUILDING` -> `BUILDING`), se aplica exactamente la misma regla: se revelan (`isRevealed = true`) las habitaciones recién conectadas al otro lado de la puerta y, por cada habitación del grupo conectado sin puertas cerradas de por medio cuyo `hasSpawned === false`, se generan zombis según el `DangerLevel` global y se marca `hasSpawned = true`.
 
 ### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
 * El jugador controla de **2 a 4 supervivientes**.
@@ -589,7 +589,8 @@ export interface Zone {
   noiseTokens: number;
   hasObjective: boolean;
   isSpawnZone: boolean;
-  hasSpawned?: boolean; // Controla si una habitación BUILDING ya generó su oleada al abrirse
+  isRevealed?: boolean; // Controla la Niebla de Guerra en zonas BUILDING (false = oculto)
+  hasSpawned?: boolean; // Controla si la habitación ya generó su oleada al abrirse
   connections: {
     targetZoneId: string;
     hasDoor: boolean;
@@ -666,8 +667,9 @@ export interface SupabaseGameRow {
   * Algoritmo BFS (Breadth-First Search) para calcular la ruta más corta hacia la zona con línea de visión a un superviviente o mayor cantidad de ruido.
   * Lógica de división de hordas si hay empate de rutas.
   * Generador de oleadas en los `SPAWN_ZONE` leyendo el `DangerLevel` global.
-* **Spawn de Edificios al Abrir Puertas (`BoardService` / `AiDirectorService`):** Al abrir una puerta hacia una zona `BUILDING`, calcular mediante BFS el grupo completo de zonas `BUILDING` conectadas sin puertas cerradas de por medio. Para cada zona del grupo con `!zone.hasSpawned`, invocar la aparición de zombis según el nivel de peligro más alto del equipo y marcar `zone.hasSpawned = true` (registrándolo también en el `GameSnapshot` para que la acción **Deshacer** pueda revertirlo).
-
+* **Niebla de Guerra y Spawn de Edificios (`BoardComponent`, `BoardService` y `AiDirectorService`):**
+  * Renderizar niebla de guerra visual sobre las zonas `BUILDING` con `!zone.isRevealed` ocultando zombis y objetivos internos hasta que se abra una puerta hacia ellas.
+  * Al abrir una puerta perimetral, marcar `isRevealed = true` en todas las casillas del edificio completo; al abrir una puerta interior, marcar `isRevealed = true` en las salas conectadas al otro lado. En ambos casos, generar zombis en cada habitación conectada por paso abierto o puerta abierta (`isDoorOpen === true`) que tenga `!zone.hasSpawned` y marcar `hasSpawned = true`.
 
 ### Fase 5: Condiciones de Victoria/Derrota y Persistencia
 * **Objetivo:** Añadir pantalla de inicio, selector de misiones (JSON estáticos) y guardado automático en `localStorage`.

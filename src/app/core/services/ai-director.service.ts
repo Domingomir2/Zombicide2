@@ -43,33 +43,39 @@ export class AiDirectorService {
   }
 
   spawnBuildingRooms(roomIds: string[]): void {
-    const rooms = roomIds
-      .map((roomId) => this.state.zones().find((zone) => zone.id === roomId))
-      .filter(
-        (zone): zone is NonNullable<typeof zone> =>
-          zone !== undefined && zone.type === 'BUILDING' && !zone.hasSpawned,
-      );
-    if (rooms.length === 0) return;
+    const requestedRoomIds = new Set(roomIds);
+    const connectedRooms = this.state.zones().filter(
+      (zone) => requestedRoomIds.has(zone.id) && zone.type === 'BUILDING',
+    );
+    if (connectedRooms.length === 0) return;
 
-    const roomIdsToSpawn = new Set(rooms.map((room) => room.id));
+    const roomsToSpawn = connectedRooms.filter((room) => !room.hasSpawned);
+    const connectedRoomIds = new Set(connectedRooms.map((room) => room.id));
+    const roomIdsToSpawn = new Set(roomsToSpawn.map((room) => room.id));
     this.state.zones.update((zones) =>
       zones.map((zone) =>
-        roomIdsToSpawn.has(zone.id) ? { ...zone, hasSpawned: true } : zone,
+        connectedRoomIds.has(zone.id)
+          ? {
+              ...zone,
+              isRevealed: true,
+              hasSpawned: zone.hasSpawned === true || roomIdsToSpawn.has(zone.id),
+            }
+          : zone,
       ),
     );
 
     const types = this.getSpawnTypes(this.state.dangerLevel());
     let spawnedCount = 0;
-    for (const room of rooms) {
+    for (const room of roomsToSpawn) {
       const type = types[Math.floor(Math.random() * types.length)];
       if (!this.spawnZombieInZone(room.id, type)) break;
       spawnedCount += 1;
     }
 
-    const roomLabel = rooms.length === 1 ? 'habitación' : 'habitaciones';
+    const roomLabel = connectedRooms.length === 1 ? 'habitación' : 'habitaciones';
     const zombieLabel = spawnedCount === 1 ? 'zombi' : 'zombis';
     this.state.addCombatLog(
-      `¡Puerta abierta! Se revelan ${rooms.length} ${roomLabel} y aparecen ${spawnedCount} ${zombieLabel}.`,
+      `¡Puerta abierta! Se revelan ${connectedRooms.length} ${roomLabel} y aparecen ${spawnedCount} ${zombieLabel}.`,
     );
     this.state.markLocalMutation();
   }

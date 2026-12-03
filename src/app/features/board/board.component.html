@@ -28,61 +28,71 @@
       [attr.aria-label]="zoneLabel(zone)"
       (click)="onZoneClick(zone)"
     >
-      <span class="zone-number">{{ zone.id.replace('z-', '') }}</span>
-      <span class="zone-label">{{ zoneLabel(zone) }}</span>
+      @if (!isZoneUnrevealed(zone)) {
+        <span class="zone-number">{{ zone.id.replace('z-', '') }}</span>
+        <span class="zone-label">{{ zoneLabel(zone) }}</span>
 
-      @if (isValidMovementZone(zone.id)) {
-        <span class="movement-marker" aria-hidden="true">
-          {{ movementMarker(zone.id) }}
-        </span>
-      } @else if (isUnaffordableMovementZone(zone.id)) {
-        <span class="movement-marker unaffordable-marker" aria-hidden="true">
-          FALTAN {{ missingMovementActions(zone.id) }} ACCIONES
-        </span>
-      }
-      @if (isClosedDoorZone(zone.id) && canOpenDoors()) {
-        <span class="door-marker" aria-hidden="true">PUERTA</span>
-      }
-      @if (isAttackZone(zone.id)) {
-        <span class="attack-marker" aria-hidden="true">OBJETIVO</span>
-      }
+        @if (isValidMovementZone(zone.id)) {
+          <span class="movement-marker" aria-hidden="true">
+            {{ movementMarker(zone.id) }}
+          </span>
+        } @else if (isUnaffordableMovementZone(zone.id)) {
+          <span class="movement-marker unaffordable-marker" aria-hidden="true">
+            FALTAN {{ missingMovementActions(zone.id) }} ACCIONES
+          </span>
+        }
+        @if (isClosedDoorZone(zone.id) && canOpenDoors()) {
+          <span class="door-marker" aria-hidden="true">PUERTA</span>
+        }
+        @if (isAttackZone(zone.id)) {
+          <span class="attack-marker" aria-hidden="true">OBJETIVO</span>
+        }
 
-      @for (survivor of survivorsInZone(zone.id); track survivor.id) {
-        <button
-          type="button"
-          class="unit survivor-unit"
-          [class.locally-controlled]="state.canControlSurvivor(survivor.id)"
-          [attr.title]="'Inspeccionar a ' + survivor.name + (state.playerNameForSurvivor(survivor.id) ? ' · Controla: ' + state.playerNameForSurvivor(survivor.id) : '')"
-          [attr.aria-label]="'Inspeccionar a ' + survivor.name + (state.playerNameForSurvivor(survivor.id) ? ' · Controla: ' + state.playerNameForSurvivor(survivor.id) : '')"
-          (click)="inspectSurvivor($event, survivor)"
-        >
-          {{ survivor.name.charAt(0) }}
-          @if (state.localPlayerId()) {
-            <small class="controller-mark">{{ state.playerNameForSurvivor(survivor.id)?.charAt(0) ?? '—' }}</small>
-          }
-        </button>
-      }
+        @for (survivor of survivorsInZone(zone.id); track survivor.id) {
+          <button
+            type="button"
+            class="unit survivor-unit"
+            [class.locally-controlled]="state.canControlSurvivor(survivor.id)"
+            [attr.title]="'Inspeccionar a ' + survivor.name + (state.playerNameForSurvivor(survivor.id) ? ' · Controla: ' + state.playerNameForSurvivor(survivor.id) : '')"
+            [attr.aria-label]="'Inspeccionar a ' + survivor.name + (state.playerNameForSurvivor(survivor.id) ? ' · Controla: ' + state.playerNameForSurvivor(survivor.id) : '')"
+            (click)="inspectSurvivor($event, survivor)"
+          >
+            {{ survivor.name.charAt(0) }}
+            @if (state.localPlayerId()) {
+              <small class="controller-mark">{{ state.playerNameForSurvivor(survivor.id)?.charAt(0) ?? '—' }}</small>
+            }
+          </button>
+        }
 
-      @if (zombiesInZone(zone.id).length > 0) {
-        <div class="zombie-stack" (click)="$event.stopPropagation()">
-          @for (zombie of zombiesInZone(zone.id); track zombie.id) {
-            <button
-              type="button"
-              class="zombie-unit zombie-{{ zombie.type.toLowerCase() }}"
-              [class.inspected]="inspectedZombieId() === zombie.id"
-              [attr.title]="zombieTitle(zombie)"
-              [attr.aria-label]="zombieTitle(zombie)"
-              (click)="onZombieClick($event, zombie)"
-            >
-              <span>{{ zombieIcon(zombie.type) }}</span>
-              <small>{{ zombie.hp }}</small>
-            </button>
+        @if (zombiesInZone(zone.id).length > 0) {
+          <div class="zombie-stack" (click)="$event.stopPropagation()">
+            @for (zombie of zombiesInZone(zone.id); track zombie.id) {
+              <button
+                type="button"
+                class="zombie-unit zombie-{{ zombie.type.toLowerCase() }}"
+                [class.inspected]="inspectedZombieId() === zombie.id"
+                [attr.title]="zombieTitle(zombie)"
+                [attr.aria-label]="zombieTitle(zombie)"
+                (click)="onZombieClick($event, zombie)"
+              >
+                <span>{{ zombieIcon(zombie.type) }}</span>
+                <small>{{ zombie.hp }}</small>
+              </button>
+            }
+          </div>
+        }
+
+        @if (zone.noiseTokens > 0) {
+          <span class="noise">{{ zone.noiseTokens }}</span>
+        }
+      } @else {
+        <div class="fog-overlay" aria-hidden="true">
+          <span class="fog-symbol">?</span>
+          <span class="fog-label">ZONA INEXPLORADA</span>
+          @if (isClosedDoorZone(zone.id) && canOpenDoors()) {
+            <small>ABRIR PUERTA</small>
           }
         </div>
-      }
-
-      @if (zone.noiseTokens > 0) {
-        <span class="noise">{{ zone.noiseTokens }}</span>
       }
     </div>
   }

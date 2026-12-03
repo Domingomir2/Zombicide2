@@ -169,15 +169,23 @@ const createStartingZombies = (): Zombie[] => [
 
 const STARTING_SURVIVOR_BUILDING_ZONE_IDS = new Set(['z-1-1', 'z-2-2']);
 
-const normalizeZoneSpawnFlags = (zones: Zone[], survivors: Survivor[]): Zone[] =>
-  zones.map((zone) => ({
-    ...zone,
-    hasSpawned:
+const normalizeZoneDiscovery = (zones: Zone[], survivors: Survivor[]): Zone[] =>
+  zones.map((zone) => {
+    const isStartingRoom = STARTING_SURVIVOR_BUILDING_ZONE_IDS.has(zone.id);
+    const isOccupied = survivors.some((survivor) => survivor.zoneId === zone.id);
+    const hasSpawned =
       zone.type === 'BUILDING' &&
-      (zone.hasSpawned === true ||
-        STARTING_SURVIVOR_BUILDING_ZONE_IDS.has(zone.id) ||
-        survivors.some((survivor) => survivor.zoneId === zone.id)),
-  }));
+      (zone.hasSpawned === true || isStartingRoom || isOccupied);
+
+    return {
+      ...zone,
+      isRevealed:
+        zone.type !== 'BUILDING' ||
+        zone.isRevealed === true ||
+        hasSpawned,
+      hasSpawned,
+    };
+  });
 
 const savedSkillIds = new Set<string>([
   'START_WITH_WEAPON',
@@ -846,18 +854,26 @@ export class GameStateService {
     );
     if (openedZones === zonesBeforeOpening) return null;
 
-    const roomsToSpawn = this.boardService
-      .getConnectedBuildingRooms(targetZoneId, openedZones)
-      .filter((zone) => !zone.hasSpawned)
-      .map((zone) => zone.id);
+    const sourceZone = zonesBeforeOpening.find((zone) => zone.id === survivor.zoneId);
+    const targetZone = zonesBeforeOpening.find((zone) => zone.id === targetZoneId);
+    const roomsToProcess = targetZone?.type === 'BUILDING'
+      ? this.boardService.getConnectedOpenRooms(targetZoneId, openedZones)
+      : [];
+    const revealedZoneIds = new Set(roomsToProcess.map((zone) => zone.id));
+
+    if (sourceZone?.type === 'STREET' && targetZone?.type === 'BUILDING') {
+      for (const zone of this.boardService.getEntireBuildingZones(targetZoneId, openedZones)) {
+        revealedZoneIds.add(zone.id);
+      }
+    }
 
     this.recordActionSnapshot('abrir una puerta');
     this.zones.set(
-      openedZones.map((zone) =>
-        zone.id === targetZoneId
-          ? { ...zone, noiseTokens: zone.noiseTokens + 1 }
-          : zone,
-      ),
+      openedZones.map((zone) => ({
+        ...zone,
+        ...(revealedZoneIds.has(zone.id) ? { isRevealed: true } : {}),
+        ...(zone.id === targetZoneId ? { noiseTokens: zone.noiseTokens + 1 } : {}),
+      })),
     );
 
     this.survivors.update((survivors) =>
@@ -868,7 +884,7 @@ export class GameStateService {
       ),
     );
     this.addCombatLog(`${survivor.name} abre una puerta y genera ruido.`);
-    return roomsToSpawn;
+    return roomsToProcess.map((zone) => zone.id);
   }
 
   spendAction(
@@ -1213,7 +1229,7 @@ export class GameStateService {
     this.survivors.set(structuredClone(snapshot.survivors));
     this.zombies.set(normalizeZombieIds(structuredClone(snapshot.zombies)));
     this.zones.set(
-      normalizeZoneSpawnFlags(
+      normalizeZoneDiscovery(
         structuredClone(snapshot.zones),
         snapshot.survivors,
       ),
@@ -1375,7 +1391,7 @@ export class GameStateService {
     const survivors = saved.survivors.map((survivor) => this.normalizeSurvivor(survivor));
     this.survivors.set(survivors);
     this.zombies.set(normalizeZombieIds(saved.zombies));
-    this.zones.set(normalizeZoneSpawnFlags(saved.zones, survivors));
+    this.zones.set(normalizeZoneDiscovery(saved.zones, survivors));
     this.equipmentDeck.set(saved.equipmentDeck);
     this.combatLog.set(saved.combatLog);
     this.zombieStock.set(saved.zombieStock);
@@ -1515,7 +1531,7 @@ export class GameStateService {
       this.objectiveCollected.set(saved.objectiveCollected);
       this.zombieStock.set(saved.zombieStock);
       const survivors = saved.survivors.map((survivor) => this.normalizeSurvivor(survivor));
-      this.zones.set(normalizeZoneSpawnFlags(saved.zones, survivors));
+      this.zones.set(normalizeZoneDiscovery(saved.zones, survivors));
       this.survivors.set(survivors);
       this.zombies.set(normalizeZombieIds(saved.zombies));
       this.equipmentDeck.set(saved.equipmentDeck);
@@ -1644,6 +1660,8 @@ export class GameStateService {
           noiseTokens: 0,
           hasObjective: x === 3 && y === 1,
           isSpawnZone: (x === 0 && y === 0) || (x === 3 && y === 0),
+          isRevealed:
+            type !== 'BUILDING' || STARTING_SURVIVOR_BUILDING_ZONE_IDS.has(id),
           hasSpawned:
             type === 'BUILDING' && STARTING_SURVIVOR_BUILDING_ZONE_IDS.has(id),
           connections: [],

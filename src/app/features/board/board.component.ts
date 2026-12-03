@@ -52,7 +52,13 @@ export class BoardComponent {
   }
 
   protected inspectedZombie(): Zombie | null {
-    return this.state.zombies().find((zombie) => zombie.id === this.inspectedZombieId()) ?? null;
+    const zombie = this.state.zombies().find(
+      (candidate) => candidate.id === this.inspectedZombieId(),
+    );
+    if (!zombie) return null;
+
+    const zone = this.state.zones().find((candidate) => candidate.id === zombie.zoneId);
+    return zone?.type === 'BUILDING' && this.isZoneUnrevealed(zone) ? null : zombie;
   }
 
   protected inspectedZombieStats() {
@@ -89,11 +95,16 @@ export class BoardComponent {
   }
 
   protected zoneLabel(zone: Zone): string {
+    if (this.isZoneUnrevealed(zone)) return 'EDIFICIO SIN EXPLORAR';
     if (zone.isSpawnZone) return 'APARICIÓN';
     if (zone.type === 'EXIT') return 'SALIDA';
     if (zone.type === 'BUILDING') return 'EDIFICIO';
     if (zone.hasObjective) return 'OBJETIVO';
     return 'CALLE';
+  }
+
+  protected isZoneUnrevealed(zone: Zone): boolean {
+    return zone.type === 'BUILDING' && zone.isRevealed !== true;
   }
 
   protected isValidMovementZone(zoneId: string): boolean {

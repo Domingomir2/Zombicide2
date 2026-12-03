@@ -65,6 +65,59 @@
     #30352f;
 }
 
+.fog-overlay {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(108,119,107,.2), transparent 58%),
+    repeating-linear-gradient(135deg, rgba(169,180,165,.035) 0 1px, transparent 1px 7px),
+    #171b18;
+  color: #a4ada3;
+  pointer-events: none;
+}
+
+.fog-overlay::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border: 1px solid rgba(185,195,183,.12);
+}
+
+.fog-symbol,
+.fog-label,
+.fog-overlay small {
+  position: relative;
+  z-index: 1;
+}
+
+.fog-symbol {
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #687368;
+  border-radius: 50%;
+  color: #d5ef63;
+  font: 16px 'Barlow Condensed', sans-serif;
+}
+
+.fog-label,
+.fog-overlay small {
+  font-size: 7px;
+  letter-spacing: .11em;
+  text-align: center;
+}
+
+.fog-overlay small {
+  color: #f0a35b;
+}
+
 .zone.exit {
   background: linear-gradient(135deg, rgba(213,239,99,.12), transparent), #232920;
   border-color: #788258;
