@@ -8,6 +8,9 @@ export interface Zone {
   noiseTokens: number;
   hasObjective: boolean;
   isSpawnZone: boolean;
+  spawnOrder?: number;
+  hasSearchChest?: boolean;
+  isChestSearched?: boolean;
   isRevealed?: boolean;
   hasSpawned?: boolean;
   connections: {

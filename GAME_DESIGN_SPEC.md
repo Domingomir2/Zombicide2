@@ -27,6 +27,7 @@ Estructura recomendada dentro de `src/app/`:
 * `core/services/`:
   * `game-state.service.ts`: Mantiene los Signals locales sincronizados con el estado recibido desde el servidor. Cada acción del jugador envía un comando al backend y actualiza el estado global.
   * `multiplayer-sync.service.ts`: Gestiona la conexión WebSocket con el servidor, creación/unión a salas por código (`roomCode`), reconexión automática y recepción de eventos de otros jugadores en tiempo real.
+  * `features/board/`: Componentes visuales del tablero (`board.component`), marcadores gráficos SVG (`zone-marker.component`), casillas (zonas), fichas de supervivientes y zombis.
 
 * `src/environments/`: `environment.ts` con `supabaseUrl`, `supabaseAnonKey` y la configuración de sincronización.
 * `core/models/`: Añadir `multiplayer.models.ts` (`GameRecord`, `PlayerAssignment`, `MultiplayerState`).
@@ -52,6 +53,18 @@ Estructura recomendada dentro de `src/app/`:
   * **Estado de Visibilidad (`isRevealed` / `hasSpawned`):** Todas las zonas de tipo `BUILDING` comienzan cubiertas por **Niebla de Guerra** (`isRevealed: false`, `hasSpawned: false`), salvo aquellas donde inicien supervivientes. Mientras una zona tenga `isRevealed === false`, el tablero (`BoardComponent`) oculta visualmente su contenido interior (zombis, fichas de objetivo o detalles internos) bajo una capa oscura de niebla con icono de zona inexplorada.
   * **Apertura de Puerta Perimetral (Calle -> Edificio):** Al abrir una puerta exterior hacia un edificio (`STREET` -> `BUILDING`), se **descubren todas las casillas `BUILDING` que componen ese edificio completo** (`isRevealed = true`), disipando la niebla de guerra de todo el inmueble. Además, se ejecuta un recorrido BFS desde la sala de entrada para localizar **todas las habitaciones conectadas mediante pasos abiertos o puertas abiertas** (`isDoorOpen === true` o sin puerta) cuyo `hasSpawned === false`, generando en cada una de ellas su carta de aparición de zombis (`AiDirectorService`) y marcándolas con `hasSpawned = true`.
   * **Apertura de Puerta Interior (Habitación -> Habitación):** Al abrir una puerta cerrada dentro de un edificio (`BUILDING` -> `BUILDING`), se aplica exactamente la misma regla: se revelan (`isRevealed = true`) las habitaciones recién conectadas al otro lado de la puerta y, por cada habitación del grupo conectado sin puertas cerradas de por medio cuyo `hasSpawned === false`, se generan zombis según el `DangerLevel` global y se marca `hasSpawned = true`.
+  * **Iconografía y Elementos Gráficos del Tablero (`BoardComponent`):** Cada zona debe renderizar elementos gráficos SVG/iconográficos claros en sus bordes o interior para facilitar la lectura táctica sin depender solo de texto:
+  1. **Puertas Cerradas y Abiertas (incluso sobre Niebla de Guerra):** Las conexiones con `hasDoor: true` muestran un marcador gráfico de puerta situado exactamente en la arista/borde entre ambas zonas (Norte, Sur, Este, Oeste):
+     * **Puerta Cerrada (`!isDoorOpen`):** Icono gráfico de puerta blindada/cerrada en color rojo/ámbar (`🚪🔒` o SVG de hoja cerrada con cerrojo).
+     * **Puerta Abierta (`isDoorOpen`):** Icono gráfico de puerta abierta en verde (`🚪🔓` o SVG de hoja abatida dejando paso).
+     * **Visibilidad en Niebla de Guerra:** Las **puertas perimetrales** que conectan una zona revelada (como `STREET`) con un edificio oculto (`isRevealed === false`) deben renderizarse **por encima de la capa de niebla de guerra (`z-index` superior)** para que el jugador siempre vea dónde están los accesos al edificio antes de abrirlos.
+  2. **Zonas de Aparición Numeradas (`isSpawnZone`):** Muestran un emblemático marcador gráfico de peligro/biohazard con su **número de orden de aparición (`spawnOrder`: `#1`, `#2`, `#3`...)** indicando la secuencia exacta en la que `AiDirectorService` roba cartas de spawn durante la Fase de Zombis.
+  3. **Zona de Salida (`EXIT`):** Muestra un icono gráfico destacado de extracción/salida (`🚁` o SVG de señal de salida verde iluminada).
+  4. **Cofres de Búsqueda (`hasSearchChest` / `isChestSearched`):** Las habitaciones registrables contienen un objeto gráfico de **cofre/caja de suministros**:
+     * **Cofre Cerrado (`hasSearchChest && !isChestSearched`):** Icono gráfico de cofre cerrado dorado/ámbar. **Regla de Búsqueda:** Solo se permite ejecutar la acción **Buscar** en una habitación si tiene un **cofre cerrado** (`hasSearchChest && !isChestSearched`) y no hay zombis en la zona (eliminando búsquedas infinitas en salas vacías).
+     * **Cofre Abierto (`hasSearchChest && isChestSearched`):** Al completar la búsqueda en esa casilla, el icono gráfico cambia visualmente a **cofre abierto** apagado/vacío, bloqueando nuevas búsquedas en esa habitación.
+  5. **Objetivos a Recoger (`hasObjective`):** Cuando la casilla es visible (`isRevealed === true`) y contiene un objetivo pendiente (`hasObjective === true`), muestra un icono gráfico llamativo de objetivo (`🎯` / maletín/baliza pulsante) que desaparece al ser recogido mediante la acción *Interactuar con Objetivo*.
+
 
 ### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
 * El jugador controla de **2 a 4 supervivientes**.
@@ -601,8 +614,11 @@ export interface Zone {
   noiseTokens: number;
   hasObjective: boolean;
   isSpawnZone: boolean;
-  isRevealed?: boolean; // Controla la Niebla de Guerra en zonas BUILDING (false = oculto)
-  hasSpawned?: boolean; // Controla si la habitación ya generó su oleada al abrirse
+  spawnOrder?: number;       // Orden numérico de aparición (1, 2, 3...)
+  hasSearchChest?: boolean;  // Indica si la sala tiene un punto de búsqueda/cofre
+  isChestSearched?: boolean; // false = cofre cerrado (buscable), true = cofre abierto (ya saqueado)
+  isRevealed?: boolean;      // Controla la Niebla de Guerra en zonas BUILDING (false = oculto)
+  hasSpawned?: boolean;      // Controla si la habitación ya generó su oleada al abrirse
   connections: {
     targetZoneId: string;
     hasDoor: boolean;
@@ -674,7 +690,10 @@ export interface SupabaseGameRow {
 * **Objetivo:** Crear el componente `BoardComponent` usando CSS Grid.
 * **Mecánica:** Al seleccionar un superviviente, resaltar las zonas adyacentes válidas (sin muros ni puertas cerradas). Permitir moverse gastando 1 acción. Implementar acción de "Abrir Puerta" si tiene un arma adecuada.
 * **Escalado Dinámico por Ocupación de Casilla (`BoardComponent`):** Si `survivorsInZone.length >= 2`, aplicar una escala compacta a las fichas de los supervivientes de esa zona (ej. reduciendo dimensiones, fuente e icono un ~25-35%, y usando iniciales o nombre abreviado si hay 3-4 juntos) para mantener la legibilidad completa de todos los actores en la celda.
-
+* **Iconografía Gráfica del Tablero y Cofres (`BoardComponent`, `GameStateService` y `AiDirectorService`):**
+    * Renderizar mediante iconos/SVGs limpios las **puertas abiertas/cerradas** en las aristas de las casillas (manteniendo visibles las puertas exteriores por encima de la niebla de guerra), las **zonas de aparición numeradas (`spawnOrder`)**, la **zona de salida (`EXIT`)**, los **objetivos (`hasObjective`)** y los **cofres cerrados/abiertos (`hasSearchChest` / `isChestSearched`)**.
+    * Actualizar `AiDirectorService` para procesar los `SPAWN_ZONE` ordenados ascendentemente por `spawnOrder`.
+    * Actualizar `GameStateService.search()` para exigir `zone.hasSearchChest && !zone.isChestSearched` y marcar `isChestSearched = true` al buscar (cambiando el icono de cofre cerrado a cofre abierto, y revertible con *Deshacer*).
 
 ### Fase 3: Sistema de Combate y Búsqueda
 * **Objetivo:** Implementar `CombatService` y el mazo de cartas de equipo.
@@ -745,6 +764,7 @@ export interface SupabaseGameRow {
 3. Añade comentarios JSDoc en funciones complejas (como cálculo de Línea de Visión y Pathfinding).
 4. Escribe toda la interfaz de usuario (textos, botones, logs) en **Español**, pero mantén el código (variables, clases, métodos) en **Inglés**.
 5. **Modularidad de Componentes y CSS:** Mantén cada componente HTML/CSS por debajo de **200 líneas**. Divide tanto el HUD (`hud-team-panel`, `hud-active-panel`, `hud-modals`, `game-header`) como el Lobby (`lobby-survivor-card`, `lobby-leaderboard`, `lobby-auth`) en subcomponentes standalone pequeños con estilos propios, y centraliza los botones, badges y variables de color en `src/styles.css` para evitar duplicar CSS.
+* `features/board/`: Componentes visuales del tablero (`board.component`), marcadores gráficos SVG (`zone-marker.component`), casillas (zonas), fichas de supervivientes y zombis.
 
 ---
 

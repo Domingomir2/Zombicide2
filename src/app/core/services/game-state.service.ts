@@ -270,16 +270,28 @@ const createStartingZombies = (): Zombie[] => [
 
 const STARTING_SURVIVOR_BUILDING_ZONE_IDS = new Set(['z-1-1', 'z-2-2']);
 
-const normalizeZoneDiscovery = (zones: Zone[], survivors: Survivor[]): Zone[] =>
-  zones.map((zone) => {
+const normalizeZoneDiscovery = (zones: Zone[], survivors: Survivor[]): Zone[] => {
+  let spawnCount = 0;
+  return zones.map((zone) => {
     const isStartingRoom = STARTING_SURVIVOR_BUILDING_ZONE_IDS.has(zone.id);
     const isOccupied = survivors.some((survivor) => survivor.zoneId === zone.id);
     const hasSpawned =
       zone.type === 'BUILDING' &&
       (zone.hasSpawned === true || isStartingRoom || isOccupied);
+    const spawnOrder = zone.isSpawnZone
+      ? zone.spawnOrder ?? spawnCount + 1
+      : zone.spawnOrder;
+    if (zone.isSpawnZone) spawnCount = Math.max(spawnCount + 1, spawnOrder ?? 0);
 
     return {
       ...zone,
+      ...(zone.isSpawnZone ? { spawnOrder } : {}),
+      ...(zone.type === 'BUILDING'
+        ? {
+            hasSearchChest: zone.hasSearchChest ?? true,
+            isChestSearched: zone.isChestSearched ?? false,
+          }
+        : {}),
       isRevealed:
         zone.type !== 'BUILDING' ||
         zone.isRevealed === true ||
@@ -287,6 +299,7 @@ const normalizeZoneDiscovery = (zones: Zone[], survivors: Survivor[]): Zone[] =>
       hasSpawned,
     };
   });
+};
 
 const savedSkillIds = new Set<string>([
   'START_WITH_WEAPON',
@@ -1099,6 +1112,8 @@ export class GameStateService {
       this.status() !== 'PLAYING' ||
       !zone ||
       zone.type !== 'BUILDING' ||
+      !zone.hasSearchChest ||
+      zone.isChestSearched ||
       survivor.hasSearchedThisTurn ||
       (!freeSearch && survivor.actionsLeft < 1) ||
       this.zombies().some((zombie) => zombie.zoneId === zone.id)
@@ -1120,6 +1135,13 @@ export class GameStateService {
         : 'pending';
     this.recordActionSnapshot('buscar equipo');
 
+    this.zones.update((zones) =>
+      zones.map((candidate) =>
+        candidate.id === zone.id
+          ? { ...candidate, isChestSearched: true }
+          : candidate,
+      ),
+    );
     const nextDeck = [...deck.slice(0, deckIndex), ...deck.slice(deckIndex + 1)];
     this.equipmentDeck.set(nextDeck);
 
@@ -1868,6 +1890,7 @@ export class GameStateService {
 
   private createMap(): Zone[] {
     const zones: Zone[] = [];
+    let spawnOrder = 0;
 
     for (let y = 0; y < 4; y += 1) {
       for (let x = 0; x < 4; x += 1) {
@@ -1879,6 +1902,7 @@ export class GameStateService {
 
         const id = `z-${x}-${y}`;
         const type = x === 3 && y === 3 ? 'EXIT' : isBuilding ? 'BUILDING' : 'STREET';
+        const isSpawnZone = (x === 0 && y === 0) || (x === 3 && y === 0);
         zones.push({
           id,
           x,
@@ -1886,7 +1910,11 @@ export class GameStateService {
           type,
           noiseTokens: 0,
           hasObjective: x === 3 && y === 1,
-          isSpawnZone: (x === 0 && y === 0) || (x === 3 && y === 0),
+          isSpawnZone,
+          ...(isSpawnZone ? { spawnOrder: ++spawnOrder } : {}),
+          ...(type === 'BUILDING'
+            ? { hasSearchChest: true, isChestSearched: false }
+            : {}),
           isRevealed:
             type !== 'BUILDING' || STARTING_SURVIVOR_BUILDING_ZONE_IDS.has(id),
           hasSpawned:

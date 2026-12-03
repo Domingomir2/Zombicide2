@@ -18,7 +18,7 @@
       [class.building]="zone.type === 'BUILDING'"
       [class.exit]="zone.type === 'EXIT'"
       [class.spawn]="zone.isSpawnZone"
-      [class.objective]="zone.hasObjective"
+      [class.objective]="zone.hasObjective && !state.objectiveCollected()"
       [class.active-zone]="zone.id === state.activeSurvivor().zoneId"
       [class.valid-zone]="isValidMovementZone(zone.id)"
       [class.unaffordable-zone]="isUnaffordableMovementZone(zone.id)"
@@ -31,6 +31,21 @@
       @if (!isZoneUnrevealed(zone)) {
         <span class="zone-number">{{ zone.id.replace('z-', '') }}</span>
         <span class="zone-label">{{ zoneLabel(zone) }}</span>
+
+        <div class="zone-markers">
+          @if (zone.isSpawnZone) {
+            <app-zone-marker type="SPAWN" [spawnOrder]="zone.spawnOrder" />
+          }
+          @if (zone.type === 'EXIT') {
+            <app-zone-marker type="EXIT" />
+          }
+          @if (zone.hasSearchChest) {
+            <app-zone-marker [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" />
+          }
+          @if (zone.hasObjective && !state.objectiveCollected()) {
+            <app-zone-marker type="OBJECTIVE" />
+          }
+        </div>
 
         @if (isValidMovementZone(zone.id)) {
           <span class="movement-marker" aria-hidden="true">
@@ -118,6 +133,12 @@
             <small>ABRIR PUERTA</small>
           }
         </div>
+      }
+      @for (door of doorIndicators(zone); track door.targetZoneId) {
+        <app-zone-marker
+          [type]="door.isOpen ? 'DOOR_OPEN' : 'DOOR_CLOSED'"
+          [edge]="door.edge"
+        />
       }
     </div>
   }

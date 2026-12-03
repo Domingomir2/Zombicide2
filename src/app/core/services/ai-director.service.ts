@@ -242,7 +242,9 @@ export class AiDirectorService {
   }
 
   private spawnZombies(): void {
-    const spawnZones = this.state.zones().filter((zone) => zone.isSpawnZone);
+    const spawnZones = this.state.zones()
+      .filter((zone) => zone.isSpawnZone)
+      .sort((first, second) => (first.spawnOrder ?? 99) - (second.spawnOrder ?? 99));
     for (const spawnZone of spawnZones) {
       const types = this.getSpawnTypes(this.state.dangerLevel());
       const type = types[Math.floor(Math.random() * types.length)];

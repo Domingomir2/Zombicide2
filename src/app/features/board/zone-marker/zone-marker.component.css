@@ -1,0 +1,115 @@
+:host {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: #e6e9dc;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .7));
+}
+
+.marker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid currentColor;
+  background: rgba(24, 28, 25, .94);
+}
+
+svg {
+  width: 25px;
+  height: 25px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+:host(.door-marker-host) {
+  position: absolute;
+  z-index: 10;
+  width: 30px;
+  height: 25px;
+  border: 1px solid #e0a455;
+  background: rgba(28, 22, 17, .96);
+  color: #ffc16f;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .85));
+}
+
+.marker.door { width: 100%; height: 100%; border: 0; background: transparent; }
+
+:host(.door-open-host) { border-color: #83b878; background: rgba(20, 33, 24, .96); color: #9bd58d; }
+
+.door svg { width: 26px; height: 22px; }
+.door .door-frame { stroke: #c4b8a2; stroke-width: 2; }
+.door .door-leaf { fill: currentColor; fill-opacity: .3; }
+.door .door-lock { stroke-width: 1.3; }
+
+:host(.door-edge-top) { top: 1px; left: 50%; transform: translateX(-50%) rotate(-90deg); }
+:host(.door-edge-bottom) { bottom: 1px; left: 50%; transform: translateX(-50%) rotate(90deg); }
+:host(.door-edge-left) { top: 50%; left: 1px; transform: translateY(-50%) rotate(180deg); }
+:host(.door-edge-right) { top: 50%; right: 1px; }
+
+.spawn {
+  width: 34px;
+  height: 32px;
+  border-color: rgba(234, 91, 62, .7);
+  border-radius: 3px;
+  background: rgba(37, 22, 19, .9);
+  color: #ff7654;
+}
+
+.spawn svg { width: 23px; height: 23px; }
+.spawn b {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  min-width: 17px;
+  padding: 2px 3px;
+  border: 1px solid #ff7654;
+  background: #171b18;
+  color: #ffb09a;
+  font: 8px 'IBM Plex Mono', monospace;
+  text-align: center;
+}
+
+.exit {
+  min-width: 38px;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 4px;
+  border-color: rgba(213, 239, 99, .75);
+  background: rgba(24, 34, 20, .92);
+  color: #d5ef63;
+}
+
+.exit svg { width: 22px; height: 22px; }
+.exit b, .objective b { font: 7px 'IBM Plex Mono', monospace; letter-spacing: .08em; }
+
+.chest {
+  width: 29px;
+  height: 29px;
+  border-color: #d59a45;
+  background: rgba(37, 29, 19, .92);
+  color: #ffc15e;
+}
+
+.chest svg { width: 22px; height: 22px; }
+.chest-open { border-color: #687368; background: rgba(24, 28, 25, .92); color: #8d968f; }
+
+.objective {
+  width: 34px;
+  height: 34px;
+  flex-direction: column;
+  border-color: #d5ef63;
+  background: rgba(34, 40, 20, .94);
+  color: #e6ff6a;
+  animation: objective-beacon 2.2s ease-in-out infinite;
+}
+
+.objective svg { width: 21px; height: 21px; }
+.objective b { font-size: 6px; }
+
+@keyframes objective-beacon {
+  50% { box-shadow: 0 0 13px rgba(213, 239, 99, .45); }
+}
