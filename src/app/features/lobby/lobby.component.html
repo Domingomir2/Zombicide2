@@ -264,7 +264,10 @@
         <span>Misión</span>
         <select [value]="selectedMissionId()" (change)="updateMission($event)">
           @for (mission of missions(); track mission.id) {
-            <option [value]="mission.id">{{ mission.name }} · {{ mission.objective }}</option>
+            <option [value]="mission.id">
+              {{ mission.name }} · {{ mission.objective }}
+              ({{ missionSurvivorSummary(mission) }})
+            </option>
           }
         </select>
       </label>
@@ -329,7 +332,13 @@
         </div>
         <button type="button" class="copy-code" (click)="copyRoomCode()">Copiar Código</button>
       </div>
-      <p class="assignment-help">Controla o libera personajes para repartir el equipo entre los jugadores conectados.</p>
+      <p class="assignment-help">
+        Elige {{ missionSurvivorLimit() }} supervivientes para completar el cupo de la misión.
+        Puedes repartir el equipo entre los jugadores conectados.
+      </p>
+      <p class="assignment-help" aria-live="polite">
+        Supervivientes asignados · {{ claimedSurvivorCount() }} / {{ missionSurvivorLimit() }}
+      </p>
 
       <div class="survivor-assignments">
         @for (survivor of state.survivors(); track survivor.id) {
@@ -338,8 +347,8 @@
               type="button"
               class="assignment-option"
               [class.selected]="isSurvivorControlledByMe(survivor.id)"
-              [class.unavailable]="isSurvivorUnavailable(survivor.id)"
-              [disabled]="busy() || isSurvivorUnavailable(survivor.id)"
+              [class.unavailable]="isSurvivorUnavailable(survivor.id) || !canToggleSurvivor(survivor.id)"
+              [disabled]="busy() || !canToggleSurvivor(survivor.id)"
               (click)="toggleSurvivor(survivor.id)"
             >
               <span class="assignment-portrait">{{ survivor.name.charAt(0) }}</span>
@@ -348,9 +357,32 @@
                 <small>{{ survivorOwner(survivor) === 'Sin asignar' ? 'Sin asignar' : 'Controla: ' + survivorOwner(survivor) }}</small>
               </span>
               <span class="control-action">
-                {{ isSurvivorControlledByMe(survivor.id) ? 'Liberar' : isSurvivorUnavailable(survivor.id) ? 'Ocupado' : 'Controlar' }}
+                {{
+                  isSurvivorControlledByMe(survivor.id)
+                    ? 'Liberar'
+                    : isSurvivorUnavailable(survivor.id)
+                      ? 'Ocupado'
+                      : claimedSurvivorCount() >= missionSurvivorLimit()
+                        ? 'Cupo completo'
+                        : 'Controlar'
+                }}
               </span>
             </button>
+            <div class="assignment-profile">
+              <span>{{ survivorRole(survivor.id) }} · {{ survivor.maxHp }} PV</span>
+              <strong>Habilidad inicial: {{ survivor.skillTree.BLUE[0].name }}</strong>
+              <details class="saved-progress-selector skill-tree-details">
+                <summary>Árbol de evolución</summary>
+                <div class="skill-tree-list">
+                  @for (tier of survivorSkillTiers; track tier.key) {
+                    <div>
+                      <b>{{ tier.label }}</b>
+                      <span>{{ survivorTierSkillNames(survivor, tier.key) }}</span>
+                    </div>
+                  }
+                </div>
+              </details>
+            </div>
 
             @if (isSurvivorControlledByMe(survivor.id)) {
               @if (state.getSavedSurvivorProfile(survivor.id); as profile) {
@@ -405,7 +437,7 @@
         <button
           type="button"
           class="create-room"
-          [disabled]="busy() || state.controlledSurvivorIds().length === 0"
+          [disabled]="busy() || state.controlledSurvivorIds().length === 0 || claimedSurvivorCount() !== missionSurvivorLimit()"
           (click)="enterGame()"
         >Entrar al Tablero</button>
       </div>

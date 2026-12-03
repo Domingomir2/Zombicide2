@@ -178,9 +178,12 @@ export class SupabaseSyncService {
     return this.playerIdState() !== null;
   }
 
-  async initializeAuth(): Promise<void> {
+  async initializeAuth(): Promise<{ userId: string | null; email: string | null }> {
     const { data } = await this.supabase.auth.getSession();
-    this.playerIdState.set(data.session?.user.id ?? null);
+    const user = data.session?.user ?? null;
+    const userId = user?.id ?? null;
+    this.playerIdState.set(userId);
+    return { userId, email: user?.email ?? null };
   }
 
   async loadPlayerSurvivors(): Promise<SavedSurvivorProfile[]> {

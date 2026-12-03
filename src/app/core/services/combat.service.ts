@@ -70,7 +70,12 @@ export class CombatService {
       return null;
     }
 
-    const diceCount = mode.weapon.dice + Number(skills.includes('PLUS_ONE_DICE'));
+    const bonusDice = survivor.unlockedSkills.filter(
+      (skill) =>
+        skill.id === 'PLUS_ONE_DICE' &&
+        (skill.weaponRange !== 'RANGED' || isRanged),
+    ).length;
+    const diceCount = mode.weapon.dice + bonusDice;
     const effectiveAccuracy = Math.max(
       2,
       mode.weapon.accuracy - Number(skills.includes('PLUS_ONE_TO_HIT')),

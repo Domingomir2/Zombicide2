@@ -1,7 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, OnInit, output, signal } from '@angular/core';
+import { SURVIVOR_CATALOG } from '../../core/models/entity.models';
 import type { Survivor } from '../../core/models/entity.models';
-import type { Mission } from '../../core/models/game.models';
+import type { DangerLevel, Mission } from '../../core/models/game.models';
 import { ACHIEVEMENT_CATALOG } from '../../core/models/multiplayer.models';
 import type {
   AchievementBadge,
@@ -23,6 +24,7 @@ export class LobbyComponent implements OnInit {
   protected readonly sync = inject(SupabaseSyncService);
   private readonly http = inject(HttpClient);
   protected readonly playerName = signal('');
+  private readonly playerNameEdited = signal(false);
   protected readonly missions = signal<Mission[]>([]);
   protected readonly selectedMissionId = signal('sector-4');
   protected readonly roomCodeInput = signal('');
@@ -35,6 +37,19 @@ export class LobbyComponent implements OnInit {
   protected readonly activeLobbyTab = signal<'operations' | 'history' | 'leaderboard'>('operations');
   protected readonly matchHistory = signal<MatchHistoryRecord[]>([]);
   protected readonly achievementCatalog = ACHIEVEMENT_CATALOG;
+  protected readonly survivorSkillTiers: { key: DangerLevel; label: string }[] = [
+    { key: 'BLUE', label: 'Azul' },
+    { key: 'YELLOW', label: 'Amarillo' },
+    { key: 'ORANGE', label: 'Naranja' },
+    { key: 'RED', label: 'Rojo' },
+  ];
+  protected readonly claimedSurvivorIds = computed(
+    () => new Set(this.sync.players().flatMap((player) => player.controlledSurvivorIds)),
+  );
+  protected readonly claimedSurvivorCount = computed(() => this.claimedSurvivorIds().size);
+  protected readonly missionSurvivorLimit = computed(
+    () => this.state.mission()?.survivorCount ?? 2,
+  );
   protected readonly selectedLeaderboardPlayerName = signal('');
   protected readonly survivorProgressChoices = signal<Record<string, boolean>>({});
   protected readonly historyBusy = signal(false);
@@ -59,8 +74,10 @@ export class LobbyComponent implements OnInit {
   readonly enteredBoard = output<void>();
 
   ngOnInit(): void {
-    void this.sync.initializeAuth().then(async () => {
+    this.restorePlayerName(null, null);
+    void this.sync.initializeAuth().then(async ({ userId, email }) => {
       this.isAuthenticated.set(this.sync.isAuthenticated);
+      this.restorePlayerName(userId, email);
       await this.loadPlayerSurvivors();
     }).catch((error: unknown) => {
       this.errorMessage.set(this.messageFor(error));
@@ -77,6 +94,7 @@ export class LobbyComponent implements OnInit {
 
   protected updatePlayerName(event: Event): void {
     this.playerName.set((event.target as HTMLInputElement).value);
+    this.playerNameEdited.set(true);
   }
 
   protected updateEmail(event: Event): void {
@@ -124,8 +142,9 @@ export class LobbyComponent implements OnInit {
     try {
       if (signUp) await this.sync.auth.signUp(email, this.password());
       else await this.sync.auth.signIn(email, this.password());
-      await this.sync.initializeAuth();
+      const authenticatedUser = await this.sync.initializeAuth();
       this.isAuthenticated.set(this.sync.isAuthenticated);
+      this.restorePlayerName(authenticatedUser.userId, authenticatedUser.email ?? email);
       await this.loadPlayerSurvivors();
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -140,6 +159,25 @@ export class LobbyComponent implements OnInit {
 
   protected updateMission(event: Event): void {
     this.selectedMissionId.set((event.target as HTMLSelectElement).value);
+  }
+
+  protected missionSurvivorSummary(mission: Mission): string {
+    const count = mission.survivorCount ?? this.state.survivors().length;
+    return `${count} ${count === 1 ? 'superviviente' : 'supervivientes'}`;
+  }
+
+  protected survivorRole(survivorId: string): string {
+    return SURVIVOR_CATALOG.find((survivor) => survivor.id === survivorId)?.role ?? '';
+  }
+
+  protected survivorTierSkillNames(survivor: Survivor, tier: DangerLevel): string {
+    return survivor.skillTree[tier].map((skill) => skill.name).join(' · ');
+  }
+
+  protected canToggleSurvivor(survivorId: string): boolean {
+    return this.isSurvivorControlledByMe(survivorId) ||
+      (!this.isSurvivorUnavailable(survivorId) &&
+        this.claimedSurvivorCount() < this.missionSurvivorLimit());
   }
 
   protected keepsSavedProgress(survivorId: string): boolean {
@@ -263,6 +301,16 @@ export class LobbyComponent implements OnInit {
 
   protected async toggleSurvivor(survivorId: string): Promise<void> {
     if (this.busy()) return;
+    if (this.isSurvivorUnavailable(survivorId)) return;
+    if (
+      !this.isSurvivorControlledByMe(survivorId) &&
+      this.claimedSurvivorCount() >= this.missionSurvivorLimit()
+    ) {
+      this.errorMessage.set(
+        `La misión admite un máximo de ${this.missionSurvivorLimit()} supervivientes.`,
+      );
+      return;
+    }
     this.busy.set(true);
     this.errorMessage.set('');
     try {
@@ -301,13 +349,14 @@ export class LobbyComponent implements OnInit {
   }
 
   protected async createRoom(): Promise<void> {
+    this.errorMessage.set('');
     const name = this.normalizedPlayerName();
     if (!name) return;
+    this.savePlayerName(name);
     this.busy.set(true);
-    this.errorMessage.set('');
     this.survivorProgressChoices.set({});
     try {
-      this.state.startMission(this.selectedMission());
+      this.state.startMission(this.selectedMission(), true);
       await this.sync.createRoom(name, this.state.serializePersistedState());
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -329,10 +378,11 @@ export class LobbyComponent implements OnInit {
   }
 
   protected async joinRoom(): Promise<void> {
+    this.errorMessage.set('');
     const name = this.normalizedPlayerName();
     if (!name) return;
+    this.savePlayerName(name);
     this.busy.set(true);
-    this.errorMessage.set('');
     this.survivorProgressChoices.set({});
     try {
       await this.sync.joinRoom(this.roomCodeInput(), name);
@@ -346,6 +396,17 @@ export class LobbyComponent implements OnInit {
   protected async enterGame(): Promise<void> {
     if (this.state.controlledSurvivorIds().length === 0) {
       this.errorMessage.set('Controla al menos un superviviente para entrar al tablero.');
+      return;
+    }
+    const survivorIds = [...this.claimedSurvivorIds()];
+    if (survivorIds.length !== this.missionSurvivorLimit()) {
+      this.errorMessage.set(
+        `Asigna ${this.missionSurvivorLimit()} supervivientes para completar el cupo de la misión.`,
+      );
+      return;
+    }
+    if (!this.state.prepareMissionSurvivors(survivorIds)) {
+      this.errorMessage.set('No se pudo preparar el equipo de supervivientes de la misión.');
       return;
     }
     this.busy.set(true);
@@ -393,6 +454,46 @@ export class LobbyComponent implements OnInit {
     return name;
   }
 
+  private restorePlayerName(userId: string | null, email: string | null): void {
+    if (this.playerNameEdited()) return;
+    try {
+      const userName = userId
+        ? localStorage.getItem(`dead_sector_player_name_${userId}`)?.trim()
+        : null;
+      const lastName = localStorage.getItem('dead_sector_last_player_name')?.trim();
+      const savedName = userName || lastName;
+      if (savedName) {
+        this.playerName.set(savedName);
+        return;
+      }
+    } catch (error) {
+      this.errorMessage.set(
+        `No se pudo recuperar el nombre guardado. ${this.messageFor(error)}`,
+      );
+    }
+
+    const emailName = email?.split('@')[0]?.trim();
+    if (emailName) {
+      this.playerName.set(
+        emailName[0].toLocaleUpperCase('es-ES') + emailName.slice(1),
+      );
+    }
+  }
+
+  private savePlayerName(name: string): void {
+    try {
+      localStorage.setItem('dead_sector_last_player_name', name);
+      const userId = this.sync.playerId();
+      if (userId) {
+        localStorage.setItem(`dead_sector_player_name_${userId}`, name);
+      }
+    } catch (error) {
+      this.errorMessage.set(
+        `No se pudo recordar el nombre de jugador. ${this.messageFor(error)}`,
+      );
+    }
+  }
+
   private messageFor(error: unknown): string {
     return error instanceof Error ? error.message : 'No se pudo completar la operación de sala.';
   }
@@ -408,5 +509,6 @@ export class LobbyComponent implements OnInit {
     description: 'Recupera el transmisor y alcanza el punto de extracción.',
     objective: 'Objetivo + salida',
     difficulty: 'YELLOW' as const,
+    survivorCount: 2,
   };
 }
