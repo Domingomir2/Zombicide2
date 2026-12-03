@@ -4,6 +4,7 @@ import { BoardComponent } from './features/board/board.component';
 import { GameHeaderComponent } from './features/hud/game-header/game-header.component';
 import { TeamPanelComponent } from './features/hud/team-panel/team-panel.component';
 import { ActiveSurvivorPanelComponent } from './features/hud/active-panel/active-survivor-panel.component';
+import { CombatLogModalComponent } from './features/hud/combat-log-modal/combat-log-modal.component';
 import { GameModalsComponent } from './features/hud/game-modals/game-modals.component';
 import { GameStateService } from './core/services/game-state.service';
 import { SupabaseSyncService } from './core/services/supabase-sync.service';
@@ -17,6 +18,7 @@ import { SupabaseSyncService } from './core/services/supabase-sync.service';
     GameHeaderComponent,
     TeamPanelComponent,
     ActiveSurvivorPanelComponent,
+    CombatLogModalComponent,
     GameModalsComponent,
   ],
   styleUrl: './app.css',
@@ -27,6 +29,7 @@ export class App {
   readonly supabaseSync = inject(SupabaseSyncService);
   readonly boardZoom = signal(100);
   readonly lobbyOpen = signal(true);
+  readonly fullLogModalOpen = signal(false);
 
   constructor() {
     effect(() => {
@@ -50,5 +53,9 @@ export class App {
   openLobby(): void {
     this.lobbyOpen.set(true);
     this.state.cancelTargeting();
+  }
+
+  openFullLogModal(): void {
+    this.fullLogModalOpen.set(true);
   }
 }

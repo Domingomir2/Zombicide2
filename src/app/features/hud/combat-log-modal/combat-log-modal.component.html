@@ -1,0 +1,54 @@
+@if (open()) {
+  <div class="full-log-overlay" (click)="close()">
+    <section
+      class="full-log-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="full-log-title"
+      (click)="$event.stopPropagation()"
+      (keydown.escape)="close()"
+    >
+      <header class="full-log-header">
+        <div>
+          <span class="full-log-kicker">Archivo operativo</span>
+          <h2 id="full-log-title">Registro Completo de la Misión</h2>
+        </div>
+        <div class="full-log-header-actions">
+          <div class="full-log-total">
+            <strong>{{ state.combatLog().length }}</strong>
+            <span>eventos</span>
+          </div>
+          <button type="button" class="full-log-close" (click)="close()">Cerrar</button>
+        </div>
+      </header>
+
+      <div class="full-log-filter">
+        <label for="full-log-search">Buscar por texto o turno</label>
+        <input
+          id="full-log-search"
+          type="search"
+          placeholder="Ej. puerta, ataque, T2"
+          autocomplete="off"
+          [value]="filter()"
+          (input)="updateFilter($event)"
+        />
+        <span>{{ visibleEntryIds().size }} mostrados</span>
+      </div>
+
+      <div class="full-log-entries" aria-live="polite">
+        @if (visibleEntryIds().size === 0) {
+          <p class="full-log-empty">No hay acciones que coincidan con la búsqueda.</p>
+        } @else {
+          @for (entry of state.combatLog(); track entry.id) {
+            @if (visibleEntryIds().has(entry.id)) {
+              <article class="full-log-entry">
+                <span>T{{ entry.turn }}</span>
+                <p>{{ entry.message }}</p>
+              </article>
+            }
+          }
+        }
+      </div>
+    </section>
+  </div>
+}
