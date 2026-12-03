@@ -744,8 +744,7 @@ export interface SupabaseGameRow {
 2. Mantén la lógica de reglas pura dentro de los servicios (`BoardService`, `CombatService`) y deja los componentes solo para presentación e interacción UI.
 3. Añade comentarios JSDoc en funciones complejas (como cálculo de Línea de Visión y Pathfinding).
 4. Escribe toda la interfaz de usuario (textos, botones, logs) en **Español**, pero mantén el código (variables, clases, métodos) en **Inglés**.
-5. **Modularidad de Componentes y CSS:** Mantén cada componente HTML/CSS por debajo de **250 líneas**. Si `app.html` o `app.css` crece demasiado, extrae subcomponentes standalone independientes (`hud-team-panel`, `hud-active-panel`, `hud-modals`, `game-header`) con sus propios estilos encapsulados (`ViewEncapsulation.Emulated`), evitando archivos monolíticos.
-
+5. **Modularidad de Componentes y CSS:** Mantén cada componente HTML/CSS por debajo de **200 líneas**. Divide tanto el HUD (`hud-team-panel`, `hud-active-panel`, `hud-modals`, `game-header`) como el Lobby (`lobby-survivor-card`, `lobby-leaderboard`, `lobby-auth`) en subcomponentes standalone pequeños con estilos propios, y centraliza los botones, badges y variables de color en `src/styles.css` para evitar duplicar CSS.
 
 ---
 

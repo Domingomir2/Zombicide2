@@ -1,0 +1,135 @@
+:host { display: block; min-width: 0; }
+
+.assignment-item {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+
+.assignment-option {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #3b433d;
+  background: #1b201c;
+  color: #d8ddd7;
+  text-align: left;
+  cursor: pointer;
+}
+
+.assignment-option.selected { border-color: #d5ef63; background: #252b22; }
+.assignment-option.unavailable { opacity: .54; cursor: not-allowed; }
+
+.assignment-portrait {
+  width: 36px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #697164;
+  color: #d5ef63;
+  font: 800 20px 'Barlow Condensed', sans-serif;
+}
+
+.assignment-copy { min-width: 0; display: grid; gap: 4px; }
+.assignment-copy strong {
+  overflow: hidden;
+  font: 700 14px 'Barlow Condensed', sans-serif;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+}
+.assignment-copy small {
+  overflow: hidden;
+  color: #9aa397;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.control-action {
+  padding: 5px 7px;
+  border: 1px solid #59634e;
+  color: #d5ef63;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.assignment-option.unavailable .control-action { border-color: #4a524b; color: #9aa397; }
+
+.assignment-profile { display: grid; gap: 8px; padding: 0 10px; }
+.profile-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  color: #a7b09f;
+  font-size: 9px;
+  text-transform: uppercase;
+}
+.health-badge {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  border: 1px solid #59634e;
+  color: #d5ef63;
+  font-weight: 700;
+}
+
+.initial-ability { display: grid; gap: 4px; padding-top: 7px; border-top: 1px solid #303830; }
+.initial-ability > span {
+  color: #9aa397;
+  font-size: 8px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.initial-ability > strong {
+  color: #b4d455;
+  font: 700 13px 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+}
+
+.skill-tree, .saved-progress-selector {
+  min-width: 0;
+  margin: 0;
+  padding: 9px;
+  border: 1px solid #59634e;
+  background: #111512;
+  color: #d8ddd7;
+}
+.skill-tree summary, .saved-progress-selector legend {
+  color: #a2ad96;
+  font-size: 8px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.skill-tree summary { cursor: pointer; }
+.saved-progress-selector legend { padding: 0 5px; }
+
+.skill-tree-list { display: grid; gap: 5px; padding-top: 8px; }
+.skill-tier {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 6px;
+  font-size: 9px;
+  line-height: 1.4;
+}
+.skill-tier b { color: #d5ef63; font-size: 8px; text-transform: uppercase; }
+.skill-tier span, .progress-option small { overflow-wrap: anywhere; }
+
+.progress-option {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 6px 0;
+  color: #d8ddd7;
+  cursor: pointer;
+}
+.progress-option + .progress-option { border-top: 1px solid #303830; }
+.progress-option input { margin: 2px 0 0; accent-color: #d5ef63; }
+.progress-option > span { min-width: 0; display: grid; gap: 4px; }
+.progress-option strong { font: 700 12px 'Barlow Condensed', sans-serif; text-transform: uppercase; }
+.progress-option small { color: #9aa397; font-size: 9px; line-height: 1.45; }

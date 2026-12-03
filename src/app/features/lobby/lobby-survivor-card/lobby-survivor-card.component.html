@@ -1,0 +1,73 @@
+<article class="assignment-item">
+  <button
+    type="button"
+    class="assignment-option"
+    [class.selected]="assignedToMe()"
+    [class.unavailable]="unavailable() || (!assignedToMe() && !canClaim())"
+    [disabled]="busy() || unavailable() || (!assignedToMe() && !canClaim())"
+    (click)="toggleAssignment()"
+  >
+    <span class="assignment-portrait">{{ survivor().name.charAt(0) }}</span>
+    <span class="assignment-copy">
+      <strong>{{ survivor().name }}</strong>
+      <small>{{ ownerName() === 'Sin asignar' ? 'Sin asignar' : 'Controla: ' + ownerName() }}</small>
+    </span>
+    <span class="control-action">{{ assignmentLabel() }}</span>
+  </button>
+
+  <div class="assignment-profile">
+    <div class="profile-meta">
+      <span>{{ role() }}</span>
+      <span class="health-badge">{{ survivor().maxHp }} PV</span>
+    </div>
+    <div class="initial-ability">
+      <span>Habilidad inicial</span>
+      <strong>{{ survivor().skillTree.BLUE[0].name }}</strong>
+    </div>
+    <details class="skill-tree">
+      <summary>Árbol de evolución</summary>
+      <div class="skill-tree-list">
+        @for (tier of skillTiers; track tier.key) {
+          <div class="skill-tier">
+            <b>{{ tier.label }}</b>
+            <span>{{ tierSkillNames(tier.key) }}</span>
+          </div>
+        }
+      </div>
+    </details>
+  </div>
+
+  @if (assignedToMe()) {
+    @if (savedProgress(); as profile) {
+      <fieldset class="saved-progress-selector" [disabled]="busy()">
+        <legend>Progreso guardado</legend>
+        <label class="progress-option">
+          <input
+            type="radio"
+            [name]="'progress-' + survivor().id"
+            [checked]="!progressApplied()"
+            (change)="toggleProgress.emit(false)"
+          />
+          <span>
+            <strong>Empezar de 0</strong>
+            <small>0 XP · Nivel Azul · Equipo inicial</small>
+          </span>
+        </label>
+        <label class="progress-option">
+          <input
+            type="radio"
+            [name]="'progress-' + survivor().id"
+            [checked]="progressApplied()"
+            (change)="toggleProgress.emit(true)"
+          />
+          <span>
+            <strong>Conservar Progreso</strong>
+            <small>{{ savedProfileLevel(profile.xp) }} · {{ profile.xp }} XP · {{ profile.maxActions }} acciones</small>
+            <small>Habilidades: {{ savedProfileSkills(profile) }}</small>
+            <small>Armas guardadas: {{ savedProfileWeapons(profile) }}</small>
+          </span>
+        </label>
+      </fieldset>
+    }
+  }
+</article>

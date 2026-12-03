@@ -1,21 +1,16 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, OnInit, output, signal } from '@angular/core';
-import { SURVIVOR_CATALOG } from '../../core/models/entity.models';
 import type { Survivor } from '../../core/models/entity.models';
-import type { DangerLevel, Mission } from '../../core/models/game.models';
-import { ACHIEVEMENT_CATALOG } from '../../core/models/multiplayer.models';
-import type {
-  AchievementBadge,
-  MatchHistoryRecord,
-  PlayerLeaderboardEntry,
-  SavedSurvivorProfile,
-} from '../../core/models/multiplayer.models';
+import type { Mission } from '../../core/models/game.models';
 import { GameStateService } from '../../core/services/game-state.service';
 import { SupabaseSyncService } from '../../core/services/supabase-sync.service';
+import { LobbyLeaderboardComponent } from './lobby-leaderboard/lobby-leaderboard.component';
+import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor-card.component';
 
 @Component({
   selector: 'app-lobby',
   standalone: true,
+  imports: [LobbyLeaderboardComponent, LobbySurvivorCardComponent],
   templateUrl: './lobby.component.html',
   styleUrl: './lobby.component.css',
 })
@@ -34,15 +29,7 @@ export class LobbyComponent implements OnInit {
   protected readonly isAuthenticated = signal(false);
   protected readonly busy = signal(false);
   protected readonly errorMessage = signal('');
-  protected readonly activeLobbyTab = signal<'operations' | 'history' | 'leaderboard'>('operations');
-  protected readonly matchHistory = signal<MatchHistoryRecord[]>([]);
-  protected readonly achievementCatalog = ACHIEVEMENT_CATALOG;
-  protected readonly survivorSkillTiers: { key: DangerLevel; label: string }[] = [
-    { key: 'BLUE', label: 'Azul' },
-    { key: 'YELLOW', label: 'Amarillo' },
-    { key: 'ORANGE', label: 'Naranja' },
-    { key: 'RED', label: 'Rojo' },
-  ];
+  protected readonly activeLobbyTab = signal<'operations' | 'history'>('operations');
   protected readonly claimedSurvivorIds = computed(
     () => new Set(this.sync.players().flatMap((player) => player.controlledSurvivorIds)),
   );
@@ -50,27 +37,7 @@ export class LobbyComponent implements OnInit {
   protected readonly missionSurvivorLimit = computed(
     () => this.state.mission()?.survivorCount ?? 2,
   );
-  protected readonly selectedLeaderboardPlayerName = signal('');
   protected readonly survivorProgressChoices = signal<Record<string, boolean>>({});
-  protected readonly historyBusy = signal(false);
-  protected readonly historyLoaded = signal(false);
-  protected readonly historyError = signal('');
-  protected readonly historyWins = computed(() =>
-    this.matchHistory().filter((match) => match.outcome === 'VICTORY').length,
-  );
-  protected readonly historyWinRate = computed(() =>
-    this.matchHistory().length
-      ? Math.round((this.historyWins() / this.matchHistory().length) * 100)
-      : 0,
-  );
-  protected readonly historyZombieKills = computed(() =>
-    this.matchHistory().reduce((total, match) => total + match.total_zombies_killed, 0),
-  );
-  protected readonly selectedLeaderboardPlayer = computed(() =>
-    this.sync.playerLeaderboard().find(
-      (entry) => entry.playerName === this.selectedLeaderboardPlayerName(),
-    ) ?? null,
-  );
   readonly enteredBoard = output<void>();
 
   ngOnInit(): void {
@@ -166,18 +133,10 @@ export class LobbyComponent implements OnInit {
     return `${count} ${count === 1 ? 'superviviente' : 'supervivientes'}`;
   }
 
-  protected survivorRole(survivorId: string): string {
-    return SURVIVOR_CATALOG.find((survivor) => survivor.id === survivorId)?.role ?? '';
-  }
-
-  protected survivorTierSkillNames(survivor: Survivor, tier: DangerLevel): string {
-    return survivor.skillTree[tier].map((skill) => skill.name).join(' · ');
-  }
-
-  protected canToggleSurvivor(survivorId: string): boolean {
-    return this.isSurvivorControlledByMe(survivorId) ||
-      (!this.isSurvivorUnavailable(survivorId) &&
-        this.claimedSurvivorCount() < this.missionSurvivorLimit());
+  protected canClaimSurvivor(survivorId: string): boolean {
+    return !this.isSurvivorControlledByMe(survivorId) &&
+      !this.isSurvivorUnavailable(survivorId) &&
+      this.claimedSurvivorCount() < this.missionSurvivorLimit();
   }
 
   protected keepsSavedProgress(survivorId: string): boolean {
@@ -233,92 +192,40 @@ export class LobbyComponent implements OnInit {
     }
   }
 
-  protected savedProfileLevel(xp: number): string {
-    if (xp >= 43) return 'Rojo';
-    if (xp >= 19) return 'Naranja';
-    if (xp >= 7) return 'Amarillo';
-    return 'Azul';
-  }
-
-  protected savedProfileSkills(profile: SavedSurvivorProfile): string {
-    return profile.unlockedSkills.map((skill) => skill.name).join(' · ') || 'Sin habilidades';
-  }
-
-  protected savedProfileWeapons(profile: SavedSurvivorProfile): string {
-    const weapons = [...profile.equipped, ...profile.backpack]
-      .filter((weapon) => weapon !== null)
-      .map((weapon) => weapon.name);
-    return weapons.length ? weapons.join(' · ') : 'Sin armas guardadas';
-  }
-
   protected showOperations(): void {
     this.activeLobbyTab.set('operations');
   }
 
-  protected async showHistory(): Promise<void> {
+  protected showHistory(): void {
     this.activeLobbyTab.set('history');
-    if (this.historyLoaded() || this.historyBusy()) return;
-    await this.refreshMatchHistory();
   }
 
-  protected async showLeaderboard(): Promise<void> {
-    this.activeLobbyTab.set('leaderboard');
-    if (this.historyLoaded() || this.historyBusy()) return;
-    await this.refreshMatchHistory();
-  }
-
-  protected selectLeaderboardPlayer(player: PlayerLeaderboardEntry): void {
-    this.selectedLeaderboardPlayerName.set(player.playerName);
-  }
-
-  protected isAchievementUnlocked(
-    player: PlayerLeaderboardEntry,
-    badge: AchievementBadge,
-  ): boolean {
-    return player.unlockedAchievements.some((unlocked) => unlocked.id === badge.id);
-  }
-
-  protected async refreshMatchHistory(): Promise<void> {
-    if (this.historyBusy()) return;
-    this.historyBusy.set(true);
-    this.historyError.set('');
-    try {
-      this.matchHistory.set(await this.sync.getMatchHistory());
-      this.historyLoaded.set(true);
-    } catch (error) {
-      this.historyError.set(this.messageFor(error));
-    } finally {
-      this.historyBusy.set(false);
-    }
-  }
-
-  protected formattedCompletionDate(date: string): string {
-    return new Intl.DateTimeFormat('es-ES', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(date));
-  }
-
-  protected async toggleSurvivor(survivorId: string): Promise<void> {
+  protected async claimSurvivor(survivorId: string): Promise<void> {
     if (this.busy()) return;
-    if (this.isSurvivorUnavailable(survivorId)) return;
-    if (
-      !this.isSurvivorControlledByMe(survivorId) &&
-      this.claimedSurvivorCount() >= this.missionSurvivorLimit()
-    ) {
-      this.errorMessage.set(
-        `La misión admite un máximo de ${this.missionSurvivorLimit()} supervivientes.`,
-      );
+    if (!this.canClaimSurvivor(survivorId)) {
+      if (
+        !this.isSurvivorUnavailable(survivorId) &&
+        this.claimedSurvivorCount() >= this.missionSurvivorLimit()
+      ) {
+        this.errorMessage.set(
+          `La misión admite un máximo de ${this.missionSurvivorLimit()} supervivientes.`,
+        );
+      }
       return;
     }
+    await this.updateSurvivorClaim(survivorId, true);
+  }
+
+  protected async releaseSurvivor(survivorId: string): Promise<void> {
+    if (this.busy() || !this.isSurvivorControlledByMe(survivorId)) return;
+    await this.updateSurvivorClaim(survivorId, false);
+  }
+
+  private async updateSurvivorClaim(survivorId: string, claim: boolean): Promise<void> {
     this.busy.set(true);
     this.errorMessage.set('');
     try {
-      if (this.isSurvivorControlledByMe(survivorId)) {
-        await this.sync.claimSurvivor(survivorId, false);
-      } else {
-        await this.sync.assignSurvivor(survivorId);
-      }
+      await this.sync.claimSurvivor(survivorId, claim);
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
     } finally {
