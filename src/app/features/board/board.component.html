@@ -82,8 +82,15 @@
           </div>
         }
 
-        @if (zone.noiseTokens > 0) {
-          <span class="noise">{{ zone.noiseTokens }}</span>
+        @let totalNoise = noiseInZone(zone.id);
+        @if (totalNoise > 0) {
+          <span
+            class="noise"
+            [attr.title]="'Ruido efectivo: ' + totalNoise + ' (fichas y supervivientes vivos)'"
+            [attr.aria-label]="'Ruido efectivo: ' + totalNoise"
+          >
+            {{ totalNoise }}
+          </span>
         }
       } @else {
         <div class="fog-overlay" aria-hidden="true">

@@ -138,13 +138,23 @@ export class AiDirectorService {
 
   private getNoisiestZoneIds(): string[] {
     const zones = this.state.zones();
-    const highestNoise = Math.max(0, ...zones.map((zone) => zone.noiseTokens));
-    if (highestNoise === 0) {
-      return this.state.survivors().filter((survivor) => survivor.hp > 0).map((survivor) => survivor.zoneId);
-    }
-    return zones
-      .filter((zone) => zone.noiseTokens === highestNoise)
-      .map((zone) => zone.id);
+    const livingSurvivors = this.state.survivors().filter((survivor) => survivor.hp > 0);
+    const totalNoiseByZone = zones.map((zone) => ({
+      zoneId: zone.id,
+      totalNoise:
+        zone.noiseTokens +
+        livingSurvivors.filter((survivor) => survivor.zoneId === zone.id).length,
+    }));
+    const highestNoise = Math.max(
+      0,
+      ...totalNoiseByZone.map((zone) => zone.totalNoise),
+    );
+
+    return highestNoise > 0
+      ? totalNoiseByZone
+          .filter((zone) => zone.totalNoise === highestNoise)
+          .map((zone) => zone.zoneId)
+      : [];
   }
 
   private spawnZombies(): void {

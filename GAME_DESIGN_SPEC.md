@@ -133,10 +133,10 @@ Estructura recomendada dentro de `src/app/`:
 1. **Fase de Jugadores:** Se activan los supervivientes en el orden que el jugador elija.
    * *Acciones disponibles:* Moverse (coste `1 + zombis en zona`), Buscar (solo en edificios sin zombis, 1 vez por turno), Abrir Puerta (genera ruido y revela zombis dentro del edificio), Combate Cuerpo a Cuerpo, Combate a Distancia, Reorganizar Inventario, Hacer Ruido, Interactuar con Objetivo.
 2. **Fase de Zombis:**
-   * **Activación:** Todos los zombis realizan primero su **1.ª Activación** (atacan si comparten zona con un superviviente, o se mueven 1 zona ortogonal hacia el superviviente visible o la zona con más **Fichas de Ruido**). A continuación, **únicamente los zombis de tipo `RUNNER` (Corredor)** realizan una **2.ª Activación individual** (volviendo a evaluar si atacan en su nueva zona o se mueven 1 zona más), sin arrastrar ni reactivar a otros zombis (`WALKER`, `FATTY`, `ABOMINATION`) que compartan casilla con ellos. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
+   * **Cálculo de Ruido Total por Zona:** El nivel de ruido efectivo de cualquier casilla es la suma de sus fichas de ruido acumuladas más **1 punto de ruido por cada superviviente vivo presente en esa casilla** (`totalNoise(zone) = zone.noiseTokens + aliveSurvivorsInZone.length`).
+   * **Activación:** Todos los zombis realizan primero su **1.ª Activación** (atacan si comparten zona con un superviviente, o se mueven 1 zona ortogonal hacia el superviviente visible con más ruido o, si no ven a ninguno, hacia la zona del tablero con mayor `totalNoise`). A continuación, **únicamente los zombis de tipo `RUNNER` (Corredor)** realizan una **2.ª Activación individual** (volviendo a evaluar si atacan en su nueva zona o se mueven 1 zona más), sin arrastrar ni reactivar a otros zombis (`WALKER`, `FATTY`, `ABOMINATION`) que compartan casilla con ellos. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
    * **Aparición (Spawn):** Por cada `SPAWN_ZONE`, se roba una carta de aparición que genera zombis según el color del nivel de peligro más alto del equipo.
-3. **Fase Final:** Se limpian las fichas de ruido y comienza el siguiente turno.
-
+3. **Fase Final:** Se limpian las fichas de ruido (`zone.noiseTokens = 0`), manteniendo intacto el ruido inherente (+1 por superviviente vivo) de cada casilla, y comienza el siguiente turno.
 
 ### Fase 3.5: Gestión de Inventario, Reglas Tácticas de Movimiento/Combate e Inspección
 * **Objetivo:** Implementar las restricciones tácticas de movimiento, prioridad de blancos a distancia, ortogonalidad estricta e inspección de items/zombis.
@@ -664,7 +664,7 @@ export interface SupabaseGameRow {
 ### Fase 4: Inteligencia Artificial de Zombis y Spawn
 * **Objetivo:** Implementar `AiDirectorService` para ejecutar la Fase de Zombis automáticamente con animaciones/retardos (`async/await` de 500ms entre pasos para legibilidad).
 * **Mecánica:**
-  * Algoritmo BFS (Breadth-First Search) para calcular la ruta más corta hacia la zona con línea de visión a un superviviente o mayor cantidad de ruido.
+  * Algoritmo BFS (Breadth-First Search) para calcular la ruta más corta hacia la zona con línea de visión a un superviviente o mayor cantidad de **ruido total (`zone.noiseTokens + supervivientes vivos en esa zona`)**, de modo que cada ficha de superviviente actúe siempre como fuente base de ruido (+1).
   * Lógica de división de hordas si hay empate de rutas.
   * Generador de oleadas en los `SPAWN_ZONE` leyendo el `DangerLevel` global.
 * **Niebla de Guerra y Spawn de Edificios (`BoardComponent`, `BoardService` y `AiDirectorService`):**

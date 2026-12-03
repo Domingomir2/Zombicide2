@@ -42,6 +42,14 @@ export class BoardComponent {
     return this.state.zombies().filter((zombie) => zombie.zoneId === zoneId);
   }
 
+  protected noiseInZone(zoneId: string): number {
+    const zone = this.state.zones().find((candidate) => candidate.id === zoneId);
+    if (!zone) return 0;
+    return zone.noiseTokens + this.state.survivors().filter(
+      (survivor) => survivor.hp > 0 && survivor.zoneId === zoneId,
+    ).length;
+  }
+
   protected zombieIcon(type: ZombieType): string {
     return { WALKER: 'C', RUNNER: 'R', FATTY: 'G', ABOMINATION: 'A' }[type];
   }
