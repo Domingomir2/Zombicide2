@@ -22,6 +22,11 @@
     <div
       class="zone"
       [class.building]="zone.type === 'BUILDING'"
+      [class.room-group]="isInRoomGroup(zone)"
+      [class.group-top]="hasSameRoomOnSide(zone, 'TOP')"
+      [class.group-right]="hasSameRoomOnSide(zone, 'RIGHT')"
+      [class.group-bottom]="hasSameRoomOnSide(zone, 'BOTTOM')"
+      [class.group-left]="hasSameRoomOnSide(zone, 'LEFT')"
       [class.exit]="zone.type === 'EXIT'"
       [class.spawn]="zone.isSpawnZone"
       [class.objective]="zone.hasObjective"
@@ -30,7 +35,7 @@
       [class.unaffordable-zone]="isUnaffordableMovementZone(zone.id)"
       [class.closed-door-zone]="isClosedDoorZone(zone.id)"
       [class.attack-zone]="isAttackZone(zone.id)"
-      [class.selected-target-zone]="state.targetingMode()?.zoneId === zone.id"
+      [class.selected-target-zone]="isSelectedTargetZone(zone.id)"
       [attr.aria-label]="zoneLabel(zone)"
       (click)="onZoneClick(zone)"
     >
@@ -122,7 +127,7 @@
         }
 
         @let totalNoise = noiseInZone(zone.id);
-        @if (totalNoise > 0) {
+        @if (totalNoise > 0 && isNoiseRepresentative(zone.id)) {
           <span
             class="noise"
             [attr.title]="'Ruido efectivo: ' + totalNoise + ' (fichas y supervivientes vivos)'"

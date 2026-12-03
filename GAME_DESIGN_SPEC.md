@@ -684,14 +684,15 @@ export interface Zone {
   x: number;
   y: number;
   type: ZoneType;
+  roomGroupId?: string;      // Si varias celdas comparten roomGroupId, actúan como una única zona lógica
   noiseTokens: number;
   hasObjective: boolean;
   isSpawnZone: boolean;
-  spawnOrder?: number;       // Orden numérico de aparición (1, 2, 3...)
-  hasSearchChest?: boolean;  // Indica si la sala tiene un punto de búsqueda/cofre
-  isChestSearched?: boolean; // false = cofre cerrado (buscable), true = cofre abierto (ya saqueado)
-  isRevealed?: boolean;      // Controla la Niebla de Guerra en zonas BUILDING (false = oculto)
-  hasSpawned?: boolean;      // Controla si la habitación ya generó su oleada al abrirse
+  spawnOrder?: number;
+  hasSearchChest?: boolean;
+  isChestSearched?: boolean;
+  isRevealed?: boolean;
+  hasSpawned?: boolean;
   connections: {
     targetZoneId: string;
     hasDoor: boolean;
@@ -833,6 +834,7 @@ export interface SupabaseGameRow {
   12. **Separación de Misiones Predefinidas/Nube y Editor Visual de Misiones (`MissionService` & `MissionEditorComponent`):**
       * **Modo Local vs. Usuario Autenticado:** En modo local (sin sesión), el juego carga únicamente las **misiones predefinidas** estáticas. Cuando un usuario autenticado entra al Lobby por primera vez (`user_missions` vacío para su `auth.uid()`), `MissionService` siembra automáticamente en Supabase una copia de las misiones predefinidas asociadas a su `user_id` y `email` (`is_predefined = true`).
       * **Permisos en el Lobby:** En el selector de misiones del Lobby, distinguir visualmente las misiones **[Oficial]** (`isPredefined === true`) de las **[Personalizada]** (`isPredefined === false`). Mostrar el botón **"Editar Misión"** únicamente en las misiones personalizadas (en las oficiales mostrar **"Clonar y Editar"** para crear una copia editable con `isPredefined = false`), además del botón **"Nueva Misión"** (que puede partir de cero o de un mapa generado por `MissionGeneratorService`).
+      * **Agrupación de Zonas (`roomGroupId`) en el Editor y el Motor:** Añadir en `MissionEditorComponent` una herramienta **"Agrupar / Desagrupar Zonas"** que permita seleccionar 2 o más casillas contiguas del mismo tipo y asignarles un `roomGroupId` común (eliminando automáticamente muros interiores entre ellas y mostrando un marco unificado), o desagruparlas. Actualizar `BoardService`, `CombatService`, `AiDirectorService` y `GameStateService` mediante el helper `BoardService.getLogicalZoneIds(zoneId)` para que movimiento, escape, combate, búsqueda, intercambio, reparto de daño, ruido y spawn traten al grupo completo como una sola zona.
       * **Herramienta Editora de Misiones (`features/mission-editor/`):** Reutilizar el grid visual del tablero y `MissionGeneratorService` para permitir:
         1. Configurar nombre, descripción, tamaño de cuadrícula (`6x6` / `8x8`) y número de supervivientes (`2–6`).
         2. **Edición de Casillas, Conexiones y Puertas (`MissionEditorComponent`):**

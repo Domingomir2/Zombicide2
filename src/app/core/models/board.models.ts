@@ -5,6 +5,7 @@ export interface Zone {
   x: number;
   y: number;
   type: ZoneType;
+  roomGroupId?: string;
   noiseTokens: number;
   hasObjective: boolean;
   isSpawnZone: boolean;

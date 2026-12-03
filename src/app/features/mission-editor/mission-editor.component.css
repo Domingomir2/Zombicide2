@@ -35,6 +35,7 @@
 }
 .editor-tools button.active, .start-pickers button.active { border-color: #d5ef63; color: #e5f59d; background: #303923; }
 .editor-tools .random-button { margin-left: auto; border-color: #718067; }
+.room-group-help { margin: -5px 0 10px; color: #d5ef63; font: 9px 'IBM Plex Mono', monospace; }
 .import-status { margin: 0 0 12px; color: #8bd1bb; font: 10px 'IBM Plex Mono', monospace; }
 .connection-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 8px; color: #aab3a4; font: 9px 'IBM Plex Mono', monospace; }
 .connection-legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -44,10 +45,10 @@
 .legend-wall { border-color: #718077 !important; background: #25302a; }
 .connection-legend small { color: #788477; }
 .map-frame { overflow: auto; padding: 8px; border: 1px solid #364036; background: #0e120f; }
-.map-grid { display: grid; min-width: 440px; width: min(100%, 790px); margin: auto; gap: 3px; }
+.map-grid { display: grid; min-width: 440px; width: min(100%, 790px); margin: auto; gap: 0; }
 .cell-wrap { position: relative; min-width: 0; aspect-ratio: 1; }
 .map-cell {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  position: absolute; inset: 1.5px; display: flex; align-items: center; justify-content: center;
   flex-wrap: wrap; gap: 2px; overflow: hidden; border: 1px solid #4d594a;
   background: repeating-linear-gradient(135deg, #303932, #303932 5px, #29312a 5px, #29312a 10px);
   color: #c9d0c8; cursor: crosshair;
@@ -55,6 +56,11 @@
 .map-cell.building { border-color: #776044; background: repeating-linear-gradient(45deg, #3e3528, #3e3528 5px, #342d23 5px, #342d23 10px); }
 .map-cell.exit { border-color: #c0d45d; background: #26321e; }
 .map-cell.start-cell { box-shadow: inset 0 0 0 2px #63bcb3; }
+.map-cell.group-selected { box-shadow: inset 0 0 0 2px #d5ef63; }
+.map-cell.group-top { top: 0; border-top-color: transparent; }
+.map-cell.group-right { right: 0; border-right-color: transparent; }
+.map-cell.group-bottom { bottom: 0; border-bottom-color: transparent; }
+.map-cell.group-left { left: 0; border-left-color: transparent; }
 .coordinates { position: absolute; top: 3px; left: 4px; color: #a5aea2; font: 7px 'IBM Plex Mono', monospace; }
 .connection-toggle { position: absolute; z-index: 3; display: grid; place-items: center; width: 28px; height: 8px; padding: 0; border: 1px solid; cursor: pointer; }
 .connection-toggle:focus-visible { z-index: 4; outline: 2px solid #fff; outline-offset: 2px; }

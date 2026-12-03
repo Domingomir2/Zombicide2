@@ -26,12 +26,17 @@
 
     <div class="editor-tools" aria-label="Herramientas de mapa">
       @for (tool of tools; track tool) {
-        <button type="button" [class.active]="activeTool() === tool" (click)="activeTool.set(tool)">
-          {{ tool === 'STREET' ? 'Calle' : tool === 'BUILDING' ? 'Edificio' : tool === 'EXIT' ? 'Salida' : tool === 'SPAWN' ? 'Aparición' : tool === 'CHEST' ? 'Cofre' : tool === 'OBJECTIVE' ? 'Objetivo' : 'Inicio' }}
+        <button type="button" [class.active]="activeTool() === tool" (click)="selectTool(tool)">
+          {{ tool === 'STREET' ? 'Calle' : tool === 'BUILDING' ? 'Edificio' : tool === 'EXIT' ? 'Salida' : tool === 'SPAWN' ? 'Aparición' : tool === 'CHEST' ? 'Cofre' : tool === 'OBJECTIVE' ? 'Objetivo' : tool === 'START' ? 'Inicio' : tool === 'GROUP' ? 'Agrupar Zonas' : 'Desagrupar' }}
         </button>
       }
       <button type="button" class="random-button" (click)="generateBase()">Generar base aleatoria</button>
     </div>
+    @if (activeTool() === 'GROUP') {
+      <p class="room-group-help">Selecciona casillas contiguas del mismo tipo. Al agruparlas, los pasos interiores quedan abiertos automáticamente.</p>
+    } @else if (activeTool() === 'UNGROUP') {
+      <p class="room-group-help">Haz clic en cualquier casilla de una sala agrupada para separarla.</p>
+    }
     <app-mission-editor-json-controls
       [mission]="mission"
       (importedMission)="missionImported($event)"
@@ -60,6 +65,12 @@
         @for (zone of mission.zones; track zone.id) {
           <div class="cell-wrap">
             <button type="button" class="map-cell" [class.building]="zone.type === 'BUILDING'"
+                [class.room-group]="isInRoomGroup(zone)"
+                [class.group-selected]="isGroupSelection(zone.id)"
+                [class.group-top]="hasSameRoomOnSide(zone, 'TOP')"
+                [class.group-right]="hasSameRoomOnSide(zone, 'RIGHT')"
+                [class.group-bottom]="hasSameRoomOnSide(zone, 'BOTTOM')"
+                [class.group-left]="hasSameRoomOnSide(zone, 'LEFT')"
               [class.exit]="zone.type === 'EXIT'" [class.start-cell]="mission.initialSurvivorPositions.includes(zone.id)"
               [attr.aria-label]="'Casilla ' + zone.id + ', ' + (zone.type === 'STREET' ? 'calle' : zone.type === 'BUILDING' ? 'edificio' : 'salida')" (click)="paint(zone.id)">
               <span class="coordinates">{{ zone.x + 1 }}.{{ zone.y + 1 }}</span>
@@ -72,7 +83,7 @@
               }
             </button>
             @for (edge of edges; track edge) {
-              @if (connectionAvailable(zone, edge)) {
+              @if (connectionAvailable(zone, edge) && !hasSameRoomOnSide(zone, edge)) {
                 <button type="button" class="connection-toggle"
                   [class]="'connection-toggle edge-' + edge.toLowerCase() + ' state-' + connectionState(zone, edge)"
                   [attr.aria-label]="'Arista ' + edgeLabel(edge) + ' entre ' + zone.id + ' y la zona adyacente: ' + connectionStateLabel(connectionState(zone, edge)) + '. Clic para cambiar estado'"
