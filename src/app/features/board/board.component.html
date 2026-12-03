@@ -48,20 +48,37 @@
           <span class="attack-marker" aria-hidden="true">OBJETIVO</span>
         }
 
-        @for (survivor of survivorsInZone(zone.id); track survivor.id) {
-          <button
-            type="button"
-            class="unit survivor-unit"
-            [class.locally-controlled]="state.canControlSurvivor(survivor.id)"
-            [attr.title]="'Inspeccionar a ' + survivor.name + (state.playerNameForSurvivor(survivor.id) ? ' · Controla: ' + state.playerNameForSurvivor(survivor.id) : '')"
-            [attr.aria-label]="'Inspeccionar a ' + survivor.name + (state.playerNameForSurvivor(survivor.id) ? ' · Controla: ' + state.playerNameForSurvivor(survivor.id) : '')"
-            (click)="inspectSurvivor($event, survivor)"
+        @let zoneSurvivors = survivorsInZone(zone.id);
+        @if (zoneSurvivors.length > 0) {
+          <div
+            class="survivor-stack"
+            [class.compact]="zoneSurvivors.length === 2"
+            [class.crowded]="zoneSurvivors.length >= 3"
+            [attr.aria-label]="zoneSurvivors.length + ' supervivientes en la zona'"
           >
-            {{ survivor.name.charAt(0) }}
-            @if (state.localPlayerId()) {
-              <small class="controller-mark">{{ state.playerNameForSurvivor(survivor.id)?.charAt(0) ?? '—' }}</small>
+            @for (survivor of zoneSurvivors; track survivor.id) {
+              <button
+                type="button"
+                class="unit survivor-unit"
+                [class.compact]="zoneSurvivors.length === 2"
+                [class.crowded]="zoneSurvivors.length >= 3"
+                [class.locally-controlled]="state.canControlSurvivor(survivor.id)"
+                [class.active-survivor]="survivor.id === state.activeSurvivorId()"
+                [attr.title]="survivorTitle(survivor)"
+                [attr.aria-label]="survivorTitle(survivor)"
+                (click)="inspectSurvivor($event, survivor)"
+              >
+                <span class="survivor-initial">{{ survivor.name.charAt(0) }}</span>
+                <span class="survivor-health" aria-hidden="true">{{ survivor.hp }}</span>
+                @if (survivor.id === state.activeSurvivorId()) {
+                  <small class="active-turn-mark" aria-hidden="true">ACT</small>
+                }
+                @if (state.localPlayerId()) {
+                  <small class="controller-mark">{{ state.playerNameForSurvivor(survivor.id)?.charAt(0) ?? '—' }}</small>
+                }
+              </button>
             }
-          </button>
+          </div>
         }
 
         @let groups = zombieGroups(zone.id);

@@ -90,7 +90,7 @@ Estructura recomendada dentro de `src/app/`:
   * **Empezar de 0 (Estándar):** El superviviente inicia la misión en Nivel Azul (`0 XP`), sin habilidades adicionales desbloqueadas y con su equipo básico inicial.
   * **Conservar Progreso (Campaña):** Si existe un perfil guardado de ese superviviente (en `localStorage` bajo `dead_sector_survivor_roster` o vinculado al usuario en Supabase), conserva su **XP acumulada**, **Nivel de Peligro**, **Habilidades desbloqueadas (`unlockedSkills`)**, `maxActions` y su **inventario (`equipped` y `backpack`)** de misiones anteriores.
   * *Equilibrio automático:* Al conservar un superviviente de nivel alto, la **Regla de Oro de Zombicide** aplica desde el turno 1, haciendo que las zonas de aparición generen zombis acordes al nivel más alto del equipo.
-
+  * **Escalado Adaptativo de Fichas en el Tablero (`BoardComponent`):** Cuando **2 o más supervivientes** coinciden en la misma casilla (`zoneId`), sus fichas visuales deben reducir automáticamente su tamaño (aplicando una clase CSS dinámica como `.survivor-token--compact` o `.survivor-token--crowded`) y distribuirse en una mini-cuadrícula o fila flexible (`flex-wrap`) para que todos los actores de la zona (supervivientes y grupos de zombis) sean claramente visibles, distinguibles y clicables sin solaparse ni salirse de los bordes de la casilla.
 
 ### 3.3. Entidades Zombis
 1. **Caminante (Walker):** 1 acción, 1 HP (Daño 1 para matar), 1 XP.
@@ -653,6 +653,8 @@ export interface SupabaseGameRow {
 ### Fase 2: Renderizado del Tablero y Movimiento
 * **Objetivo:** Crear el componente `BoardComponent` usando CSS Grid.
 * **Mecánica:** Al seleccionar un superviviente, resaltar las zonas adyacentes válidas (sin muros ni puertas cerradas). Permitir moverse gastando 1 acción. Implementar acción de "Abrir Puerta" si tiene un arma adecuada.
+* **Escalado Dinámico por Ocupación de Casilla (`BoardComponent`):** Si `survivorsInZone.length >= 2`, aplicar una escala compacta a las fichas de los supervivientes de esa zona (ej. reduciendo dimensiones, fuente e icono un ~25-35%, y usando iniciales o nombre abreviado si hay 3-4 juntos) para mantener la legibilidad completa de todos los actores en la celda.
+
 
 ### Fase 3: Sistema de Combate y Búsqueda
 * **Objetivo:** Implementar `CombatService` y el mazo de cartas de equipo.

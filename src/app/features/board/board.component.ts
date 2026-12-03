@@ -52,6 +52,14 @@ export class BoardComponent {
     this.survivorSelected.emit(survivor.id);
   }
 
+  protected survivorTitle(survivor: Survivor): string {
+    const details = [`${survivor.hp}/${survivor.maxHp} HP`];
+    if (survivor.id === this.state.activeSurvivorId()) details.push('Turno activo');
+    const playerName = this.state.playerNameForSurvivor(survivor.id);
+    if (playerName) details.push(`Controla: ${playerName}`);
+    return `Inspeccionar a ${survivor.name} · ${details.join(' · ')}`;
+  }
+
   protected zombieGroups(zoneId: string): ZombieGroup[] {
     const zombiesByType = new Map<ZombieType, Zombie[]>();
     for (const zombie of this.state.zombies()) {
