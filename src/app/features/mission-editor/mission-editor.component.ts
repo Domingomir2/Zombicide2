@@ -4,15 +4,17 @@ import type { MissionDefinition } from '../../core/models/multiplayer.models';
 import { MissionGeneratorService } from '../../core/services/mission-generator.service';
 import { MissionService } from '../../core/services/mission.service';
 import { ZoneMarkerComponent } from '../board/zone-marker/zone-marker.component';
-import { edgeDelta, makeMissionDraft, toggleDoorConnections, type MissionDraft, type MissionEditorEdge } from './mission-editor-map';
+import { cycleConnectionState, edgeDelta, makeMissionDraft, type MissionDraft, type MissionEditorEdge } from './mission-editor-map';
+import { MissionEditorJsonControlsComponent } from './mission-editor-json-controls.component';
 
 type EditorTool = ZoneType | 'SPAWN' | 'CHEST' | 'OBJECTIVE' | 'START';
 type Edge = MissionEditorEdge;
+type ConnectionState = 'open' | 'door' | 'wall';
 
 @Component({
   selector: 'app-mission-editor',
   standalone: true,
-  imports: [ZoneMarkerComponent],
+  imports: [ZoneMarkerComponent, MissionEditorJsonControlsComponent],
   templateUrl: './mission-editor.component.html',
   styleUrl: './mission-editor.component.css',
 })
@@ -21,12 +23,13 @@ export class MissionEditorComponent implements OnInit {
   readonly saved = output<MissionDefinition>();
   readonly cancelled = output<void>();
   protected readonly tools: EditorTool[] = ['STREET', 'BUILDING', 'EXIT', 'SPAWN', 'CHEST', 'OBJECTIVE', 'START'];
-  protected readonly edges: Edge[] = ['TOP', 'RIGHT', 'BOTTOM', 'LEFT'];
+  protected readonly edges: Edge[] = ['RIGHT', 'BOTTOM'];
   protected readonly draft = signal<MissionDraft | null>(null);
   protected readonly activeTool = signal<EditorTool>('STREET');
   protected readonly activeSurvivor = signal(0);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly statusMessage = signal('');
   private readonly generator = inject(MissionGeneratorService);
   private readonly missions = inject(MissionService);
   protected readonly validationMessage = computed(() => {
@@ -110,30 +113,31 @@ export class MissionEditorComponent implements OnInit {
     this.updateDraft({ zones: this.generator.hydrateMapMarkers(zones) });
   }
 
-  protected toggleDoor(zone: Zone, edge: Edge): void {
+  protected cycleConnection(zone: Zone, edge: Edge): void {
     const [dx, dy] = edgeDelta(edge);
     const draft = this.draft();
     const target = draft?.zones.find((candidate) =>
       candidate.x === zone.x + dx && candidate.y === zone.y + dy,
     );
     if (!draft || !target) return;
-    const currentConnection = zone.connections.find((connection) => connection.targetZoneId === target.id);
     this.updateDraft({
-      zones: toggleDoorConnections(draft.zones, zone.id, target.id, !currentConnection?.hasDoor),
+      zones: cycleConnectionState(draft.zones, zone.id, target.id),
     });
   }
 
-  protected hasDoor(zone: Zone, edge: Edge): boolean {
+  protected connectionState(zone: Zone, edge: Edge): ConnectionState {
     const [dx, dy] = edgeDelta(edge);
     const target = this.draft()?.zones.find((candidate) =>
       candidate.x === zone.x + dx && candidate.y === zone.y + dy,
     );
-    return zone.connections.some((connection) =>
-      connection.targetZoneId === target?.id && connection.hasDoor,
-    );
+    if (!target) return 'wall';
+    const connection = zone.connections.find((candidate) => candidate.targetZoneId === target.id) ??
+      target.connections.find((candidate) => candidate.targetZoneId === zone.id);
+    if (!connection) return 'wall';
+    return connection.hasDoor && !connection.isDoorOpen ? 'door' : 'open';
   }
 
-  protected doorAvailable(zone: Zone, edge: Edge): boolean {
+  protected connectionAvailable(zone: Zone, edge: Edge): boolean {
     const [dx, dy] = edgeDelta(edge);
     return this.draft()?.zones.some((candidate) =>
       candidate.x === zone.x + dx && candidate.y === zone.y + dy,
@@ -141,7 +145,24 @@ export class MissionEditorComponent implements OnInit {
   }
 
   protected edgeLabel(edge: Edge): string {
-    return { TOP: 'superior', RIGHT: 'derecho', BOTTOM: 'inferior', LEFT: 'izquierdo' }[edge];
+    return { TOP: 'norte', RIGHT: 'este', BOTTOM: 'sur', LEFT: 'oeste' }[edge];
+  }
+
+  protected connectionStateLabel(state: ConnectionState): string {
+    return {
+      open: 'paso abierto',
+      door: 'puerta cerrada',
+      wall: 'muro sólido',
+    }[state];
+  }
+
+  protected missionImported(mission: MissionDefinition): void {
+    this.draft.set({
+      ...mission,
+      initialSurvivorPositions: mission.initialSurvivorPositions ?? [],
+    });
+    this.activeSurvivor.set(0);
+    this.activeTool.set('STREET');
   }
 
   protected async save(): Promise<void> {

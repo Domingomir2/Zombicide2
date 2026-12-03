@@ -1,0 +1,8 @@
+:host { display: block; }
+.editor-file-actions { display: flex; flex-wrap: wrap; gap: 7px; margin: -7px 0 14px; }
+.editor-file-actions button {
+  min-height: 31px; padding: 0 9px; border: 1px solid #536050;
+  background: #151a16; color: #aeb8a9; font: 8px 'IBM Plex Mono', monospace;
+  letter-spacing: .06em; text-transform: uppercase; cursor: pointer;
+}
+.editor-file-actions button:hover { border-color: #d5ef63; color: #e5f59d; }

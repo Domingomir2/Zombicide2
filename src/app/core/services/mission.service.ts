@@ -1,8 +1,91 @@
 import { Injectable, inject } from '@angular/core';
+import type { Zone, ZoneType } from '../models/board.models';
+import type { Survivor } from '../models/entity.models';
+import type { DangerLevel } from '../models/game.models';
 import type { MissionDefinition, UserMissionRow, UserMissionWrite } from '../models/multiplayer.models';
 import type { Mission } from '../models/game.models';
 import { MissionGeneratorService } from './mission-generator.service';
 import { SupabaseSyncService } from './supabase-sync.service';
+
+interface PortableMission {
+  name: string;
+  description: string;
+  survivorCount: number;
+  gridSize: number;
+  zones: Zone[];
+  initialSurvivors: Survivor[];
+  objective?: string;
+  difficulty?: DangerLevel;
+  startingZoneId?: string;
+  initialSurvivorPositions?: string[];
+}
+
+const DANGER_LEVELS: DangerLevel[] = ['BLUE', 'YELLOW', 'ORANGE', 'RED'];
+const STAT_FIELDS = [
+  'zombiesKilled', 'walkersKilled', 'runnersKilled', 'fattiesKilled',
+  'abominationsKilled', 'xpEarned', 'turnsSurvived', 'damageTaken',
+];
+const BONUS_FIELDS = [
+  'freeSearchUsed', 'freeCombatUsed', 'freeMeleeUsed', 'freeRangedUsed',
+  'freeMoveUsed', 'sprintUsed',
+];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const isDangerLevel = (value: unknown): value is DangerLevel =>
+  typeof value === 'string' && DANGER_LEVELS.includes(value as DangerLevel);
+
+function isWeapon(value: unknown): boolean {
+  return value === null || (
+    isRecord(value) &&
+    typeof value['id'] === 'string' &&
+    typeof value['name'] === 'string' &&
+    Array.isArray(value['range']) &&
+    value['range'].length === 2 &&
+    value['range'].every(isFiniteNumber) &&
+    ['dice', 'accuracy', 'damage'].every((key) => isFiniteNumber(value[key])) &&
+    typeof value['isNoisy'] === 'boolean' &&
+    typeof value['canOpenDoors'] === 'boolean'
+  );
+}
+
+function isSkill(value: unknown): boolean {
+  return isRecord(value) &&
+    typeof value['id'] === 'string' &&
+    typeof value['name'] === 'string' &&
+    typeof value['description'] === 'string' &&
+    isDangerLevel(value['tier']);
+}
+
+function isSurvivor(value: unknown): value is Survivor {
+  if (!isRecord(value)) return false;
+  const tree = value['skillTree'];
+  const stats = value['stats'];
+  const bonuses = value['turnBonuses'];
+  return typeof value['id'] === 'string' &&
+    typeof value['name'] === 'string' &&
+    typeof value['zoneId'] === 'string' &&
+    ['hp', 'maxHp', 'xp', 'actionsLeft', 'maxActions'].every((key) => isFiniteNumber(value[key])) &&
+    Array.isArray(value['equipped']) &&
+    value['equipped'].length === 2 &&
+    value['equipped'].every(isWeapon) &&
+    Array.isArray(value['backpack']) &&
+    value['backpack'].every(isWeapon) &&
+    typeof value['hasSearchedThisTurn'] === 'boolean' &&
+    isRecord(tree) &&
+    DANGER_LEVELS.every((tier) =>
+      Array.isArray(tree[tier]) && (tree[tier] as unknown[]).every(isSkill),
+    ) &&
+    Array.isArray(value['unlockedSkills']) &&
+    value['unlockedSkills'].every(isSkill) &&
+    (value['pendingLevelUpTier'] === null || isDangerLevel(value['pendingLevelUpTier'])) &&
+    isRecord(bonuses) &&
+    BONUS_FIELDS.every((field) => typeof bonuses[field] === 'boolean') &&
+    isRecord(stats) &&
+    STAT_FIELDS.every((field) => isFiniteNumber(stats[field]));
+}
 
 const PREDEFINED_MISSIONS: MissionDefinition[] = [
   {
@@ -70,6 +153,106 @@ export class MissionService {
       zones: definition.zones.length > 0 ? structuredClone(definition.zones) : undefined,
       startingZoneId: definition.startingZoneId,
       initialSurvivorPositions: definition.initialSurvivorPositions,
+    };
+  }
+
+  exportMissionToJson(mission: MissionDefinition): void {
+    const portable: PortableMission = {
+      name: mission.name,
+      description: mission.description,
+      survivorCount: mission.survivorCount,
+      gridSize: mission.gridSize,
+      zones: mission.zones.map((zone) => this.portableZone(zone)),
+      initialSurvivors: structuredClone(mission.initialSurvivors),
+      objective: mission.objective,
+      difficulty: mission.difficulty,
+      startingZoneId: mission.startingZoneId,
+      initialSurvivorPositions: mission.initialSurvivorPositions,
+    };
+    const blob = new Blob([JSON.stringify(portable, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${this.filenameFor(mission.name)}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    globalThis.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  importMissionFromJson(rawJson: string): MissionDefinition {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawJson) as unknown;
+    } catch {
+      throw new Error('El archivo no contiene un JSON válido.');
+    }
+    if (!isRecord(parsed)) throw new Error('El JSON debe contener un objeto de misión.');
+    if (typeof parsed['name'] !== 'string' || !parsed['name'].trim()) {
+      throw new Error('La misión importada debe tener un nombre.');
+    }
+    if (typeof parsed['description'] !== 'string') {
+      throw new Error('La descripción de la misión no es válida.');
+    }
+    if (!Number.isInteger(parsed['survivorCount']) || (parsed['survivorCount'] as number) < 2 || (parsed['survivorCount'] as number) > 6) {
+      throw new Error('El número de supervivientes debe estar entre 2 y 6.');
+    }
+    if (parsed['gridSize'] !== 6 && parsed['gridSize'] !== 8) {
+      throw new Error('El tamaño de cuadrícula debe ser 6 u 8.');
+    }
+    if (!Array.isArray(parsed['zones'])) throw new Error('El archivo debe incluir una lista de zonas.');
+    if (!Array.isArray(parsed['initialSurvivors'])) {
+      throw new Error('La lista de supervivientes iniciales no es válida.');
+    }
+
+    const survivorCount = parsed['survivorCount'] as number;
+    const gridSize = parsed['gridSize'] as 6 | 8;
+    const zones = this.parsePortableZones(parsed['zones'], gridSize);
+    const zoneIds = new Set(zones.map((zone) => zone.id));
+    if (!parsed['initialSurvivors'].every(isSurvivor)) {
+      throw new Error('El archivo contiene datos de supervivientes iniciales no válidos.');
+    }
+    const initialSurvivors = (parsed['initialSurvivors'] as unknown[]).map((survivor) =>
+      structuredClone(survivor as Survivor),
+    );
+    if (initialSurvivors.length > survivorCount ||
+      initialSurvivors.some((survivor) => !zoneIds.has(survivor.zoneId))) {
+      throw new Error('Los supervivientes iniciales deben corresponder a casillas del mapa.');
+    }
+
+    const initialSurvivorPositions = this.parseInitialPositions(
+      parsed,
+      zones,
+      initialSurvivors,
+      survivorCount,
+    );
+    const startingZoneId = initialSurvivorPositions[0];
+    this.generator.validateMissionMap(zones, startingZoneId, initialSurvivorPositions);
+    if (parsed['objective'] !== undefined && typeof parsed['objective'] !== 'string') {
+      throw new Error('El objetivo de la misión no es válido.');
+    }
+    if (parsed['difficulty'] !== undefined && !isDangerLevel(parsed['difficulty'])) {
+      throw new Error('La dificultad de la misión no es válida.');
+    }
+
+    return {
+      id: '',
+      missionKey: `import-${crypto.randomUUID()}`,
+      name: parsed['name'].trim(),
+      description: parsed['description'],
+      objective: typeof parsed['objective'] === 'string'
+        ? parsed['objective']
+        : this.objectiveForZones(zones),
+      difficulty: isDangerLevel(parsed['difficulty']) ? parsed['difficulty'] : 'YELLOW',
+      isPredefined: false,
+      survivorCount,
+      gridSize,
+      zones: this.generator.hydrateMapMarkers(zones),
+      initialSurvivors,
+      startingZoneId,
+      initialSurvivorPositions,
     };
   }
 
@@ -175,6 +358,148 @@ export class MissionService {
       missionKey: mission.missionKey || `custom-${crypto.randomUUID()}`,
       isPredefined: false,
     };
+  }
+
+  private portableZone(zone: Zone): Zone {
+    return {
+      id: zone.id,
+      x: zone.x,
+      y: zone.y,
+      type: zone.type,
+      noiseTokens: zone.noiseTokens,
+      hasObjective: zone.hasObjective,
+      isSpawnZone: zone.isSpawnZone,
+      ...(zone.spawnOrder !== undefined ? { spawnOrder: zone.spawnOrder } : {}),
+      ...(zone.hasSearchChest !== undefined ? { hasSearchChest: zone.hasSearchChest } : {}),
+      ...(zone.isChestSearched !== undefined ? { isChestSearched: zone.isChestSearched } : {}),
+      ...(zone.isRevealed !== undefined ? { isRevealed: zone.isRevealed } : {}),
+      ...(zone.hasSpawned !== undefined ? { hasSpawned: zone.hasSpawned } : {}),
+      connections: zone.connections.map((connection) => ({
+        targetZoneId: connection.targetZoneId,
+        hasDoor: connection.hasDoor,
+        isDoorOpen: connection.isDoorOpen,
+      })),
+    };
+  }
+
+  private parsePortableZones(values: unknown[], gridSize: 6 | 8): Zone[] {
+    if (values.length !== gridSize ** 2) {
+      throw new Error(`El mapa debe contener exactamente ${gridSize * gridSize} casillas.`);
+    }
+    const zoneTypes: ZoneType[] = ['STREET', 'BUILDING', 'EXIT'];
+    const optionalFlags = ['hasSearchChest', 'isChestSearched', 'isRevealed', 'hasSpawned'];
+    const zones = values.map((value, index): Zone => {
+      if (!isRecord(value)) throw new Error(`La casilla ${index + 1} no es válida.`);
+      const { id, x, y, type, noiseTokens, hasObjective, isSpawnZone, connections } = value;
+      if (
+        typeof id !== 'string' || !id.trim() ||
+        !Number.isInteger(x) || !Number.isInteger(y) ||
+        typeof type !== 'string' || !zoneTypes.includes(type as ZoneType) ||
+        !Number.isInteger(noiseTokens) || (noiseTokens as number) < 0 ||
+        typeof hasObjective !== 'boolean' || typeof isSpawnZone !== 'boolean' ||
+        !Array.isArray(connections)
+      ) {
+        throw new Error(`La estructura de la casilla ${index + 1} no es válida.`);
+      }
+      if (value['spawnOrder'] !== undefined &&
+        (!Number.isInteger(value['spawnOrder']) || (value['spawnOrder'] as number) < 1)) {
+        throw new Error(`El orden de aparición de ${id} no es válido.`);
+      }
+      for (const flag of optionalFlags) {
+        if (value[flag] !== undefined && typeof value[flag] !== 'boolean') {
+          throw new Error(`El marcador ${flag} de ${id} no es válido.`);
+        }
+      }
+      if (value['hasSearchChest'] === true && type !== 'BUILDING') {
+        throw new Error(`El cofre de ${id} debe estar dentro de un edificio.`);
+      }
+      if (value['isChestSearched'] === true && value['hasSearchChest'] !== true) {
+        throw new Error(`La casilla ${id} no puede tener un cofre buscado si no contiene cofre.`);
+      }
+
+      const parsedConnections = connections.map((connection, connectionIndex) => {
+        if (!isRecord(connection) ||
+          typeof connection['targetZoneId'] !== 'string' ||
+          typeof connection['hasDoor'] !== 'boolean' ||
+          typeof connection['isDoorOpen'] !== 'boolean') {
+          throw new Error(`La conexión ${connectionIndex + 1} de ${id} no es válida.`);
+        }
+        return {
+          targetZoneId: connection['targetZoneId'],
+          hasDoor: connection['hasDoor'],
+          isDoorOpen: connection['isDoorOpen'],
+        };
+      });
+      if (new Set(parsedConnections.map((connection) => connection.targetZoneId)).size !== parsedConnections.length) {
+        throw new Error(`La casilla ${id} contiene conexiones duplicadas.`);
+      }
+
+      return {
+        id,
+        x: x as number,
+        y: y as number,
+        type: type as ZoneType,
+        noiseTokens: noiseTokens as number,
+        hasObjective,
+        isSpawnZone,
+        ...(typeof value['spawnOrder'] === 'number' ? { spawnOrder: value['spawnOrder'] } : {}),
+        ...(typeof value['hasSearchChest'] === 'boolean' ? { hasSearchChest: value['hasSearchChest'] } : {}),
+        ...(typeof value['isChestSearched'] === 'boolean' ? { isChestSearched: value['isChestSearched'] } : {}),
+        ...(typeof value['isRevealed'] === 'boolean' ? { isRevealed: value['isRevealed'] } : {}),
+        ...(typeof value['hasSpawned'] === 'boolean' ? { hasSpawned: value['hasSpawned'] } : {}),
+        connections: parsedConnections,
+      };
+    });
+    return zones;
+  }
+
+  private parseInitialPositions(
+    parsed: Record<string, unknown>,
+    zones: Zone[],
+    survivors: Survivor[],
+    survivorCount: number,
+  ): string[] {
+    const value = parsed['initialSurvivorPositions'];
+    let positions: string[];
+    if (value !== undefined) {
+      if (!Array.isArray(value) || value.length !== survivorCount ||
+        !value.every((zoneId) => typeof zoneId === 'string')) {
+        throw new Error('Debe indicarse una posición válida para cada superviviente.');
+      }
+      positions = [...value] as string[];
+    } else {
+      const defaultStart = zones.find((zone) =>
+        zone.type === 'STREET' && !zone.isSpawnZone,
+      )?.id;
+      const start = parsed['startingZoneId'] ?? survivors[0]?.zoneId ?? defaultStart;
+      if (typeof start !== 'string') {
+        throw new Error('No se pudo determinar una casilla de inicio para la misión.');
+      }
+      positions = Array.from({ length: survivorCount }, () => start);
+      survivors.forEach((survivor, index) => {
+        positions[index] = survivor.zoneId;
+      });
+    }
+
+    const startingZoneId = parsed['startingZoneId'];
+    if (startingZoneId !== undefined &&
+      (typeof startingZoneId !== 'string' || startingZoneId !== positions[0])) {
+      throw new Error('La zona inicial debe coincidir con la posición del primer superviviente.');
+    }
+    const zoneIds = new Set(zones.map((zone) => zone.id));
+    if (positions.some((zoneId) => !zoneIds.has(zoneId))) {
+      throw new Error('Una posición inicial apunta a una casilla inexistente.');
+    }
+    return positions;
+  }
+
+  private filenameFor(name: string): string {
+    const slug = name.trim().toLocaleLowerCase('es-ES')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    return `mision-${slug || 'personalizada'}`;
   }
 
   private objectiveForZones(zones: MissionDefinition['zones']): string {

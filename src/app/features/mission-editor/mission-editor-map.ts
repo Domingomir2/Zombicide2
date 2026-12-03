@@ -62,17 +62,35 @@ export const makeMissionDraft = (
   };
 };
 
-export const toggleDoorConnections = (
+export const cycleConnectionState = (
   zones: Zone[],
   zoneId: string,
   targetId: string,
-  hasDoor: boolean,
-): Zone[] => zones.map((zone) => ({
-  ...zone,
-  connections: zone.connections.map((connection) =>
-    (zone.id === zoneId && connection.targetZoneId === targetId) ||
-    (zone.id === targetId && connection.targetZoneId === zoneId)
-      ? { ...connection, hasDoor, isDoorOpen: false }
-      : connection,
-  ),
-}));
+): Zone[] => {
+  const firstZone = zones.find((zone) => zone.id === zoneId);
+  const secondZone = zones.find((zone) => zone.id === targetId);
+  const existing = firstZone?.connections.find(
+    (connection) => connection.targetZoneId === targetId,
+  ) ?? secondZone?.connections.find(
+    (connection) => connection.targetZoneId === zoneId,
+  );
+  const nextConnection = !existing
+    ? { hasDoor: false, isDoorOpen: true }
+    : !existing.hasDoor || existing.isDoorOpen
+      ? { hasDoor: true, isDoorOpen: false }
+      : null;
+
+  return zones.map((zone) => {
+    if (zone.id !== zoneId && zone.id !== targetId) return zone;
+    const otherZoneId = zone.id === zoneId ? targetId : zoneId;
+    return {
+      ...zone,
+      connections: [
+        ...zone.connections.filter((connection) => connection.targetZoneId !== otherZoneId),
+        ...(nextConnection
+          ? [{ targetZoneId: otherZoneId, ...nextConnection }]
+          : []),
+      ],
+    };
+  });
+};

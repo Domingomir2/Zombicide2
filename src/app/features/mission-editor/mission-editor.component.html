@@ -32,6 +32,13 @@
       }
       <button type="button" class="random-button" (click)="generateBase()">Generar base aleatoria</button>
     </div>
+    <app-mission-editor-json-controls
+      [mission]="mission"
+      (importedMission)="missionImported($event)"
+      (statusText)="statusMessage.set($event)"
+      (errorText)="error.set($event)"
+    />
+    @if (statusMessage()) { <p class="import-status" role="status">{{ statusMessage() }}</p> }
     @if (activeTool() === 'START') {
       <div class="start-pickers" aria-label="Superviviente inicial">
         @for (index of mission.initialSurvivorPositions; track $index) {
@@ -42,6 +49,12 @@
       </div>
     }
 
+    <div class="connection-legend" aria-label="Estados de las aristas">
+      <span><i class="legend-open"></i>Paso abierto</span>
+      <span><i class="legend-door"></i>Puerta cerrada</span>
+      <span><i class="legend-wall"></i>Muro sólido</span>
+      <small>Haz clic en una arista para cambiar su estado</small>
+    </div>
     <div class="map-frame">
       <div class="map-grid" [style.gridTemplateColumns]="'repeat(' + mission.gridSize + ', minmax(0, 1fr))'">
         @for (zone of mission.zones; track zone.id) {
@@ -59,10 +72,15 @@
               }
             </button>
             @for (edge of edges; track edge) {
-              <button type="button" class="door-toggle" [class]="'door-toggle edge-' + edge.toLowerCase()"
-                [class.enabled]="hasDoor(zone, edge)" [disabled]="!doorAvailable(zone, edge)"
-                [attr.aria-label]="'Alternar puerta del borde ' + edgeLabel(edge) + ' de ' + zone.id"
-                [attr.aria-pressed]="hasDoor(zone, edge)" (click)="toggleDoor(zone, edge); $event.stopPropagation()"></button>
+              @if (connectionAvailable(zone, edge)) {
+                <button type="button" class="connection-toggle"
+                  [class]="'connection-toggle edge-' + edge.toLowerCase() + ' state-' + connectionState(zone, edge)"
+                  [attr.aria-label]="'Arista ' + edgeLabel(edge) + ' entre ' + zone.id + ' y la zona adyacente: ' + connectionStateLabel(connectionState(zone, edge)) + '. Clic para cambiar estado'"
+                  [title]="'Arista ' + edgeLabel(edge) + ': ' + connectionStateLabel(connectionState(zone, edge))"
+                  (click)="cycleConnection(zone, edge); $event.stopPropagation()">
+                  @if (connectionState(zone, edge) === 'door') { <span aria-hidden="true" class="door-glyph"></span> }
+                </button>
+              }
             }
           </div>
         }

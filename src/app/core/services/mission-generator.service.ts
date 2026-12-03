@@ -168,7 +168,8 @@ export class MissionGeneratorService {
           !target ||
           !reciprocal ||
           !this.areOrthogonallyAdjacent(zone, target) ||
-          reciprocal.hasDoor !== connection.hasDoor
+          reciprocal.hasDoor !== connection.hasDoor ||
+          reciprocal.isDoorOpen !== connection.isDoorOpen
         ) {
           throw new Error('El mapa contiene una conexión entre zonas no válida.');
         }

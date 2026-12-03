@@ -1,0 +1,5 @@
+<div class="editor-file-actions">
+  <button type="button" (click)="exportJson()">Exportar JSON</button>
+  <button type="button" (click)="missionFileInput.click()">Importar JSON</button>
+  <input #missionFileInput type="file" accept=".json" hidden (change)="importJson($event)" />
+</div>
