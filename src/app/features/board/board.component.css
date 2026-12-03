@@ -305,16 +305,19 @@
 
 .zombie-unit small {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
-  min-width: 13px;
-  height: 13px;
+  right: -5px;
+  bottom: -4px;
+  min-width: 17px;
+  height: 14px;
+  padding: 0 3px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.55);
+  border-radius: 8px;
   background: #171b18;
   color: white;
-  font: 8px 'IBM Plex Mono', monospace;
+  font: 7px 'IBM Plex Mono', monospace;
+  white-space: nowrap;
 }
 
 .zombie-unit:hover,

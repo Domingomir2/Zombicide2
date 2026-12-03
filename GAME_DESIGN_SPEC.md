@@ -98,7 +98,7 @@ Estructura recomendada dentro de `src/app/`:
 3. **Gordo (Fatty):** 1 acción, 2 HP (requiere arma de Daño 2+), 1 XP.
 4. **Abominación (Abomination):** 1 acción, 3 HP (requiere Daño 3 o Cóctel Molotov), 5 XP.
 
-* **Distinción Visual e Inspección:** En cada zona del tablero, los zombis deben agruparse o mostrarse con iconos/badges distintos según su `ZombieType` (indicando cantidad por tipo). Al hacer hover o clic sobre un zombi (o su icono en el tablero), se debe mostrar un panel o tooltip con sus estadísticas actuales (HP, Acciones, Daño requerido para matarlo y XP que otorga).
+* **Agrupación Visual por Tipo y Contador en Casillas:** Dentro de cada zona del tablero (`BoardComponent`), las fichas de zombis **deben agruparse por `ZombieType`** (`WALKER`, `RUNNER`, `FATTY`, `ABOMINATION`), mostrando como máximo **1 única ficha/badge por cada tipo presente en la casilla** acompañada de un **contador numérico destacado** cuando haya más de 1 unidad de ese tipo (ej. `x4` o badge `4` sobre el icono del Caminante). Al hacer hover o clic sobre el grupo/ficha, se muestra el tooltip con las estadísticas de ese tipo de zombi (`ZOMBIE_CATALOG`) y el total acumulado en la casilla.
 
 * **Identificadores Únicos por Instancia (`UUID` / `crypto.randomUUID()`):** Cada zombi generado (tanto al inicio de la partida como durante las oleadas de *Spawn* en `AiDirectorService`) **debe recibir un `id` estrictamente único** generado mediante `crypto.randomUUID()` (o un prefijo + contador incremental + índice de bucle), garantizando que nunca existan dos zombis con el mismo `id` en el array `zombies()` ni claves duplicadas en los bucles `@for` de Angular (`NG0955`).
 
@@ -144,7 +144,7 @@ Estructura recomendada dentro de `src/app/`:
   1. **Ortogonalidad y Coste de Escape (`BoardService`):** Asegurar que `getValidMoveZones`, `getValidAttackZones`, `hasLineOfSight` y el pathfinding solo evalúen conexiones ortogonales (`dx === 0 || dy === 0`). Calcular el coste de movimiento como `1 + zombiesInCurrentZone` y bloquear el movimiento si `survivor.actionsLeft < moveCost`.
   2. **Prioridad de Blancos a Distancia (`CombatService`):** En ataques con `range[1] > 0`, resolver los impactos automáticamente en el orden: `Survivor` -> `WALKER` -> `FATTY` / `ABOMINATION` -> `RUNNER`. Mantener la selección manual de zombi solo para ataques cuerpo a cuerpo (`range[1] === 0`).
   3. **Inventario y Tooltips de Armas (`features/hud/`):** Implementar el modal de reorganización (1 acción al confirmar) y añadir tooltips detallados al pasar el cursor sobre cualquier arma en `equipped` o `backpack` mostrando rango, dados, precisión, daño, ruido y apertura de puertas.
-  4. **Visualización e Info de Zombis (`BoardComponent`):** Renderizar fichas diferenciadas por `ZombieType` dentro de cada zona y habilitar un tooltip/panel leyendo `ZOMBIE_CATALOG`.
+  4. **Agrupación Visual e Info de Zombis (`BoardComponent`):** Agrupar los zombis de cada zona por `ZombieType` (renderizando una sola ficha/icono por tipo presente con su contador `xN`, trackeado por `group.type` en el `@for`) y habilitar el tooltip/panel leyendo `ZOMBIE_CATALOG`.
 
 ### Fase 3.6: Auto-equipamiento en Búsqueda e Historial de Deshacer (Undo)
 * **Objetivo:** Agilizar la gestión de equipo tras buscar y permitir revertir errores tácticos paso a paso durante el turno del jugador.
