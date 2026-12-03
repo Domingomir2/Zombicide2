@@ -300,6 +300,7 @@ export class GameStateService {
   readonly activeSurvivorId = signal('survivor-1');
   readonly targetingMode = signal<TargetingMode | null>(null);
   readonly pendingFoundItem = signal<Weapon | null>(null);
+  readonly isFreeInventoryReorg = signal(false);
   readonly pendingDamage = signal<PendingDamageAssignment | null>(null);
   readonly actionHistory = signal<GameSnapshot[]>([]);
   readonly actionRevision = signal(0);
@@ -331,6 +332,7 @@ export class GameStateService {
         activeSurvivorId: this.activeSurvivorId(),
         combatLog: this.combatLog(),
         pendingFoundItem: this.pendingFoundItem(),
+        isFreeInventoryReorg: this.isFreeInventoryReorg(),
       };
 
       if (this.status() !== 'START') {
@@ -655,7 +657,7 @@ export class GameStateService {
   }
 
   activateSurvivor(survivorId: string): void {
-    if (this.survivorNeedingLevelUp() || this.pendingFoundItem()) return;
+    if (this.survivorNeedingLevelUp() || this.hasPendingInventoryReorganization()) return;
     this.cancelTargeting();
     if (
       this.survivors().some((survivor) => survivor.id === survivorId) &&
@@ -686,7 +688,7 @@ export class GameStateService {
     if (
       !isEquipped ||
       !this.canControlSurvivor(survivor.id) ||
-      this.pendingFoundItem() !== null ||
+      this.hasPendingInventoryReorganization() ||
       (
         survivor.actionsLeft < 1 &&
         this.availableFreeAttackBonus(survivor, weapon) === null
@@ -727,21 +729,22 @@ export class GameStateService {
     backpack: (Weapon | null)[],
   ): boolean {
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
-    const resolvesPendingSearch = this.pendingFoundItem() !== null;
+    const resolvesFreeReorganization =
+      this.isFreeInventoryReorg() || this.pendingFoundItem() !== null;
     if (
       !survivor ||
       !this.canControlSurvivor(survivorId) ||
-      (!resolvesPendingSearch && survivor.actionsLeft < 1) ||
+      (!resolvesFreeReorganization && survivor.actionsLeft < 1) ||
+      (resolvesFreeReorganization && survivorId !== this.activeSurvivorId()) ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING' ||
       this.survivorNeedingLevelUp() !== null ||
-      (this.pendingFoundItem() !== null && !resolvesPendingSearch) ||
       backpack.length !== 3
     ) {
       return false;
     }
 
-    if (!resolvesPendingSearch) this.recordActionSnapshot('reorganizar el inventario');
+    if (!resolvesFreeReorganization) this.recordActionSnapshot('reorganizar el inventario');
     this.survivors.update((survivors) =>
       survivors.map((candidate) =>
         candidate.id === survivorId
@@ -749,17 +752,26 @@ export class GameStateService {
               ...candidate,
               equipped,
               backpack,
-              actionsLeft: resolvesPendingSearch
+              actionsLeft: resolvesFreeReorganization
                 ? candidate.actionsLeft
                 : candidate.actionsLeft - 1,
             }
           : candidate,
       ),
     );
-    if (resolvesPendingSearch) this.pendingFoundItem.set(null);
+    if (resolvesFreeReorganization) {
+      this.pendingFoundItem.set(null);
+      this.isFreeInventoryReorg.set(false);
+    }
     this.addCombatLog(`${survivor.name} reorganiza su inventario.`);
-    if (resolvesPendingSearch) this.markLocalMutation();
+    if (resolvesFreeReorganization) this.markLocalMutation();
     return true;
+  }
+
+  cancelFreeInventoryReorganization(): void {
+    if (!this.isFreeInventoryReorg() || this.pendingFoundItem() !== null) return;
+    this.isFreeInventoryReorg.set(false);
+    this.markLocalMutation();
   }
 
   moveSurvivor(survivorId: string, targetZoneId: string): boolean {
@@ -768,7 +780,7 @@ export class GameStateService {
       !survivor ||
       !this.canControlSurvivor(survivorId) ||
       this.survivorNeedingLevelUp() !== null ||
-      this.pendingFoundItem() !== null ||
+      this.hasPendingInventoryReorganization() ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
     ) {
@@ -831,7 +843,7 @@ export class GameStateService {
       !survivor ||
       !this.canControlSurvivor(survivor.id) ||
       this.survivorNeedingLevelUp() !== null ||
-      this.pendingFoundItem() !== null ||
+      this.hasPendingInventoryReorganization() ||
       survivor.actionsLeft < 1 ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
@@ -911,7 +923,7 @@ export class GameStateService {
       !this.canControlSurvivor(survivorId) ||
       (!usesFreeAttack && survivor.actionsLeft < 1) ||
       this.survivorNeedingLevelUp() !== null ||
-      this.pendingFoundItem() !== null ||
+      this.hasPendingInventoryReorganization() ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
     ) {
@@ -943,7 +955,7 @@ export class GameStateService {
       !survivor ||
       !this.canControlSurvivor(survivor.id) ||
       this.survivorNeedingLevelUp() !== null ||
-      this.pendingFoundItem() !== null ||
+      this.hasPendingInventoryReorganization() ||
       survivor.actionsLeft < 1 ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
@@ -978,7 +990,7 @@ export class GameStateService {
       !survivor ||
       !this.canControlSurvivor(survivor.id) ||
       this.survivorNeedingLevelUp() !== null ||
-      this.pendingFoundItem() !== null ||
+      this.hasPendingInventoryReorganization() ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING' ||
       !zone ||
@@ -1030,6 +1042,7 @@ export class GameStateService {
     );
 
     if (destination === 'pending') this.pendingFoundItem.set(foundWeapon);
+    this.isFreeInventoryReorg.set(true);
     const resultText = destination === 'hand'
       ? `la equipa en la mano ${equippedIndex + 1}`
       : destination === 'backpack'
@@ -1154,7 +1167,7 @@ export class GameStateService {
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING' ||
       this.survivorNeedingLevelUp() !== null ||
-      this.pendingFoundItem() !== null
+      this.hasPendingInventoryReorganization()
     ) {
       return false;
     }
@@ -1206,7 +1219,7 @@ export class GameStateService {
   beginZombiePhase(): boolean {
     if (
       this.survivorNeedingLevelUp() ||
-      this.pendingFoundItem() !== null ||
+      this.hasPendingInventoryReorganization() ||
       this.pendingDamage() !== null ||
       !this.canControlSurvivor(this.activeSurvivorId()) ||
       this.phase() !== 'PLAYERS' ||
@@ -1244,6 +1257,7 @@ export class GameStateService {
     this.status.set(snapshot.status);
     this.activeSurvivorId.set(snapshot.activeSurvivorId);
     this.pendingFoundItem.set(structuredClone(snapshot.pendingFoundItem));
+    this.isFreeInventoryReorg.set(false);
     this.cancelTargeting();
     this.addCombatLog(`Acción deshecha: ${snapshot.actionDescription}.`);
     this.markLocalMutation();
@@ -1507,6 +1521,7 @@ export class GameStateService {
       status: this.status(),
       mission: this.mission(),
       pendingFoundItem: this.pendingFoundItem(),
+      isFreeInventoryReorg: this.isFreeInventoryReorg(),
       currentPhase: phase,
       turnNumber: this.turn(),
       activeSurvivorId: this.activeSurvivorId(),
@@ -1525,6 +1540,9 @@ export class GameStateService {
     this.status.set(saved.status);
     this.mission.set(saved.mission);
     this.pendingFoundItem.set(saved.pendingFoundItem ?? null);
+    this.isFreeInventoryReorg.set(
+      saved.isFreeInventoryReorg ?? saved.pendingFoundItem !== null,
+    );
     this.phase.set(saved.currentPhase === 'ZOMBIE_PHASE' ? 'ZOMBIES' : 'PLAYERS');
     this.turn.set(saved.turnNumber);
     this.activeSurvivorId.set(saved.activeSurvivorId);
@@ -1568,6 +1586,7 @@ export class GameStateService {
     this.cancelTargeting();
     this.actionHistory.set([]);
     this.pendingFoundItem.set(null);
+    this.isFreeInventoryReorg.set(false);
     this.turn.set(1);
     this.phase.set('PLAYERS');
     this.status.set('PLAYING');
@@ -1636,6 +1655,10 @@ export class GameStateService {
     resolve?.();
   }
 
+  private hasPendingInventoryReorganization(): boolean {
+    return this.pendingFoundItem() !== null || this.isFreeInventoryReorg();
+  }
+
   private restore(): void {
     try {
       const raw = localStorage.getItem('dead-sector-save');
@@ -1656,6 +1679,7 @@ export class GameStateService {
         combatLog: CombatLogEntry[];
         pendingFoundItem?: Weapon | null;
         pendingSearchWeapon?: Weapon | null;
+        isFreeInventoryReorg?: boolean;
       };
 
       this.turn.set(saved.turn);
@@ -1671,7 +1695,11 @@ export class GameStateService {
       this.equipmentDeck.set(saved.equipmentDeck);
       this.activeSurvivorId.set(saved.activeSurvivorId);
       this.combatLog.set(saved.combatLog);
-      this.pendingFoundItem.set(saved.pendingFoundItem ?? saved.pendingSearchWeapon ?? null);
+      const pendingFoundItem = saved.pendingFoundItem ?? saved.pendingSearchWeapon ?? null;
+      this.pendingFoundItem.set(pendingFoundItem);
+      this.isFreeInventoryReorg.set(
+        saved.isFreeInventoryReorg ?? pendingFoundItem !== null,
+      );
     } catch {
       localStorage.removeItem('dead-sector-save');
     }

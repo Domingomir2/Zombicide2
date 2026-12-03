@@ -43,7 +43,10 @@ export class GameModalsComponent {
 
   constructor() {
     effect(() => {
-      if (this.state.pendingFoundItem() && this.state.canControlSurvivor(this.state.activeSurvivorId())) {
+      if (
+        (this.state.pendingFoundItem() || this.state.isFreeInventoryReorg()) &&
+        this.state.canControlSurvivor(this.state.activeSurvivorId())
+      ) {
         this.inventoryOpen.set(true);
       }
     });

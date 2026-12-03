@@ -15,6 +15,8 @@
 
 .inventory-dialog {
   width: min(620px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
   border: 1px solid #59634f;
   background:
     linear-gradient(135deg, rgba(213,239,99,.04), transparent 35%),
@@ -67,6 +69,18 @@
   color: #a7afa8;
   font-size: 10px;
   line-height: 1.6;
+}
+
+.inventory-free-notice {
+  margin: 14px 18px 0;
+  padding: 9px 11px;
+  border: 1px solid rgba(213, 239, 99, .42);
+  background: rgba(213, 239, 99, .08);
+  color: #d5ef63;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
 }
 
 .inventory-groups {
