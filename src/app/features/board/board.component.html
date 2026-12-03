@@ -5,20 +5,26 @@
     } @else if (state.targetingMode()?.stage === 'ZOMBIE') {
       Elige el zombi concreto de la zona
     } @else {
-      Mapa operativo / Cuadrícula 4×4
+      Mapa operativo / Cuadrícula {{ boardGridSize() }}×{{ boardGridSize() }}
     }
   </span>
   <span>Zona activa: {{ state.activeSurvivor().zoneId }}</span>
 </div>
 
-<div class="board" [style.width.px]="680 * zoom() / 100" aria-label="Tablero de juego">
+<div
+  class="board"
+  [style.width.px]="680 * zoom() / 100"
+  [style.gridTemplateColumns]="'repeat(' + boardGridSize() + ', 1fr)'"
+  [style.gridTemplateRows]="'repeat(' + boardGridSize() + ', 1fr)'"
+  aria-label="Tablero de juego"
+>
   @for (zone of state.zones(); track zone.id) {
     <div
       class="zone"
       [class.building]="zone.type === 'BUILDING'"
       [class.exit]="zone.type === 'EXIT'"
       [class.spawn]="zone.isSpawnZone"
-      [class.objective]="zone.hasObjective && !state.objectiveCollected()"
+      [class.objective]="zone.hasObjective"
       [class.active-zone]="zone.id === state.activeSurvivor().zoneId"
       [class.valid-zone]="isValidMovementZone(zone.id)"
       [class.unaffordable-zone]="isUnaffordableMovementZone(zone.id)"
@@ -42,7 +48,7 @@
           @if (zone.hasSearchChest) {
             <app-zone-marker [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" />
           }
-          @if (zone.hasObjective && !state.objectiveCollected()) {
+          @if (zone.hasObjective) {
             <app-zone-marker type="OBJECTIVE" />
           }
         </div>

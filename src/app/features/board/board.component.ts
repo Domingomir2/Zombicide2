@@ -55,6 +55,13 @@ export class BoardComponent {
       .filter((survivor) => survivor.zoneId === zoneId);
   }
 
+  protected boardGridSize(): number {
+    return Math.max(
+      1,
+      ...this.state.zones().map((zone) => Math.max(zone.x + 1, zone.y + 1)),
+    );
+  }
+
   protected inspectSurvivor(event: MouseEvent, survivor: Survivor): void {
     event.stopPropagation();
     this.survivorSelected.emit(survivor.id);
@@ -163,7 +170,7 @@ export class BoardComponent {
     if (zone.isSpawnZone) return 'APARICIÓN';
     if (zone.type === 'EXIT') return 'SALIDA';
     if (zone.type === 'BUILDING') return 'EDIFICIO';
-    if (zone.hasObjective && !this.state.objectiveCollected()) return 'OBJETIVO';
+    if (zone.hasObjective) return 'OBJETIVO';
     return 'CALLE';
   }
 

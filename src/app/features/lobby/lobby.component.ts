@@ -3,6 +3,7 @@ import { Component, computed, inject, OnInit, output, signal } from '@angular/co
 import type { Survivor } from '../../core/models/entity.models';
 import type { Mission } from '../../core/models/game.models';
 import { GameStateService } from '../../core/services/game-state.service';
+import { MissionGeneratorService } from '../../core/services/mission-generator.service';
 import { SupabaseSyncService } from '../../core/services/supabase-sync.service';
 import { LobbyLeaderboardComponent } from './lobby-leaderboard/lobby-leaderboard.component';
 import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor-card.component';
@@ -17,6 +18,7 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
 export class LobbyComponent implements OnInit {
   protected readonly state = inject(GameStateService);
   protected readonly sync = inject(SupabaseSyncService);
+  private readonly missionGenerator = inject(MissionGeneratorService);
   private readonly http = inject(HttpClient);
   protected readonly playerName = signal('');
   private readonly playerNameEdited = signal(false);
@@ -263,7 +265,7 @@ export class LobbyComponent implements OnInit {
     this.busy.set(true);
     this.survivorProgressChoices.set({});
     try {
-      this.state.startMission(this.selectedMission(), true);
+      this.state.startMission(this.selectedMissionForStart(), true);
       await this.sync.createRoom(name, this.state.serializePersistedState());
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -339,7 +341,7 @@ export class LobbyComponent implements OnInit {
 
   protected startLocalGame(): void {
     this.sync.leaveSession();
-    this.state.startMission(this.selectedMission());
+    this.state.startMission(this.selectedMissionForStart());
     this.enteredBoard.emit();
   }
 
@@ -408,6 +410,18 @@ export class LobbyComponent implements OnInit {
   private selectedMission(): Mission {
     return this.missions().find((mission) => mission.id === this.selectedMissionId()) ??
       this.defaultMission;
+  }
+
+  private selectedMissionForStart(): Mission {
+    if (this.selectedMissionId() === 'procedural-mission') {
+      return this.missionGenerator.generateMission({
+        gridSize: 6,
+        spawnCount: 4,
+        objectiveCount: 3,
+        survivorCount: 2,
+      });
+    }
+    return this.selectedMission();
   }
 
   private readonly defaultMission = {

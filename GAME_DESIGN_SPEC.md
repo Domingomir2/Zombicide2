@@ -33,6 +33,9 @@ Estructura recomendada dentro de `src/app/`:
 * `core/models/`: Añadir `multiplayer.models.ts` (`GameRecord`, `PlayerAssignment`, `MultiplayerState`).
 * `core/services/`:
   * `game-state.service.ts`: Mantiene los Signals locales sincronizados con la nube. Cada vez que el jugador local ejecuta una acción, invoca una función RPC y aumenta `version` de forma atómica.
+  * `mission-generator.service.ts`: Generador procedural y normalizador de misiones (`generateRandomMission`, `hydrateMapMarkers`) que construye tableros ortogonales conectados (`6x6` o `8x8`), asigna automáticamente el orden secuencial de aparición (`spawnOrder`: `1, 2, 3...`), distribuye cofres de búsqueda (`hasSearchChest: true, isChestSearched: false`) en habitaciones clave y ubica objetivos y zona de salida garantizando siempre un camino válido mediante BFS.
+    * `mission.service.ts`: Gestiona el catálogo unificado de misiones combinando las **misiones predefinidas estáticas** (disponibles siempre en modo local y sembradas automáticamente en la nube para usuarios nuevos) con las **misiones personalizadas del usuario** (`user_missions` en Supabase / `localStorage`), validando mapas mediante `MissionGeneratorService`.
+* `features/mission-editor/`: Herramienta visual (`MissionEditorComponent`) que reutiliza la cuadrícula de tablero y `MissionGeneratorService` para crear, editar, validar y guardar misiones personalizadas (prohibiendo la edición directa de misiones predefinidas, aunque permitiendo clonarlas como base).
   * `supabase-sync.service.ts`: Servicio Angular basado en `@supabase/supabase-js` encargado de:
     1. Crear partidas y unirse por código de sala mediante RPC.
     2. Persistir cambios mediante `update_game_state`, usando `expected_version` para evitar colisiones simultáneas.
@@ -64,6 +67,10 @@ Estructura recomendada dentro de `src/app/`:
      * **Cofre Cerrado (`hasSearchChest && !isChestSearched`):** Icono gráfico de cofre cerrado dorado/ámbar. **Regla de Búsqueda:** Solo se permite ejecutar la acción **Buscar** en una habitación si tiene un **cofre cerrado** (`hasSearchChest && !isChestSearched`) y no hay zombis en la zona (eliminando búsquedas infinitas en salas vacías).
      * **Cofre Abierto (`hasSearchChest && isChestSearched`):** Al completar la búsqueda en esa casilla, el icono gráfico cambia visualmente a **cofre abierto** apagado/vacío, bloqueando nuevas búsquedas en esa habitación.
   5. **Objetivos a Recoger (`hasObjective`):** Cuando la casilla es visible (`isRevealed === true`) y contiene un objetivo pendiente (`hasObjective === true`), muestra un icono gráfico llamativo de objetivo (`🎯` / maletín/baliza pulsante) que desaparece al ser recogido mediante la acción *Interactuar con Objetivo*.
+* **Generación Automática de Misiones y Marcadores (`MissionGeneratorService`):** Además de las misiones predefinidas, el sistema puede generar misiones nuevas de forma automática aplicando estas reglas de equilibrio:
+  1. **Numeración Automática de Spawns (`spawnOrder`):** Recorre todas las zonas marcadas con `isSpawnZone: true` y les asigna correlativamente `spawnOrder = 1, 2, 3...` según su distancia o posición en el tablero.
+  2. **Colocación Automática de Cofres (`hasSearchChest`):** Selecciona entre el **60% y el 80%** de las zonas de tipo `BUILDING` (priorizando habitaciones interiores y salas con objetivo, evitando la casilla inicial de los supervivientes) y les asigna `hasSearchChest: true` e `isChestSearched: false`.
+  3. **Validación de Jugabilidad (BFS):** Antes de devolver el mapa generado, verifica mediante BFS que exista conexión válida entre la zona inicial de los supervivientes, todos los objetivos (`hasObjective: true`) y la zona `EXIT`.
 
 
 ### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
@@ -694,6 +701,8 @@ export interface SupabaseGameRow {
     * Renderizar mediante iconos/SVGs limpios las **puertas abiertas/cerradas** en las aristas de las casillas (manteniendo visibles las puertas exteriores por encima de la niebla de guerra), las **zonas de aparición numeradas (`spawnOrder`)**, la **zona de salida (`EXIT`)**, los **objetivos (`hasObjective`)** y los **cofres cerrados/abiertos (`hasSearchChest` / `isChestSearched`)**.
     * Actualizar `AiDirectorService` para procesar los `SPAWN_ZONE` ordenados ascendentemente por `spawnOrder`.
     * Actualizar `GameStateService.search()` para exigir `zone.hasSearchChest && !zone.isChestSearched` y marcar `isChestSearched = true` al buscar (cambiando el icono de cofre cerrado a cofre abierto, y revertible con *Deshacer*).
+    * **Generador de Misiones Aleatorias (`MissionGeneratorService` y `LobbyComponent`):** Implementar un generador de misiones parametrizable (tamaño `6x6` o `8x8`, dificultad/cantidad de spawns `2-6`, número de objetivos `1-5` y número de supervivientes `2-6`) que coloque automáticamente edificios con puertas perimetrales/interiores, cofres cerrados, zonas de aparición numeradas y salida. Añadir en el selector de **Misión** del Lobby la opción **"🎲 Misión Aleatoria (Generada)"** para crear partidas infinitas.
+
 
 ### Fase 3: Sistema de Combate y Búsqueda
 * **Objetivo:** Implementar `CombatService` y el mazo de cartas de equipo.
