@@ -19,13 +19,18 @@ export class AiDirectorService {
     }
     this.state.addCombatLog('Fase de zombis iniciada.');
 
-    const zombies = [...this.state.zombies()];
-    for (const zombie of zombies) {
-      const actions = zombie.type === 'RUNNER' ? 2 : 1;
-      for (let action = 0; action < actions; action += 1) {
-        await this.wait(500);
-        this.activateZombie(zombie.id);
-      }
+    const zombiesAtPhaseStart = this.state.zombies().filter((zombie) => zombie.hp > 0);
+    for (const { id } of zombiesAtPhaseStart) {
+      await this.wait(500);
+      this.activateZombie(id);
+    }
+
+    const livingRunnerIds = this.state.zombies()
+      .filter((zombie) => zombie.type === 'RUNNER' && zombie.hp > 0)
+      .map((zombie) => zombie.id);
+    for (const zombieId of livingRunnerIds) {
+      await this.wait(500);
+      this.activateZombie(zombieId);
     }
 
     await this.wait(500);
@@ -42,7 +47,9 @@ export class AiDirectorService {
    * elige la zona con más ruido. Las rutas candidatas empatadas se dividen.
    */
   private activateZombie(zombieId: string): void {
-    const zombie = this.state.zombies().find((candidate) => candidate.id === zombieId);
+    const zombie = this.state.zombies().find(
+      (candidate) => candidate.id === zombieId && candidate.hp > 0,
+    );
     if (!zombie) return;
 
     const survivorInZone = this.state
