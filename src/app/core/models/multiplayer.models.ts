@@ -4,6 +4,51 @@ import type { Skill, Survivor, Zombie } from './entity.models';
 import type { SurvivorMatchStats } from './entity.models';
 import type { CombatLogEntry, DangerLevel, GameStatus, ZombieType } from './game.models';
 
+export interface MissionDefinition {
+  id: string;
+  missionKey: string;
+  name: string;
+  description: string;
+  objective?: string;
+  difficulty?: DangerLevel;
+  isPredefined: boolean;
+  ownerEmail?: string;
+  survivorCount: number;
+  gridSize: number;
+  zones: Zone[];
+  initialSurvivors: Survivor[];
+  startingZoneId?: string;
+  initialSurvivorPositions?: string[];
+  updatedAt?: string;
+}
+
+export interface UserMissionRow {
+  id: string;
+  user_id: string;
+  owner_email: string;
+  mission_key: string;
+  name: string;
+  description: string;
+  is_predefined: boolean;
+  survivor_count: number;
+  grid_size: number;
+  mission_data: {
+    objective?: string;
+    difficulty?: DangerLevel;
+    zones: Zone[];
+    initialSurvivors: Survivor[];
+    startingZoneId?: string;
+    initialSurvivorPositions?: string[];
+  };
+  created_at: string;
+  updated_at: string;
+}
+
+export type UserMissionWrite = Omit<
+  UserMissionRow,
+  'id' | 'created_at' | 'updated_at'
+>;
+
 export interface PlayerAssignment {
   playerId: string;
   playerName: string;

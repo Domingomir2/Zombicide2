@@ -26,7 +26,9 @@ export class CombatService {
     return this.boardService
       .getZonesInRange(this.state.zones(), survivor.zoneId, weapon.range)
       .filter((zone) =>
-        this.state.zombies().some((zombie) => zombie.zoneId === zone.id),
+        this.state.zombies().some((zombie) =>
+          this.boardService.areSameLogicalZone(zombie.zoneId, zone.id, this.state.zones()),
+        ),
       );
   }
 
@@ -62,7 +64,13 @@ export class CombatService {
       !mode ||
       !stageIsValid ||
       !mode.zoneId ||
-      (!isRanged && (!zombie || zombie.zoneId !== mode.zoneId)) ||
+      (!isRanged &&
+        (!zombie ||
+          !this.boardService.areSameLogicalZone(
+            zombie.zoneId,
+            mode.zoneId,
+            this.state.zones(),
+          ))) ||
       (survivor.actionsLeft < 1 && freeAttackBonus === null) ||
       !survivor.equipped.some((weapon) => weapon?.id === mode.weapon.id) ||
       !this.getValidTargetZones(mode.weapon, survivor).some((zone) => zone.id === mode.zoneId)
@@ -196,7 +204,13 @@ export class CombatService {
 
     for (let hit = 0; hit < successfulHits; hit += 1) {
       const survivor = this.state.survivors().find(
-        (candidate) => candidate.zoneId === targetZoneId && candidate.hp > 0,
+        (candidate) =>
+          candidate.hp > 0 &&
+          this.boardService.areSameLogicalZone(
+            candidate.zoneId,
+            targetZoneId,
+            this.state.zones(),
+          ),
       );
       if (survivor) {
         targetId ??= survivor.id;
@@ -218,9 +232,9 @@ export class CombatService {
       const remainingHp = target.hp - effectiveDamage;
       if (remainingHp <= 0) {
         killedTargets.push(stats.name);
-        this.removeZombie(target, this.state.activeSurvivorId(), targetZoneId);
+        this.removeZombie(target, this.state.activeSurvivorId());
       } else {
-        this.state.updateZombieHp(target.id, targetZoneId, remainingHp);
+        this.state.updateZombieHp(target.id, target.zoneId, remainingHp);
       }
     }
 
@@ -228,8 +242,11 @@ export class CombatService {
   }
 
   private findRangedZombieTarget(targetZoneId: string): Zombie | undefined {
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(targetZoneId, this.state.zones()),
+    );
     const zombies = this.state.zombies().filter(
-      (zombie) => zombie.zoneId === targetZoneId,
+      (zombie) => logicalZoneIds.has(zombie.zoneId),
     );
     for (const type of RANGED_TARGET_PRIORITY) {
       const target = zombies.find((zombie) => zombie.type === type);

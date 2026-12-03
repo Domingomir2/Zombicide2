@@ -15,6 +15,8 @@ import type {
   PlayerAssignment,
   SavedSurvivorProfile,
   SyncStatus,
+  UserMissionRow,
+  UserMissionWrite,
 } from '../models/multiplayer.models';
 import { GameStateService } from './game-state.service';
 
@@ -184,6 +186,62 @@ export class SupabaseSyncService {
     const userId = user?.id ?? null;
     this.playerIdState.set(userId);
     return { userId, email: user?.email ?? null };
+  }
+
+  async loadUserMissions(): Promise<UserMissionRow[]> {
+    await this.requireAuth();
+    const { data, error } = await this.supabase
+      .from('user_missions')
+      .select('*')
+      .order('is_predefined', { ascending: false })
+      .order('name', { ascending: true });
+    if (error) throw new Error(this.rpcError(error, 'No se pudieron cargar las misiones.'));
+    return (data ?? []) as UserMissionRow[];
+  }
+
+  async seedUserMissions(missions: UserMissionWrite[]): Promise<void> {
+    await this.requireAuth();
+    const { error } = await this.supabase
+      .from('user_missions')
+      .upsert(missions, { onConflict: 'user_id,mission_key', ignoreDuplicates: true });
+    if (error) throw new Error(this.rpcError(error, 'No se pudieron preparar las misiones oficiales.'));
+  }
+
+  async insertUserMission(mission: UserMissionWrite): Promise<UserMissionRow> {
+    await this.requireAuth();
+    const { data, error } = await this.supabase
+      .from('user_missions')
+      .insert(mission)
+      .select('*')
+      .single();
+    if (error) throw new Error(this.rpcError(error, 'No se pudo guardar la misión.'));
+    return data as UserMissionRow;
+  }
+
+  async updateUserMission(id: string, mission: UserMissionWrite): Promise<UserMissionRow> {
+    await this.requireAuth();
+    const { data, error } = await this.supabase
+      .from('user_missions')
+      .update({ ...mission, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('is_predefined', false)
+      .select('*')
+      .single();
+    if (error) throw new Error(this.rpcError(error, 'No se pudo actualizar la misión personalizada.'));
+    return data as UserMissionRow;
+  }
+
+  async deleteUserMission(id: string): Promise<void> {
+    await this.requireAuth();
+    const { data, error } = await this.supabase
+      .from('user_missions')
+      .delete()
+      .eq('id', id)
+      .eq('is_predefined', false)
+      .select('id')
+      .maybeSingle();
+    if (error) throw new Error(this.rpcError(error, 'No se pudo eliminar la misión personalizada.'));
+    if (!data) throw new Error('La misión no existe o no se puede eliminar.');
   }
 
   async loadPlayerSurvivors(): Promise<SavedSurvivorProfile[]> {

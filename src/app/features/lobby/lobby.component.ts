@@ -1,17 +1,18 @@
-import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, OnInit, output, signal } from '@angular/core';
 import type { Survivor } from '../../core/models/entity.models';
-import type { Mission } from '../../core/models/game.models';
+import type { MissionDefinition } from '../../core/models/multiplayer.models';
 import { GameStateService } from '../../core/services/game-state.service';
 import { MissionGeneratorService } from '../../core/services/mission-generator.service';
+import { MissionService } from '../../core/services/mission.service';
 import { SupabaseSyncService } from '../../core/services/supabase-sync.service';
+import { MissionEditorComponent } from '../mission-editor/mission-editor.component';
 import { LobbyLeaderboardComponent } from './lobby-leaderboard/lobby-leaderboard.component';
 import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor-card.component';
 
 @Component({
   selector: 'app-lobby',
   standalone: true,
-  imports: [LobbyLeaderboardComponent, LobbySurvivorCardComponent],
+  imports: [LobbyLeaderboardComponent, LobbySurvivorCardComponent, MissionEditorComponent],
   templateUrl: './lobby.component.html',
   styleUrl: './lobby.component.css',
 })
@@ -19,10 +20,12 @@ export class LobbyComponent implements OnInit {
   protected readonly state = inject(GameStateService);
   protected readonly sync = inject(SupabaseSyncService);
   private readonly missionGenerator = inject(MissionGeneratorService);
-  private readonly http = inject(HttpClient);
+  private readonly missionService = inject(MissionService);
   protected readonly playerName = signal('');
   private readonly playerNameEdited = signal(false);
-  protected readonly missions = signal<Mission[]>([]);
+  protected readonly missions = signal<MissionDefinition[]>([]);
+  protected readonly showMissionEditor = signal(false);
+  protected readonly editingMission = signal<MissionDefinition | null>(null);
   protected readonly selectedMissionId = signal('sector-4');
   protected readonly roomCodeInput = signal('');
   protected readonly email = signal('');
@@ -44,21 +47,81 @@ export class LobbyComponent implements OnInit {
 
   ngOnInit(): void {
     this.restorePlayerName(null, null);
-    void this.sync.initializeAuth().then(async ({ userId, email }) => {
-      this.isAuthenticated.set(this.sync.isAuthenticated);
-      this.restorePlayerName(userId, email);
-      await this.loadPlayerSurvivors();
-    }).catch((error: unknown) => {
+    void this.initializeLobby().catch((error: unknown) => {
       this.errorMessage.set(this.messageFor(error));
     });
     void this.restoreRoom();
-    this.http.get<Mission[]>('missions.json').subscribe({
-      next: (missions) => {
-        this.missions.set(missions);
-        if (missions.length > 0) this.selectedMissionId.set(missions[0].id);
-      },
-      error: () => this.missions.set([this.defaultMission]),
-    });
+  }
+
+  private async initializeLobby(): Promise<void> {
+    let identity: { userId: string | null; email: string | null };
+    try {
+      identity = await this.sync.initializeAuth();
+    } catch (error) {
+      this.missions.set(this.missionService.predefinedMissions);
+      this.errorMessage.set(this.messageFor(error));
+      return;
+    }
+    this.isAuthenticated.set(this.sync.isAuthenticated);
+    this.restorePlayerName(identity.userId, identity.email);
+    await this.refreshMissions();
+    await this.loadPlayerSurvivors();
+  }
+
+  private async refreshMissions(): Promise<void> {
+    try {
+      const missions = await this.missionService.loadMissions();
+      this.missions.set(missions);
+      if (!missions.some((mission) => mission.id === this.selectedMissionId())) {
+        this.selectedMissionId.set(missions[0]?.id ?? this.defaultMission.id);
+      }
+    } catch (error) {
+      const missions = this.missionService.predefinedMissions;
+      this.missions.set(missions);
+      this.selectedMissionId.set(missions[0]?.id ?? this.defaultMission.id);
+      throw error;
+    }
+  }
+
+  protected createMission(): void {
+    this.editingMission.set(null);
+    this.showMissionEditor.set(true);
+  }
+
+  protected editMission(mission: MissionDefinition): void {
+    if (mission.isPredefined) return;
+    this.editingMission.set(mission);
+    this.showMissionEditor.set(true);
+  }
+
+  protected async cloneMission(mission: MissionDefinition): Promise<void> {
+    this.busy.set(true);
+    this.errorMessage.set('');
+    try {
+      const clone = await this.missionService.clonePredefinedMission(mission);
+      this.missions.update((missions) => [...missions, clone]);
+      this.editingMission.set(clone);
+      this.showMissionEditor.set(true);
+    } catch (error) {
+      this.errorMessage.set(this.messageFor(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected missionSaved(mission: MissionDefinition): void {
+    this.missions.update((missions) => [
+      ...missions.filter((candidate) => candidate.id !== mission.id),
+      mission,
+    ]);
+    this.selectedMissionId.set(mission.id);
+    this.showMissionEditor.set(false);
+    this.editingMission.set(null);
+  }
+
+  protected closeMissionEditor(): void {
+    this.showMissionEditor.set(false);
+    this.editingMission.set(null);
   }
 
   protected updatePlayerName(event: Event): void {
@@ -88,6 +151,7 @@ export class LobbyComponent implements OnInit {
     try {
       await this.sync.auth.signOut();
       this.isAuthenticated.set(false);
+      await this.refreshMissions();
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
     } finally {
@@ -114,6 +178,7 @@ export class LobbyComponent implements OnInit {
       const authenticatedUser = await this.sync.initializeAuth();
       this.isAuthenticated.set(this.sync.isAuthenticated);
       this.restorePlayerName(authenticatedUser.userId, authenticatedUser.email ?? email);
+      await this.refreshMissions();
       await this.loadPlayerSurvivors();
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -130,7 +195,7 @@ export class LobbyComponent implements OnInit {
     this.selectedMissionId.set((event.target as HTMLSelectElement).value);
   }
 
-  protected missionSurvivorSummary(mission: Mission): string {
+  protected missionSurvivorSummary(mission: MissionDefinition): string {
     const count = mission.survivorCount ?? this.state.survivors().length;
     return `${count} ${count === 1 ? 'superviviente' : 'supervivientes'}`;
   }
@@ -407,12 +472,12 @@ export class LobbyComponent implements OnInit {
     return error instanceof Error ? error.message : 'No se pudo completar la operación de sala.';
   }
 
-  private selectedMission(): Mission {
+  private selectedMission(): MissionDefinition {
     return this.missions().find((mission) => mission.id === this.selectedMissionId()) ??
       this.defaultMission;
   }
 
-  private selectedMissionForStart(): Mission {
+  private selectedMissionForStart() {
     if (this.selectedMissionId() === 'procedural-mission') {
       return this.missionGenerator.generateMission({
         gridSize: 6,
@@ -421,15 +486,20 @@ export class LobbyComponent implements OnInit {
         survivorCount: 2,
       });
     }
-    return this.selectedMission();
+    return this.missionService.toGameMission(this.selectedMission());
   }
 
-  private readonly defaultMission = {
+  private readonly defaultMission: MissionDefinition = {
     id: 'sector-4',
+    missionKey: 'sector-4',
     name: 'Sector 4',
     description: 'Recupera el transmisor y alcanza el punto de extracción.',
     objective: 'Objetivo + salida',
     difficulty: 'YELLOW' as const,
+    isPredefined: true,
     survivorCount: 2,
+    gridSize: 6,
+    zones: [],
+    initialSurvivors: [],
   };
 }

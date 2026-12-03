@@ -93,9 +93,43 @@ export class BoardComponent {
   protected noiseInZone(zoneId: string): number {
     const zone = this.state.zones().find((candidate) => candidate.id === zoneId);
     if (!zone) return 0;
-    return zone.noiseTokens + this.state.survivors().filter(
-      (survivor) => survivor.hp > 0 && survivor.zoneId === zoneId,
-    ).length;
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(zoneId, this.state.zones()),
+    );
+    return this.state.zones()
+      .filter((member) => logicalZoneIds.has(member.id))
+      .reduce((total, member) => total + member.noiseTokens, 0) +
+      this.state.survivors().filter(
+        (survivor) => survivor.hp > 0 && logicalZoneIds.has(survivor.zoneId),
+      ).length;
+  }
+
+  protected isNoiseRepresentative(zoneId: string): boolean {
+    return this.boardService.getLogicalZoneIds(zoneId, this.state.zones())[0] === zoneId;
+  }
+
+  protected hasSameRoomOnSide(
+    zone: Zone,
+    side: 'TOP' | 'RIGHT' | 'BOTTOM' | 'LEFT',
+  ): boolean {
+    const offsets = {
+      TOP: [0, -1],
+      RIGHT: [1, 0],
+      BOTTOM: [0, 1],
+      LEFT: [-1, 0],
+    } as const;
+    const [dx, dy] = offsets[side];
+    const neighbor = this.state.zones().find(
+      (candidate) => candidate.x === zone.x + dx && candidate.y === zone.y + dy,
+    );
+    return Boolean(
+      neighbor &&
+      this.boardService.areSameLogicalZone(zone.id, neighbor.id, this.state.zones()),
+    );
+  }
+
+  protected isInRoomGroup(zone: Zone): boolean {
+    return Boolean(zone.roomGroupId);
   }
 
   protected zombieIcon(type: ZombieType): string {
@@ -135,6 +169,13 @@ export class BoardComponent {
     return this.state.canControlActiveSurvivor() && this.attackZoneIds().includes(zoneId);
   }
 
+  protected isSelectedTargetZone(zoneId: string): boolean {
+    const targetZoneId = this.state.targetingMode()?.zoneId;
+    return targetZoneId !== undefined &&
+      targetZoneId !== null &&
+      this.boardService.areSameLogicalZone(targetZoneId, zoneId, this.state.zones());
+  }
+
   protected onZombieGroupClick(
     event: MouseEvent,
     zoneId: string,
@@ -143,7 +184,15 @@ export class BoardComponent {
     event.stopPropagation();
     const targeting = this.state.targetingMode();
 
-    if (targeting?.stage === 'ZOMBIE' && targeting.zoneId === zoneId) {
+    if (
+      targeting?.stage === 'ZOMBIE' &&
+      targeting.zoneId !== null &&
+      this.boardService.areSameLogicalZone(
+        targeting.zoneId,
+        zoneId,
+        this.state.zones(),
+      )
+    ) {
       if (!this.state.canControlActiveSurvivor()) return;
       const target = group.zombies[0];
       if (!target) return;

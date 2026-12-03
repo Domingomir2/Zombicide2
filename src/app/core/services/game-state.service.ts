@@ -456,7 +456,11 @@ export class GameStateService {
       this.survivors().find(
         (survivor) =>
           survivor.id !== this.activeSurvivorId() &&
-          survivor.zoneId === this.activeSurvivor().zoneId &&
+          this.boardService.areSameLogicalZone(
+            survivor.zoneId,
+            this.activeSurvivor().zoneId,
+            this.zones(),
+          ) &&
           survivor.hp > 0,
       ) ?? null,
   );
@@ -469,7 +473,9 @@ export class GameStateService {
       .getAdjacentValidZones(this.zones(), survivor)
       .map((zone) => ({
         zoneId: zone.id,
-        cost: this.boardService.getMoveCost(this.zombies(), survivor.zoneId),
+        cost: this.boardService.areSameLogicalZone(survivor.zoneId, zone.id, this.zones())
+          ? 0
+          : this.boardService.getMoveCost(this.zombies(), survivor.zoneId, this.zones()),
       }));
   });
 
@@ -508,6 +514,9 @@ export class GameStateService {
 
   movementCostForZone(zoneId: string): number | null {
     const survivor = this.activeSurvivor();
+    if (this.boardService.areSameLogicalZone(survivor.zoneId, zoneId, this.zones())) {
+      return 0;
+    }
     if (this.hasAvailableFreeMove(survivor)) return 0;
     if (this.isSprintDestination(zoneId, survivor)) return 1;
     return this.movementCostByZone().get(zoneId) ?? null;
@@ -580,7 +589,10 @@ export class GameStateService {
     const adjacentIds = new Set(adjacent.map((zone) => zone.id));
     const destinations = new Set<string>();
     for (const intermediate of adjacent) {
-      if (this.zombies().some((zombie) => zombie.zoneId === intermediate.id)) continue;
+      const intermediateZoneIds = new Set(
+        this.boardService.getLogicalZoneIds(intermediate.id, this.zones()),
+      );
+      if (this.zombies().some((zombie) => intermediateZoneIds.has(zombie.zoneId))) continue;
       for (const destination of this.boardService.getAdjacentValidZones(
         this.zones(),
         { ...survivor, zoneId: intermediate.id },
@@ -606,8 +618,12 @@ export class GameStateService {
     const survivorsAtExit = this.survivors()
       .filter((survivor) => survivor.hp > 0)
       .every((survivor) => {
-        const zone = this.zones().find((candidate) => candidate.id === survivor.zoneId);
-        return zone?.type === 'EXIT';
+        const logicalZoneIds = new Set(
+          this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones()),
+        );
+        return this.zones().some(
+          (zone) => logicalZoneIds.has(zone.id) && zone.type === 'EXIT',
+        );
       });
     return { objectiveDone, survivorsAtExit };
   });
@@ -650,6 +666,21 @@ export class GameStateService {
           survivors.map((survivor) => ({ ...survivor, zoneId: startingZoneId })),
         );
       }
+    } else if (mission.survivorCount && mission.survivorCount !== DEFAULT_SURVIVOR_IDS.length) {
+      this.survivors.set(
+        createStartingSurvivors(
+          SURVIVOR_CATALOG.slice(0, mission.survivorCount).map((survivor) => survivor.id),
+        ),
+      );
+    }
+    if (mission.initialSurvivorPositions?.length) {
+      const positions = mission.initialSurvivorPositions;
+      this.survivors.update((survivors) =>
+        survivors.map((survivor, index) => ({
+          ...survivor,
+          zoneId: positions[index % positions.length],
+        })),
+      );
     }
     this.status.set('PLAYING');
     this.objectiveCollected.set(
@@ -945,12 +976,17 @@ export class GameStateService {
     const isSprint = !isAdjacent && this.isSprintDestination(targetZoneId, survivor);
     if (!isAdjacent && !isSprint) return false;
 
-    const freeMove = this.hasAvailableFreeMove(survivor);
-    const moveCost = freeMove
+    const withinRoom = this.boardService.areSameLogicalZone(
+      survivor.zoneId,
+      targetZoneId,
+      this.zones(),
+    );
+    const freeMove = !withinRoom && this.hasAvailableFreeMove(survivor);
+    const moveCost = withinRoom || freeMove
       ? 0
       : isSprint
         ? 1
-        : this.boardService.getMoveCost(this.zombies(), survivor.zoneId);
+        : this.boardService.getMoveCost(this.zombies(), survivor.zoneId, this.zones());
     if (survivor.actionsLeft < moveCost) {
       this.addCombatLog(
         `Movimiento bloqueado: se necesitan ${moveCost} acciones y quedan ${survivor.actionsLeft}.`,
@@ -976,11 +1012,13 @@ export class GameStateService {
       ),
     );
 
-    const targetZone = this.zones().find((zone) => zone.id === targetZoneId);
-    if (targetZone?.hasObjective) {
+    const objectiveZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(targetZoneId, this.zones()),
+    );
+    if (this.zones().some((zone) => objectiveZoneIds.has(zone.id) && zone.hasObjective)) {
       this.zones.update((zones) =>
         zones.map((zone) =>
-          zone.id === targetZoneId ? { ...zone, hasObjective: false } : zone,
+          objectiveZoneIds.has(zone.id) ? { ...zone, hasObjective: false } : zone,
         ),
       );
       const allObjectivesCollected = !this.zones().some((zone) => zone.hasObjective);
@@ -1016,7 +1054,7 @@ export class GameStateService {
 
     const connection = this.boardService
       .getClosedDoorConnections(this.zones(), survivor)
-      .some((candidate) => candidate.targetZoneId === targetZoneId);
+      .find((candidate) => candidate.targetZoneId === targetZoneId);
     const hasDoorTool = survivor.equipped.some(
       (weapon) => weapon?.canOpenDoors === true,
     );
@@ -1026,16 +1064,28 @@ export class GameStateService {
     const zonesBeforeOpening = this.zones();
     const openedZones = this.boardService.openDoor(
       zonesBeforeOpening,
-      survivor.zoneId,
+      connection.sourceZoneId,
       targetZoneId,
     );
     if (openedZones === zonesBeforeOpening) return null;
 
     const sourceZone = zonesBeforeOpening.find((zone) => zone.id === survivor.zoneId);
     const targetZone = zonesBeforeOpening.find((zone) => zone.id === targetZoneId);
-    const roomsToProcess = targetZone?.type === 'BUILDING'
+    const connectedRooms = targetZone?.type === 'BUILDING'
       ? this.boardService.getConnectedOpenRooms(targetZoneId, openedZones)
       : [];
+    const roomsToProcess = Array.from(
+      new Set(
+        connectedRooms.flatMap((room) =>
+          this.boardService
+            .getLogicalZoneIds(room.id, openedZones)
+            .filter((zoneId) => openedZones.some(
+              (zone) => zone.id === zoneId && zone.type === 'BUILDING',
+            )),
+        ),
+      ),
+    ).map((zoneId) => openedZones.find((zone) => zone.id === zoneId))
+      .filter((zone): zone is Zone => zone !== undefined);
     const revealedZoneIds = new Set(roomsToProcess.map((zone) => zone.id));
 
     if (sourceZone?.type === 'STREET' && targetZone?.type === 'BUILDING') {
@@ -1148,6 +1198,15 @@ export class GameStateService {
   searchBuilding(): Weapon | null {
     const survivor = this.activeSurvivor();
     const zone = this.zones().find((candidate) => candidate.id === survivor.zoneId);
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones()),
+    );
+    const availableChest = this.zones().find(
+      (candidate) =>
+        logicalZoneIds.has(candidate.id) &&
+        candidate.hasSearchChest &&
+        !candidate.isChestSearched,
+    );
     const freeSearch = this.hasAvailableFreeSearch(survivor);
     if (
       !survivor ||
@@ -1158,11 +1217,10 @@ export class GameStateService {
       this.status() !== 'PLAYING' ||
       !zone ||
       zone.type !== 'BUILDING' ||
-      !zone.hasSearchChest ||
-      zone.isChestSearched ||
+      !availableChest ||
       survivor.hasSearchedThisTurn ||
       (!freeSearch && survivor.actionsLeft < 1) ||
-      this.zombies().some((zombie) => zombie.zoneId === zone.id)
+      this.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId))
     ) {
       return null;
     }
@@ -1183,7 +1241,7 @@ export class GameStateService {
 
     this.zones.update((zones) =>
       zones.map((candidate) =>
-        candidate.id === zone.id
+        candidate.id === availableChest.id
           ? { ...candidate, isChestSearched: true }
           : candidate,
       ),
@@ -1332,7 +1390,11 @@ export class GameStateService {
       !partner ||
       !this.canControlSurvivor(survivorId) ||
       survivorId !== this.activeSurvivorId() ||
-      survivor.zoneId !== partner.zoneId ||
+      !this.boardService.areSameLogicalZone(
+        survivor.zoneId,
+        partner.zoneId,
+        this.zones(),
+      ) ||
       survivorSlots.length !== 5 ||
       partnerSlots.length !== 5 ||
       survivor.actionsLeft < 1 ||
@@ -1506,7 +1568,9 @@ export class GameStateService {
     }
 
     const eligibleSurvivors = this.survivors().filter(
-      (survivor) => survivor.hp > 0 && survivor.zoneId === zoneId,
+      (survivor) =>
+        survivor.hp > 0 &&
+        this.boardService.areSameLogicalZone(survivor.zoneId, zoneId, this.zones()),
     );
     const combinedHealth = eligibleSurvivors.reduce(
       (total, survivor) => total + survivor.hp,
@@ -1542,7 +1606,12 @@ export class GameStateService {
     const survivor = this.survivors().find(
       (candidate) =>
         candidate.id === survivorId &&
-        candidate.zoneId === pending?.zoneId &&
+        (pending !== null &&
+          this.boardService.areSameLogicalZone(
+            candidate.zoneId,
+            pending.zoneId,
+            this.zones(),
+          )) &&
         candidate.hp > 0,
     );
     if (!pending || !survivor) return;
@@ -1585,7 +1654,11 @@ export class GameStateService {
       if (
         !survivor ||
         survivor.hp <= 0 ||
-        survivor.zoneId !== pending.zoneId ||
+        !this.boardService.areSameLogicalZone(
+          survivor.zoneId,
+          pending.zoneId,
+          this.zones(),
+        ) ||
         !Number.isInteger(amount) ||
         amount < 0 ||
         amount > survivor.hp

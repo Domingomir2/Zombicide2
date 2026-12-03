@@ -30,7 +30,7 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   grid-template-rows: repeat(4, 1fr);
-  gap: 7px;
+  gap: 0;
   padding: 7px;
   border: 1px solid #4b534c;
   background: #0e110f;
@@ -40,6 +40,7 @@
 .zone {
   position: relative;
   overflow: hidden;
+  margin: 3px;
   border: 1px solid #4a524b;
   padding: 0;
   color: #d8ddd7;
@@ -177,6 +178,12 @@
   border-color: #ff9a52;
   box-shadow: inset 0 0 0 3px rgba(255,154,82,.35);
 }
+
+.zone.room-group::before { display: none; }
+.zone.group-top { margin-top: 0; border-top-color: transparent; }
+.zone.group-right { margin-right: 0; border-right-color: transparent; }
+.zone.group-bottom { margin-bottom: 0; border-bottom-color: transparent; }
+.zone.group-left { margin-left: 0; border-left-color: transparent; }
 
 .zone-number {
   position: absolute;

@@ -1,0 +1,572 @@
+import { Injectable, inject } from '@angular/core';
+import type { Zone, ZoneType } from '../models/board.models';
+import type { Survivor } from '../models/entity.models';
+import type { DangerLevel } from '../models/game.models';
+import type { MissionDefinition, UserMissionRow, UserMissionWrite } from '../models/multiplayer.models';
+import type { Mission } from '../models/game.models';
+import { MissionGeneratorService } from './mission-generator.service';
+import { SupabaseSyncService } from './supabase-sync.service';
+
+interface PortableMission {
+  name: string;
+  description: string;
+  survivorCount: number;
+  gridSize: number;
+  zones: Zone[];
+  initialSurvivors: Survivor[];
+  objective?: string;
+  difficulty?: DangerLevel;
+  startingZoneId?: string;
+  initialSurvivorPositions?: string[];
+}
+
+const DANGER_LEVELS: DangerLevel[] = ['BLUE', 'YELLOW', 'ORANGE', 'RED'];
+const STAT_FIELDS = [
+  'zombiesKilled', 'walkersKilled', 'runnersKilled', 'fattiesKilled',
+  'abominationsKilled', 'xpEarned', 'turnsSurvived', 'damageTaken',
+];
+const BONUS_FIELDS = [
+  'freeSearchUsed', 'freeCombatUsed', 'freeMeleeUsed', 'freeRangedUsed',
+  'freeMoveUsed', 'sprintUsed',
+];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const isDangerLevel = (value: unknown): value is DangerLevel =>
+  typeof value === 'string' && DANGER_LEVELS.includes(value as DangerLevel);
+
+function isWeapon(value: unknown): boolean {
+  return value === null || (
+    isRecord(value) &&
+    typeof value['id'] === 'string' &&
+    typeof value['name'] === 'string' &&
+    Array.isArray(value['range']) &&
+    value['range'].length === 2 &&
+    value['range'].every(isFiniteNumber) &&
+    ['dice', 'accuracy', 'damage'].every((key) => isFiniteNumber(value[key])) &&
+    typeof value['isNoisy'] === 'boolean' &&
+    typeof value['canOpenDoors'] === 'boolean'
+  );
+}
+
+function isSkill(value: unknown): boolean {
+  return isRecord(value) &&
+    typeof value['id'] === 'string' &&
+    typeof value['name'] === 'string' &&
+    typeof value['description'] === 'string' &&
+    isDangerLevel(value['tier']);
+}
+
+function isSurvivor(value: unknown): value is Survivor {
+  if (!isRecord(value)) return false;
+  const tree = value['skillTree'];
+  const stats = value['stats'];
+  const bonuses = value['turnBonuses'];
+  return typeof value['id'] === 'string' &&
+    typeof value['name'] === 'string' &&
+    typeof value['zoneId'] === 'string' &&
+    ['hp', 'maxHp', 'xp', 'actionsLeft', 'maxActions'].every((key) => isFiniteNumber(value[key])) &&
+    Array.isArray(value['equipped']) &&
+    value['equipped'].length === 2 &&
+    value['equipped'].every(isWeapon) &&
+    Array.isArray(value['backpack']) &&
+    value['backpack'].every(isWeapon) &&
+    typeof value['hasSearchedThisTurn'] === 'boolean' &&
+    isRecord(tree) &&
+    DANGER_LEVELS.every((tier) =>
+      Array.isArray(tree[tier]) && (tree[tier] as unknown[]).every(isSkill),
+    ) &&
+    Array.isArray(value['unlockedSkills']) &&
+    value['unlockedSkills'].every(isSkill) &&
+    (value['pendingLevelUpTier'] === null || isDangerLevel(value['pendingLevelUpTier'])) &&
+    isRecord(bonuses) &&
+    BONUS_FIELDS.every((field) => typeof bonuses[field] === 'boolean') &&
+    isRecord(stats) &&
+    STAT_FIELDS.every((field) => isFiniteNumber(stats[field]));
+}
+
+const PREDEFINED_MISSIONS: MissionDefinition[] = [
+  {
+    id: 'sector-4',
+    missionKey: 'sector-4',
+    name: 'Sector 4',
+    description: 'Recupera el transmisor y lleva al equipo hasta el punto de extracción.',
+    objective: 'Objetivo + salida',
+    difficulty: 'YELLOW',
+    isPredefined: true,
+    survivorCount: 2,
+    gridSize: 6,
+    zones: [],
+    initialSurvivors: [],
+  },
+  {
+    id: 'bloque-c',
+    missionKey: 'bloque-c',
+    name: 'Bloque C',
+    description: 'Cruza el complejo industrial y abandona el sector por la salida oeste.',
+    objective: 'Supervivencia + salida',
+    difficulty: 'ORANGE',
+    isPredefined: true,
+    survivorCount: 2,
+    gridSize: 6,
+    zones: [],
+    initialSurvivors: [],
+  },
+];
+
+@Injectable({ providedIn: 'root' })
+export class MissionService {
+  private readonly sync = inject(SupabaseSyncService);
+  private readonly generator = inject(MissionGeneratorService);
+
+  readonly predefinedMissions = structuredClone(PREDEFINED_MISSIONS);
+
+  async loadMissions(): Promise<MissionDefinition[]> {
+    const identity = await this.sync.initializeAuth();
+    const userId = identity.userId;
+    if (!userId) {
+      return [...structuredClone(PREDEFINED_MISSIONS), ...this.readLocalMissions('local')];
+    }
+
+    let rows = await this.sync.loadUserMissions();
+    if (rows.length === 0) {
+      const email = identity.email;
+      if (!email) throw new Error('La cuenta no tiene un email para inicializar sus misiones.');
+      await this.sync.seedUserMissions(PREDEFINED_MISSIONS.map((mission) =>
+        this.toWriteRow(mission, userId, email),
+      ));
+      rows = await this.sync.loadUserMissions();
+    }
+    return rows.map((row) => this.fromRow(row));
+  }
+
+  toGameMission(definition: MissionDefinition): Mission {
+    return {
+      id: definition.id,
+      name: definition.name,
+      description: definition.description,
+      objective: definition.objective ?? 'Objetivo + salida',
+      difficulty: definition.difficulty ?? 'YELLOW',
+      survivorCount: definition.survivorCount,
+      zones: definition.zones.length > 0 ? structuredClone(definition.zones) : undefined,
+      startingZoneId: definition.startingZoneId,
+      initialSurvivorPositions: definition.initialSurvivorPositions,
+    };
+  }
+
+  exportMissionToJson(mission: MissionDefinition): void {
+    const portable: PortableMission = {
+      name: mission.name,
+      description: mission.description,
+      survivorCount: mission.survivorCount,
+      gridSize: mission.gridSize,
+      zones: mission.zones.map((zone) => this.portableZone(zone)),
+      initialSurvivors: structuredClone(mission.initialSurvivors),
+      objective: mission.objective,
+      difficulty: mission.difficulty,
+      startingZoneId: mission.startingZoneId,
+      initialSurvivorPositions: mission.initialSurvivorPositions,
+    };
+    const blob = new Blob([JSON.stringify(portable, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${this.filenameFor(mission.name)}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    globalThis.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  importMissionFromJson(rawJson: string): MissionDefinition {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawJson) as unknown;
+    } catch {
+      throw new Error('El archivo no contiene un JSON válido.');
+    }
+    if (!isRecord(parsed)) throw new Error('El JSON debe contener un objeto de misión.');
+    if (typeof parsed['name'] !== 'string' || !parsed['name'].trim()) {
+      throw new Error('La misión importada debe tener un nombre.');
+    }
+    if (typeof parsed['description'] !== 'string') {
+      throw new Error('La descripción de la misión no es válida.');
+    }
+    if (!Number.isInteger(parsed['survivorCount']) || (parsed['survivorCount'] as number) < 2 || (parsed['survivorCount'] as number) > 6) {
+      throw new Error('El número de supervivientes debe estar entre 2 y 6.');
+    }
+    if (parsed['gridSize'] !== 6 && parsed['gridSize'] !== 8) {
+      throw new Error('El tamaño de cuadrícula debe ser 6 u 8.');
+    }
+    if (!Array.isArray(parsed['zones'])) throw new Error('El archivo debe incluir una lista de zonas.');
+    if (!Array.isArray(parsed['initialSurvivors'])) {
+      throw new Error('La lista de supervivientes iniciales no es válida.');
+    }
+
+    const survivorCount = parsed['survivorCount'] as number;
+    const gridSize = parsed['gridSize'] as 6 | 8;
+    const zones = this.parsePortableZones(parsed['zones'], gridSize);
+    const zoneIds = new Set(zones.map((zone) => zone.id));
+    if (!parsed['initialSurvivors'].every(isSurvivor)) {
+      throw new Error('El archivo contiene datos de supervivientes iniciales no válidos.');
+    }
+    const initialSurvivors = (parsed['initialSurvivors'] as unknown[]).map((survivor) =>
+      structuredClone(survivor as Survivor),
+    );
+    if (initialSurvivors.length > survivorCount ||
+      initialSurvivors.some((survivor) => !zoneIds.has(survivor.zoneId))) {
+      throw new Error('Los supervivientes iniciales deben corresponder a casillas del mapa.');
+    }
+
+    const initialSurvivorPositions = this.parseInitialPositions(
+      parsed,
+      zones,
+      initialSurvivors,
+      survivorCount,
+    );
+    const startingZoneId = initialSurvivorPositions[0];
+    this.generator.validateMissionMap(zones, startingZoneId, initialSurvivorPositions);
+    if (parsed['objective'] !== undefined && typeof parsed['objective'] !== 'string') {
+      throw new Error('El objetivo de la misión no es válido.');
+    }
+    if (parsed['difficulty'] !== undefined && !isDangerLevel(parsed['difficulty'])) {
+      throw new Error('La dificultad de la misión no es válida.');
+    }
+
+    return {
+      id: '',
+      missionKey: `import-${crypto.randomUUID()}`,
+      name: parsed['name'].trim(),
+      description: parsed['description'],
+      objective: typeof parsed['objective'] === 'string'
+        ? parsed['objective']
+        : this.objectiveForZones(zones),
+      difficulty: isDangerLevel(parsed['difficulty']) ? parsed['difficulty'] : 'YELLOW',
+      isPredefined: false,
+      survivorCount,
+      gridSize,
+      zones: this.generator.hydrateMapMarkers(zones),
+      initialSurvivors,
+      startingZoneId,
+      initialSurvivorPositions,
+    };
+  }
+
+  async saveCustomMission(mission: MissionDefinition): Promise<MissionDefinition> {
+    if (mission.isPredefined) {
+      throw new Error('Las misiones oficiales no se pueden editar; clónala primero.');
+    }
+    const normalized = this.normalizeMission(mission);
+    const identity = await this.sync.initializeAuth();
+
+    if (identity.userId) {
+      if (!identity.email) throw new Error('La cuenta no tiene un email verificado para guardar misiones.');
+      const row = this.toWriteRow(normalized, identity.userId, identity.email);
+      const saved = mission.id && !mission.id.startsWith('local-')
+        ? await this.sync.updateUserMission(mission.id, row)
+        : await this.sync.insertUserMission(row);
+      return this.fromRow(saved);
+    }
+
+    const localMission: MissionDefinition = {
+      ...normalized,
+      id: mission.id.startsWith('local-') ? mission.id : `local-${crypto.randomUUID()}`,
+      updatedAt: new Date().toISOString(),
+    };
+    const missions = this.readLocalMissions('local');
+    const existingIndex = missions.findIndex((candidate) => candidate.id === localMission.id);
+    if (existingIndex < 0) missions.push(localMission);
+    else missions[existingIndex] = localMission;
+    this.writeLocalMissions('local', missions);
+    return structuredClone(localMission);
+  }
+
+  async clonePredefinedMission(mission: MissionDefinition): Promise<MissionDefinition> {
+    if (!mission.isPredefined) throw new Error('Solo se pueden clonar misiones oficiales.');
+    const generated = mission.zones.length > 0
+      ? null
+      : this.generator.generateMission({
+          gridSize: 6,
+          spawnCount: 4,
+          objectiveCount: 3,
+          survivorCount: mission.survivorCount,
+        });
+    const clone: MissionDefinition = {
+      ...structuredClone(mission),
+      id: '',
+      missionKey: '',
+      name: `Copia de ${mission.name}`,
+      isPredefined: false,
+      zones: structuredClone(mission.zones.length > 0 ? mission.zones : generated!.zones ?? []),
+      startingZoneId: mission.startingZoneId ?? generated?.startingZoneId,
+      initialSurvivors: [],
+    };
+    clone.initialSurvivorPositions = Array.from(
+      { length: clone.survivorCount },
+      () => clone.startingZoneId ?? '',
+    );
+    return this.saveCustomMission(clone);
+  }
+
+  async deleteCustomMission(missionId: string): Promise<void> {
+    const missions = await this.loadMissions();
+    const mission = missions.find((candidate) => candidate.id === missionId);
+    if (!mission || mission.isPredefined) {
+      throw new Error('Solo puedes eliminar misiones personalizadas de tu cuenta.');
+    }
+    const identity = await this.sync.initializeAuth();
+    if (identity.userId && !missionId.startsWith('local-')) {
+      await this.sync.deleteUserMission(missionId);
+      return;
+    }
+    this.writeLocalMissions(
+      'local',
+      this.readLocalMissions('local').filter((candidate) => candidate.id !== missionId),
+    );
+  }
+
+  private normalizeMission(mission: MissionDefinition): MissionDefinition {
+    const name = mission.name.trim();
+    if (!name) throw new Error('Escribe un nombre para la misión.');
+    if (!Number.isInteger(mission.survivorCount) || mission.survivorCount < 2 || mission.survivorCount > 6) {
+      throw new Error('Elige entre 2 y 6 supervivientes.');
+    }
+    if (mission.gridSize !== 6 && mission.gridSize !== 8) {
+      throw new Error('El tamaño del mapa debe ser 6×6 u 8×8.');
+    }
+    if (mission.initialSurvivorPositions?.length !== mission.survivorCount) {
+      throw new Error('Define una posición inicial para cada superviviente.');
+    }
+    const zones = this.generator.hydrateMapMarkers(structuredClone(mission.zones));
+    if (zones.length !== mission.gridSize ** 2) {
+      throw new Error('El tamaño declarado no coincide con la cuadrícula.');
+    }
+    const startingZoneId = mission.initialSurvivorPositions?.[0] || mission.startingZoneId || '';
+    this.generator.validateMissionMap(zones, startingZoneId, mission.initialSurvivorPositions);
+    return {
+      ...structuredClone(mission),
+      name,
+      description: mission.description.trim(),
+      objective: this.objectiveForZones(zones),
+      zones,
+      startingZoneId,
+      initialSurvivorPositions: mission.initialSurvivorPositions?.slice(0, mission.survivorCount) ?? [],
+      missionKey: mission.missionKey || `custom-${crypto.randomUUID()}`,
+      isPredefined: false,
+    };
+  }
+
+  private portableZone(zone: Zone): Zone {
+    return {
+      id: zone.id,
+      x: zone.x,
+      y: zone.y,
+      type: zone.type,
+      noiseTokens: zone.noiseTokens,
+      hasObjective: zone.hasObjective,
+      isSpawnZone: zone.isSpawnZone,
+      ...(zone.spawnOrder !== undefined ? { spawnOrder: zone.spawnOrder } : {}),
+      ...(zone.hasSearchChest !== undefined ? { hasSearchChest: zone.hasSearchChest } : {}),
+      ...(zone.isChestSearched !== undefined ? { isChestSearched: zone.isChestSearched } : {}),
+      ...(zone.isRevealed !== undefined ? { isRevealed: zone.isRevealed } : {}),
+      ...(zone.hasSpawned !== undefined ? { hasSpawned: zone.hasSpawned } : {}),
+      connections: zone.connections.map((connection) => ({
+        targetZoneId: connection.targetZoneId,
+        hasDoor: connection.hasDoor,
+        isDoorOpen: connection.isDoorOpen,
+      })),
+    };
+  }
+
+  private parsePortableZones(values: unknown[], gridSize: 6 | 8): Zone[] {
+    if (values.length !== gridSize ** 2) {
+      throw new Error(`El mapa debe contener exactamente ${gridSize * gridSize} casillas.`);
+    }
+    const zoneTypes: ZoneType[] = ['STREET', 'BUILDING', 'EXIT'];
+    const optionalFlags = ['hasSearchChest', 'isChestSearched', 'isRevealed', 'hasSpawned'];
+    const zones = values.map((value, index): Zone => {
+      if (!isRecord(value)) throw new Error(`La casilla ${index + 1} no es válida.`);
+      const { id, x, y, type, noiseTokens, hasObjective, isSpawnZone, connections } = value;
+      if (
+        typeof id !== 'string' || !id.trim() ||
+        !Number.isInteger(x) || !Number.isInteger(y) ||
+        typeof type !== 'string' || !zoneTypes.includes(type as ZoneType) ||
+        !Number.isInteger(noiseTokens) || (noiseTokens as number) < 0 ||
+        typeof hasObjective !== 'boolean' || typeof isSpawnZone !== 'boolean' ||
+        !Array.isArray(connections)
+      ) {
+        throw new Error(`La estructura de la casilla ${index + 1} no es válida.`);
+      }
+      if (value['spawnOrder'] !== undefined &&
+        (!Number.isInteger(value['spawnOrder']) || (value['spawnOrder'] as number) < 1)) {
+        throw new Error(`El orden de aparición de ${id} no es válido.`);
+      }
+      for (const flag of optionalFlags) {
+        if (value[flag] !== undefined && typeof value[flag] !== 'boolean') {
+          throw new Error(`El marcador ${flag} de ${id} no es válido.`);
+        }
+      }
+      if (value['hasSearchChest'] === true && type !== 'BUILDING') {
+        throw new Error(`El cofre de ${id} debe estar dentro de un edificio.`);
+      }
+      if (value['isChestSearched'] === true && value['hasSearchChest'] !== true) {
+        throw new Error(`La casilla ${id} no puede tener un cofre buscado si no contiene cofre.`);
+      }
+
+      const parsedConnections = connections.map((connection, connectionIndex) => {
+        if (!isRecord(connection) ||
+          typeof connection['targetZoneId'] !== 'string' ||
+          typeof connection['hasDoor'] !== 'boolean' ||
+          typeof connection['isDoorOpen'] !== 'boolean') {
+          throw new Error(`La conexión ${connectionIndex + 1} de ${id} no es válida.`);
+        }
+        return {
+          targetZoneId: connection['targetZoneId'],
+          hasDoor: connection['hasDoor'],
+          isDoorOpen: connection['isDoorOpen'],
+        };
+      });
+      if (new Set(parsedConnections.map((connection) => connection.targetZoneId)).size !== parsedConnections.length) {
+        throw new Error(`La casilla ${id} contiene conexiones duplicadas.`);
+      }
+
+      return {
+        id,
+        x: x as number,
+        y: y as number,
+        type: type as ZoneType,
+        noiseTokens: noiseTokens as number,
+        hasObjective,
+        isSpawnZone,
+        ...(typeof value['spawnOrder'] === 'number' ? { spawnOrder: value['spawnOrder'] } : {}),
+        ...(typeof value['hasSearchChest'] === 'boolean' ? { hasSearchChest: value['hasSearchChest'] } : {}),
+        ...(typeof value['isChestSearched'] === 'boolean' ? { isChestSearched: value['isChestSearched'] } : {}),
+        ...(typeof value['isRevealed'] === 'boolean' ? { isRevealed: value['isRevealed'] } : {}),
+        ...(typeof value['hasSpawned'] === 'boolean' ? { hasSpawned: value['hasSpawned'] } : {}),
+        connections: parsedConnections,
+      };
+    });
+    return zones;
+  }
+
+  private parseInitialPositions(
+    parsed: Record<string, unknown>,
+    zones: Zone[],
+    survivors: Survivor[],
+    survivorCount: number,
+  ): string[] {
+    const value = parsed['initialSurvivorPositions'];
+    let positions: string[];
+    if (value !== undefined) {
+      if (!Array.isArray(value) || value.length !== survivorCount ||
+        !value.every((zoneId) => typeof zoneId === 'string')) {
+        throw new Error('Debe indicarse una posición válida para cada superviviente.');
+      }
+      positions = [...value] as string[];
+    } else {
+      const defaultStart = zones.find((zone) =>
+        zone.type === 'STREET' && !zone.isSpawnZone,
+      )?.id;
+      const start = parsed['startingZoneId'] ?? survivors[0]?.zoneId ?? defaultStart;
+      if (typeof start !== 'string') {
+        throw new Error('No se pudo determinar una casilla de inicio para la misión.');
+      }
+      positions = Array.from({ length: survivorCount }, () => start);
+      survivors.forEach((survivor, index) => {
+        positions[index] = survivor.zoneId;
+      });
+    }
+
+    const startingZoneId = parsed['startingZoneId'];
+    if (startingZoneId !== undefined &&
+      (typeof startingZoneId !== 'string' || startingZoneId !== positions[0])) {
+      throw new Error('La zona inicial debe coincidir con la posición del primer superviviente.');
+    }
+    const zoneIds = new Set(zones.map((zone) => zone.id));
+    if (positions.some((zoneId) => !zoneIds.has(zoneId))) {
+      throw new Error('Una posición inicial apunta a una casilla inexistente.');
+    }
+    return positions;
+  }
+
+  private filenameFor(name: string): string {
+    const slug = name.trim().toLocaleLowerCase('es-ES')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    return `mision-${slug || 'personalizada'}`;
+  }
+
+  private objectiveForZones(zones: MissionDefinition['zones']): string {
+    const count = zones.filter((zone) => zone.hasObjective).length;
+    return count > 0
+      ? `${count} ${count === 1 ? 'objetivo' : 'objetivos'} + salida`
+      : 'Supervivencia + salida';
+  }
+
+  private toWriteRow(
+    mission: MissionDefinition,
+    userId: string,
+    email: string,
+  ): UserMissionWrite {
+    return {
+      user_id: userId,
+      owner_email: email,
+      mission_key: mission.missionKey,
+      name: mission.name,
+      description: mission.description,
+      is_predefined: mission.isPredefined,
+      survivor_count: mission.survivorCount,
+      grid_size: mission.gridSize,
+      mission_data: {
+        objective: mission.objective,
+        difficulty: mission.difficulty,
+        zones: mission.zones,
+        initialSurvivors: mission.initialSurvivors,
+        startingZoneId: mission.startingZoneId,
+        initialSurvivorPositions: mission.initialSurvivorPositions,
+      },
+    };
+  }
+
+  private fromRow(row: UserMissionRow): MissionDefinition {
+    return {
+      id: row.id,
+      missionKey: row.mission_key,
+      name: row.name,
+      description: row.description,
+      objective: row.mission_data.objective,
+      difficulty: row.mission_data.difficulty,
+      isPredefined: row.is_predefined,
+      ownerEmail: row.owner_email,
+      survivorCount: row.survivor_count,
+      gridSize: row.grid_size,
+      zones: row.mission_data.zones ?? [],
+      initialSurvivors: row.mission_data.initialSurvivors ?? [],
+      startingZoneId: row.mission_data.startingZoneId,
+      initialSurvivorPositions: row.mission_data.initialSurvivorPositions,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private localStorageKey(userId: string): string {
+    return `dead_sector_missions_${userId}`;
+  }
+
+  private readLocalMissions(userId: string): MissionDefinition[] {
+    const raw = localStorage.getItem(this.localStorageKey(userId));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) throw new Error('El catálogo local de misiones está dañado.');
+    return parsed as MissionDefinition[];
+  }
+
+  private writeLocalMissions(userId: string, missions: MissionDefinition[]): void {
+    localStorage.setItem(this.localStorageKey(userId), JSON.stringify(missions));
+  }
+}

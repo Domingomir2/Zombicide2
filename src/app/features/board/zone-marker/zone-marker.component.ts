@@ -7,7 +7,8 @@ type ZoneMarkerType =
   | 'EXIT'
   | 'CHEST_CLOSED'
   | 'CHEST_OPEN'
-  | 'OBJECTIVE';
+  | 'OBJECTIVE'
+  | 'START';
 type ZoneMarkerEdge = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
 
 @Component({
@@ -38,6 +39,7 @@ export class ZoneMarkerComponent {
       case 'CHEST_CLOSED': return 'Cofre de búsqueda cerrado · Buscar disponible';
       case 'CHEST_OPEN': return 'Cofre de búsqueda abierto y vacío';
       case 'OBJECTIVE': return 'Objetivo pendiente';
+      case 'START': return `Posición inicial ${this.spawnOrder() ?? 1}`;
     }
   }
 }

@@ -55,14 +55,42 @@ export class AiDirectorService {
 
   spawnBuildingRooms(roomIds: string[]): void {
     const requestedRoomIds = new Set(roomIds);
-    const connectedRooms = this.state.zones().filter(
+    const zones = this.state.zones();
+    const connectedRooms = zones.filter(
       (zone) => requestedRoomIds.has(zone.id) && zone.type === 'BUILDING',
     );
     if (connectedRooms.length === 0) return;
 
-    const roomsToSpawn = connectedRooms.filter((room) => !room.hasSpawned);
-    const connectedRoomIds = new Set(connectedRooms.map((room) => room.id));
-    const roomIdsToSpawn = new Set(roomsToSpawn.map((room) => room.id));
+    const roomGroups = new Map<string, typeof connectedRooms>();
+    for (const room of connectedRooms) {
+      const key = room.roomGroupId ? `group:${room.roomGroupId}` : `zone:${room.id}`;
+      const group = roomGroups.get(key) ?? [];
+      group.push(room);
+      roomGroups.set(key, group);
+    }
+    const roomsToSpawn = Array.from(roomGroups.values())
+      .map((requestedRooms) => {
+        const room = requestedRooms[0];
+        if (!room) return null;
+        const groupIds = new Set(this.boardService.getLogicalZoneIds(room.id, zones));
+        const members = zones.filter(
+          (zone) => groupIds.has(zone.id) && zone.type === 'BUILDING',
+        );
+        return {
+          room,
+          members,
+          shouldSpawn: members.every((member) => !member.hasSpawned),
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+    const connectedRoomIds = new Set(
+      connectedRooms.flatMap((room) => this.boardService.getLogicalZoneIds(room.id, zones)),
+    );
+    const roomIdsToSpawn = new Set(
+      roomsToSpawn
+        .filter((entry) => entry.shouldSpawn)
+        .flatMap((entry) => entry.members.map((member) => member.id)),
+    );
     this.state.zones.update((zones) =>
       zones.map((zone) =>
         connectedRoomIds.has(zone.id)
@@ -77,16 +105,17 @@ export class AiDirectorService {
 
     const types = this.getSpawnTypes(this.state.dangerLevel());
     let spawnedCount = 0;
-    for (const room of roomsToSpawn) {
+    for (const room of roomsToSpawn.filter((entry) => entry.shouldSpawn)) {
       const type = types[Math.floor(Math.random() * types.length)];
-      if (!this.spawnZombieInZone(room.id, type)) break;
+      if (!this.spawnZombieInZone(room.room.id, type)) break;
       spawnedCount += 1;
     }
 
-    const roomLabel = connectedRooms.length === 1 ? 'habitación' : 'habitaciones';
+    const roomCount = roomsToSpawn.length;
+    const roomLabel = roomCount === 1 ? 'habitación' : 'habitaciones';
     const zombieLabel = spawnedCount === 1 ? 'zombi' : 'zombis';
     this.state.addCombatLog(
-      `¡Puerta abierta! Se revelan ${connectedRooms.length} ${roomLabel} y aparecen ${spawnedCount} ${zombieLabel}.`,
+      `¡Puerta abierta! Se revelan ${roomCount} ${roomLabel} y aparecen ${spawnedCount} ${zombieLabel}.`,
     );
     this.state.markLocalMutation();
   }
@@ -103,7 +132,15 @@ export class AiDirectorService {
 
     const survivorsInZone = this.state
       .survivors()
-      .filter((survivor) => survivor.hp > 0 && survivor.zoneId === zombie.zoneId);
+      .filter(
+        (survivor) =>
+          survivor.hp > 0 &&
+          this.boardService.areSameLogicalZone(
+            survivor.zoneId,
+            zombie.zoneId,
+            this.state.zones(),
+          ),
+      );
     if (survivorsInZone.length > 0) {
       attacks.push({ zoneId: zombie.zoneId, type: zombie.type });
       return;
@@ -117,7 +154,10 @@ export class AiDirectorService {
       );
 
     const targetZoneIds = visibleSurvivors.length > 0
-      ? visibleSurvivors.map((survivor) => survivor.zoneId)
+      ? Array.from(new Set(visibleSurvivors.map(
+          (survivor) =>
+            this.boardService.getLogicalZoneIds(survivor.zoneId, this.state.zones())[0],
+        )))
       : this.getNoisiestZoneIds();
 
     if (targetZoneIds.length === 0) return;
@@ -147,19 +187,28 @@ export class AiDirectorService {
   private async resolveZombieAttacks(attacks: ZombieAttack[]): Promise<void> {
     const attacksByZone = new Map<string, ZombieAttack[]>();
     for (const attack of attacks) {
-      const zoneAttacks = attacksByZone.get(attack.zoneId) ?? [];
+      const logicalZoneId =
+        this.boardService.getLogicalZoneIds(attack.zoneId, this.state.zones())[0] ??
+        attack.zoneId;
+      const zoneAttacks = attacksByZone.get(logicalZoneId) ?? [];
       zoneAttacks.push(attack);
-      attacksByZone.set(attack.zoneId, zoneAttacks);
+      attacksByZone.set(logicalZoneId, zoneAttacks);
     }
 
-    for (const [zoneId, zoneAttacks] of attacksByZone) {
+    for (const [logicalZoneId, zoneAttacks] of attacksByZone) {
       const survivors = this.state.survivors().filter(
-        (survivor) => survivor.hp > 0 && survivor.zoneId === zoneId,
+        (survivor) =>
+          survivor.hp > 0 &&
+          this.boardService.areSameLogicalZone(
+            survivor.zoneId,
+            logicalZoneId,
+            this.state.zones(),
+          ),
       );
       if (survivors.length === 0) continue;
 
       const totalDamage = zoneAttacks.length;
-      const sourceDescription = this.attackSourceDescription(zoneId, zoneAttacks);
+      const sourceDescription = this.attackSourceDescription(logicalZoneId, zoneAttacks);
       if (survivors.length === 1) {
         const survivor = survivors[0];
         this.state.damageSurvivor(survivor.id, totalDamage);
@@ -182,7 +231,7 @@ export class AiDirectorService {
           this.state.markLocalMutation();
         } else {
           await this.state.requestDamageAllocation(
-            zoneId,
+            logicalZoneId,
             totalDamage,
             sourceDescription,
           );
@@ -223,12 +272,19 @@ export class AiDirectorService {
   private getNoisiestZoneIds(): string[] {
     const zones = this.state.zones();
     const livingSurvivors = this.state.survivors().filter((survivor) => survivor.hp > 0);
-    const totalNoiseByZone = zones.map((zone) => ({
-      zoneId: zone.id,
-      totalNoise:
-        zone.noiseTokens +
-        livingSurvivors.filter((survivor) => survivor.zoneId === zone.id).length,
-    }));
+    const totalNoiseByZone = zones.flatMap((zone) => {
+      const logicalZoneIds = this.boardService.getLogicalZoneIds(zone.id, zones);
+      if (zone.id !== logicalZoneIds[0]) return [];
+      const zoneIds = new Set(logicalZoneIds);
+      return [{
+        zoneId: zone.id,
+        totalNoise:
+          zones
+            .filter((member) => zoneIds.has(member.id))
+            .reduce((total, member) => total + member.noiseTokens, 0) +
+          livingSurvivors.filter((survivor) => zoneIds.has(survivor.zoneId)).length,
+      }];
+    });
     const highestNoise = Math.max(
       0,
       ...totalNoiseByZone.map((zone) => zone.totalNoise),

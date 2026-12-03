@@ -131,6 +131,74 @@ export class MissionGeneratorService {
     });
   }
 
+  validateMissionMap(
+    zones: Zone[],
+    startingZoneId: string,
+    initialSurvivorPositions: string[] = [],
+  ): void {
+    const gridSize = Math.sqrt(zones.length);
+    if (
+      !Number.isInteger(gridSize) ||
+      (gridSize !== 6 && gridSize !== 8) ||
+      zones.some(
+        (zone) =>
+          !Number.isInteger(zone.x) ||
+          !Number.isInteger(zone.y) ||
+          zone.x < 0 ||
+          zone.y < 0 ||
+          zone.x >= gridSize ||
+          zone.y >= gridSize,
+      ) ||
+      new Set(zones.map((zone) => `${zone.x},${zone.y}`)).size !== zones.length
+    ) {
+      throw new Error('El mapa debe ser una cuadrícula completa de 6×6 u 8×8.');
+    }
+
+    const zoneById = new Map(zones.map((zone) => [zone.id, zone]));
+    if (zoneById.size !== zones.length) {
+      throw new Error('El mapa contiene identificadores de zona duplicados.');
+    }
+    for (const zone of zones) {
+      for (const connection of zone.connections) {
+        const target = zoneById.get(connection.targetZoneId);
+        const reciprocal = target?.connections.find(
+          (candidate) => candidate.targetZoneId === zone.id,
+        );
+        if (
+          !target ||
+          !reciprocal ||
+          !this.areOrthogonallyAdjacent(zone, target) ||
+          reciprocal.hasDoor !== connection.hasDoor ||
+          reciprocal.isDoorOpen !== connection.isDoorOpen
+        ) {
+          throw new Error('El mapa contiene una conexión entre zonas no válida.');
+        }
+      }
+    }
+
+    const exits = zones.filter((zone) => zone.type === 'EXIT');
+    if (exits.length !== 1) {
+      throw new Error('La misión debe tener exactamente una zona de salida.');
+    }
+    if ([startingZoneId, ...initialSurvivorPositions].includes(exits[0].id)) {
+      throw new Error('La zona inicial y la salida deben ser casillas distintas.');
+    }
+    if (!zones.some(
+      (zone) => zone.type === 'STREET' && zone.id !== startingZoneId && !zone.isSpawnZone,
+    )) {
+      throw new Error('El mapa necesita una calle libre para colocar a los zombis.');
+    }
+    const requiredZoneIds = [
+      startingZoneId,
+      ...initialSurvivorPositions,
+      ...zones
+        .filter((zone) => zone.hasObjective || zone.isSpawnZone)
+        .map((zone) => zone.id),
+      exits[0].id,
+    ];
+    this.validateReachability(zones, requiredZoneIds);
+  }
+
   private validateOptions(options: MissionGenerationOptions): void {
     if (options.gridSize !== 6 && options.gridSize !== 8) {
       throw new Error('El tamaño del tablero debe ser 6 u 8.');

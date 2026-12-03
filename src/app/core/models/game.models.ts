@@ -16,6 +16,7 @@ export interface Mission {
   survivorCount?: number;
   zones?: Zone[];
   startingZoneId?: string;
+  initialSurvivorPositions?: string[];
 }
 
 export interface CombatLogEntry {

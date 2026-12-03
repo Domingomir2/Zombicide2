@@ -71,7 +71,14 @@ Estructura recomendada dentro de `src/app/`:
   1. **Numeración Automática de Spawns (`spawnOrder`):** Recorre todas las zonas marcadas con `isSpawnZone: true` y les asigna correlativamente `spawnOrder = 1, 2, 3...` según su distancia o posición en el tablero.
   2. **Colocación Automática de Cofres (`hasSearchChest`):** Selecciona entre el **60% y el 80%** de las zonas de tipo `BUILDING` (priorizando habitaciones interiores y salas con objetivo, evitando la casilla inicial de los supervivientes) y les asigna `hasSearchChest: true` e `isChestSearched: false`.
   3. **Validación de Jugabilidad (BFS):** Antes de devolver el mapa generado, verifica mediante BFS que exista conexión válida entre la zona inicial de los supervivientes, todos los objetivos (`hasObjective: true`) y la zona `EXIT`.
-
+* **Zonas Agrupadas / Salas Combinadas (`roomGroupId`):**
+  * Dos o más casillas ortogonales adyacentes pueden compartir el mismo identificador **`roomGroupId`** (definido desde el Editor de Misiones).
+  * **Comportamiento Unificado en Todas las Mecánicas:** Todas las casillas que comparten el mismo `roomGroupId` funcionan a efectos de reglas como **una única zona lógica**:
+    1. **Movimiento y Coste de Escape (`BoardService`):** Moverse desde cualquier casilla exterior hacia cualquiera de las celdas del grupo cuesta **1 única acción** (entrando en la celda clicada), y moverse entre celdas del mismo `roomGroupId` es gratuito o innecesario. Para salir de un grupo con zombis, el coste adicional (`+1 acción por zombi`) cuenta **todos los zombis presentes en cualquiera de las celdas del grupo**.
+    2. **Combate y Prioridad de Blancos (`CombatService`):** Al apuntar o atacar cualquier celda del grupo (cuerpo a cuerpo `range: [0, 0]` o a distancia), los objetivos válidos y la prioridad de blancos evalúan conjuntamente a **todos los zombis y supervivientes situados en cualquier celda de ese `roomGroupId`**. La Línea de Visión (LoS) interior alcanza a todo el grupo como una sola habitación.
+    3. **Búsqueda y Cofres (`GameStateService`):** La acción **Buscar** verifica que no haya zombis en **ninguna celda del `roomGroupId`** y puede abrir cualquier cofre cerrado (`hasSearchChest && !isChestSearched`) perteneciente al grupo.
+    4. **Intercambio, Ruido y Spawn de Edificios:** Los supervivientes situados en distintas celdas del mismo `roomGroupId` se consideran en la misma zona para **Intercambiar** objetos y **Repartir Daño**; el ruido total suma las fichas y supervivientes de todo el grupo; y al abrir una puerta hacia cualquier celda del grupo, todo el `roomGroupId` se revela y genera **una única tirada de aparición de zombis** para toda la sala combinada (no una por celda).
+    5. **Renderizado Visual:** En el tablero (`BoardComponent`) y en el editor, las aristas compartidas entre celdas con el mismo `roomGroupId` eliminan el muro divisorio mostrando un contorno continuo de sala unificada.
 
 ### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
 * El jugador controla de **2 a 4 supervivientes**.
@@ -377,6 +384,51 @@ Estructura recomendada dentro de `src/app/`:
   revoke all on function public.delete_player_survivor(text) from public;
   grant execute on function public.delete_player_survivor(text) to authenticated;
   ```
+* **Misiones Personalizadas por Usuario (`user_missions`):**
+  * Las **misiones predefinidas** del sistema (`is_predefined = true`) permanecen en el código fuente del cliente (garantizando el juego 100% local sin conexión) y se asocian automáticamente como copia base en la base de datos la primera vez que un usuario nuevo inicia sesión.
+  * Cada misión en base de datos está vinculada al usuario autenticado (`user_id` y `owner_email`). Las políticas RLS y RPC impiden modificar o eliminar registros marcados con `is_predefined = true`, permitiendo editar únicamente misiones creadas o clonadas por el usuario (`is_predefined = false`).
+  ```sql
+  create table public.user_missions (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id) on delete cascade,
+    owner_email text not null,
+    mission_key text not null,
+    name text not null,
+    description text not null default '',
+    is_predefined boolean not null default false,
+    survivor_count int not null default 4 check (survivor_count between 2 and 6),
+    grid_size int not null default 6,
+    mission_data jsonb not null, -- Contiene zones, initialSurvivors, objectives, etc.
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    unique (user_id, mission_key)
+  );
+
+  alter table public.user_missions enable row level security;
+
+  -- Cada usuario solo lee sus propias misiones
+  create policy user_missions_select_own on public.user_missions
+    for select to authenticated
+    using (user_id = auth.uid());
+
+  -- Solo permite insertar misiones vinculadas al propio usuario
+  create policy user_missions_insert_own on public.user_missions
+    for insert to authenticated
+    with check (user_id = auth.uid());
+
+  -- Solo permite editar misiones propias que NO sean predefinidas
+  create policy user_missions_update_custom_own on public.user_missions
+    for update to authenticated
+    using (user_id = auth.uid() and is_predefined = false)
+    with check (user_id = auth.uid() and is_predefined = false);
+
+  -- Solo permite borrar misiones propias que NO sean predefinidas
+  create policy user_missions_delete_custom_own on public.user_missions
+    for delete to authenticated
+    using (user_id = auth.uid() and is_predefined = false);
+
+  grant select, insert, update, delete on table public.user_missions to authenticated;
+  ```
 
   3. **SQL de la RPC de borrado seguro (añadir en Supabase):**
      ```sql
@@ -588,6 +640,20 @@ export interface PlayerLeaderboardEntry {
   unlockedAchievements: AchievementBadge[];
 }
 
+export interface MissionDefinition {
+  id: string;
+  missionKey: string;
+  name: string;
+  description: string;
+  isPredefined: boolean;
+  ownerEmail?: string;
+  survivorCount: number;
+  gridSize: number;
+  zones: Zone[];
+  initialSurvivors: Survivor[];
+  updatedAt?: string;
+}
+
 export interface Zombie {
   id: string;
   type: ZombieType;
@@ -618,14 +684,15 @@ export interface Zone {
   x: number;
   y: number;
   type: ZoneType;
+  roomGroupId?: string;      // Si varias celdas comparten roomGroupId, actúan como una única zona lógica
   noiseTokens: number;
   hasObjective: boolean;
   isSpawnZone: boolean;
-  spawnOrder?: number;       // Orden numérico de aparición (1, 2, 3...)
-  hasSearchChest?: boolean;  // Indica si la sala tiene un punto de búsqueda/cofre
-  isChestSearched?: boolean; // false = cofre cerrado (buscable), true = cofre abierto (ya saqueado)
-  isRevealed?: boolean;      // Controla la Niebla de Guerra en zonas BUILDING (false = oculto)
-  hasSpawned?: boolean;      // Controla si la habitación ya generó su oleada al abrirse
+  spawnOrder?: number;
+  hasSearchChest?: boolean;
+  isChestSearched?: boolean;
+  isRevealed?: boolean;
+  hasSpawned?: boolean;
   connections: {
     targetZoneId: string;
     hasDoor: boolean;
@@ -764,6 +831,24 @@ export interface SupabaseGameRow {
      * **Sincronización en Sala:** Al elegir una opción, aplicar los datos al `Survivor` correspondiente y sincronizar el estado de la sala (`update_game_state`) para que el resto de jugadores vea su nivel real antes de empezar.
   10. **Barra de Progreso de Experiencia en Panel 01 (`features/hud/`):** En la lista de supervivientes del panel **01 EQUIPO**, añadir debajo o junto a la barra de salud (`health-track`) una barra de experiencia (`xp-track`) que muestre numéricamente `XP actual / XP siguiente nivel` y rellene dinámicamente su ancho y color CSS según el `DangerLevel` actual del superviviente (`BLUE`, `YELLOW`, `ORANGE`, `RED`).
   11. **Modal de Registro Completo de Acciones (`03 Registro`):** En la cabecera del módulo **03 Registro** (que en vista compacta muestra solo las últimas 3 entradas de `state.combatLog()`), añadir un botón **"Ver historial completo"** (o icono de expandir). Al pulsarlo, abrir un modal táctico con scroll que liste **todas las entradas registradas en `state.combatLog()`** ordenadas cronológicamente (con su número de turno `T{{ entry.turn }}` y mensaje), permitiendo filtrar opcionalmente por turno o buscar texto y cerrar el modal fácilmente.
+  12. **Separación de Misiones Predefinidas/Nube y Editor Visual de Misiones (`MissionService` & `MissionEditorComponent`):**
+      * **Modo Local vs. Usuario Autenticado:** En modo local (sin sesión), el juego carga únicamente las **misiones predefinidas** estáticas. Cuando un usuario autenticado entra al Lobby por primera vez (`user_missions` vacío para su `auth.uid()`), `MissionService` siembra automáticamente en Supabase una copia de las misiones predefinidas asociadas a su `user_id` y `email` (`is_predefined = true`).
+      * **Permisos en el Lobby:** En el selector de misiones del Lobby, distinguir visualmente las misiones **[Oficial]** (`isPredefined === true`) de las **[Personalizada]** (`isPredefined === false`). Mostrar el botón **"Editar Misión"** únicamente en las misiones personalizadas (en las oficiales mostrar **"Clonar y Editar"** para crear una copia editable con `isPredefined = false`), además del botón **"Nueva Misión"** (que puede partir de cero o de un mapa generado por `MissionGeneratorService`).
+      * **Agrupación de Zonas (`roomGroupId`) en el Editor y el Motor:** Añadir en `MissionEditorComponent` una herramienta **"Agrupar / Desagrupar Zonas"** que permita seleccionar 2 o más casillas contiguas del mismo tipo y asignarles un `roomGroupId` común (eliminando automáticamente muros interiores entre ellas y mostrando un marco unificado), o desagruparlas. Actualizar `BoardService`, `CombatService`, `AiDirectorService` y `GameStateService` mediante el helper `BoardService.getLogicalZoneIds(zoneId)` para que movimiento, escape, combate, búsqueda, intercambio, reparto de daño, ruido y spawn traten al grupo completo como una sola zona.
+      * **Herramienta Editora de Misiones (`features/mission-editor/`):** Reutilizar el grid visual del tablero y `MissionGeneratorService` para permitir:
+        1. Configurar nombre, descripción, tamaño de cuadrícula (`6x6` / `8x8`) y número de supervivientes (`2–6`).
+        2. **Edición de Casillas, Conexiones y Puertas (`MissionEditorComponent`):**
+           * Pintar/alternar el tipo de cada casilla (`STREET`, `BUILDING`, `EXIT`), marcar **Zonas de Aparición** (auto-numeradas), colocar **Cofres de Búsqueda**, **Objetivos** y **Puntos de Inicio de Supervivientes**.
+           * **Gestión de Aristas (Unir Zonas / Puertas / Muros):** Permitir hacer clic directamente sobre la **arista/borde compartida** entre dos casillas ortogonales adyacentes (Norte, Sur, Este, Oeste) para ciclar o elegir su estado de conexión bidireccional (`connections` en ambas zonas):
+             * **Paso Abierto (`Conectar / Unir zonas`):** Añade la conexión mutua sin puerta (`hasDoor: false, isDoorOpen: true`), permitiendo unir dos habitaciones contiguas en una sala más grande o abrir paso entre calles.
+             * **Puerta Cerrada (`Colocar puerta`):** Añade la conexión con puerta cerrada (`hasDoor: true, isDoorOpen: false`).
+             * **Muro Cerrado (`Quitar puerta / Separar zonas`):** Elimina la conexión de `connections` en ambas casillas, cerrando el paso y quitando cualquier puerta existente en esa arista.
+        3. Validar jugabilidad en tiempo real mediante BFS (`MissionGeneratorService`) antes de permitir guardar en Supabase (`user_missions`) o en `localStorage`.
+        4. **Exportar e Importar Misiones en JSON (`MissionService` & `MissionEditorComponent`):**
+           * **Exportar JSON:** Botón **"Exportar JSON"** en la barra superior del editor que serializa la misión actual (`name`, `description`, `survivorCount`, `gridSize`, `zones`, `initialSurvivors`) limpiando datos privados de cuenta (`user_id`, `owner_email`, `id`) y descarga un archivo `.json` (ej. `mision-sector-personalizado.json`).
+           * **Importar JSON:** Botón **"Importar JSON"** (`<input type="file" accept=".json">`) que lee y valida estrictamente la estructura del archivo subido (tipos de zona, conexiones ortogonales, número de supervivientes y validación BFS mediante `MissionGeneratorService`), fuerza `isPredefined = false` con un nuevo `missionKey` único y carga el mapa directamente en el editor listo para jugar o guardar en la cuenta del usuario.
+
+
 
 ---
 
