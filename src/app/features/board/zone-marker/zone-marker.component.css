@@ -107,6 +107,18 @@ svg {
   animation: objective-beacon 2.2s ease-in-out infinite;
 }
 
+.start {
+  width: 32px;
+  height: 32px;
+  flex-direction: column;
+  border-color: #73c9c4;
+  background: rgba(18, 35, 36, .94);
+  color: #8be2dc;
+}
+
+.start svg { width: 20px; height: 20px; }
+.start b { font: 6px 'IBM Plex Mono', monospace; }
+
 .objective svg { width: 21px; height: 21px; }
 .objective b { font-size: 6px; }
 

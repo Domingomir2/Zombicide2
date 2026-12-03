@@ -650,6 +650,21 @@ export class GameStateService {
           survivors.map((survivor) => ({ ...survivor, zoneId: startingZoneId })),
         );
       }
+    } else if (mission.survivorCount && mission.survivorCount !== DEFAULT_SURVIVOR_IDS.length) {
+      this.survivors.set(
+        createStartingSurvivors(
+          SURVIVOR_CATALOG.slice(0, mission.survivorCount).map((survivor) => survivor.id),
+        ),
+      );
+    }
+    if (mission.initialSurvivorPositions?.length) {
+      const positions = mission.initialSurvivorPositions;
+      this.survivors.update((survivors) =>
+        survivors.map((survivor, index) => ({
+          ...survivor,
+          zoneId: positions[index % positions.length],
+        })),
+      );
     }
     this.status.set('PLAYING');
     this.objectiveCollected.set(

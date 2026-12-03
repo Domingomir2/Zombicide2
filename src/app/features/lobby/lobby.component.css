@@ -191,6 +191,67 @@
   border-color: #d5ef63;
 }
 
+.mission-library {
+  display: grid;
+  gap: 7px;
+  margin-top: 17px;
+}
+
+.mission-library-heading,
+.mission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mission-library-heading > span {
+  color: #a2ad96;
+  font: 9px 'IBM Plex Mono', monospace;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+.mission-row {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #343d34;
+  background: #121713;
+}
+
+.mission-row.selected { border-color: #718067; }
+
+.mission-choice {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #d8ddd7;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mission-choice strong { font: 700 14px 'Barlow Condensed', sans-serif; text-transform: uppercase; }
+.mission-choice small { overflow: hidden; color: #89948a; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.mission-badge { color: #d5ef63; font: 8px 'IBM Plex Mono', monospace; text-transform: uppercase; }
+.mission-badge.custom { color: #82c9c1; }
+.mission-action, .mission-create {
+  min-height: 32px;
+  flex: 0 0 auto;
+  padding: 0 8px;
+  border: 1px solid #505d4d;
+  background: transparent;
+  color: #d8ddd7;
+  font: 8px 'IBM Plex Mono', monospace;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.mission-create { border-color: #d5ef63; color: #d5ef63; }
+.mission-action:disabled { opacity: .4; cursor: not-allowed; }
+
 .lobby-field input:focus {
   border-color: #d5ef63;
 }
@@ -421,6 +482,9 @@
   .survivor-assignments {
     grid-template-columns: 1fr;
   }
+
+  .mission-row { align-items: flex-start; }
+  .mission-action { max-width: 112px; }
 
   .assignment-footer {
     flex-direction: column-reverse;

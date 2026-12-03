@@ -377,6 +377,51 @@ Estructura recomendada dentro de `src/app/`:
   revoke all on function public.delete_player_survivor(text) from public;
   grant execute on function public.delete_player_survivor(text) to authenticated;
   ```
+* **Misiones Personalizadas por Usuario (`user_missions`):**
+  * Las **misiones predefinidas** del sistema (`is_predefined = true`) permanecen en el código fuente del cliente (garantizando el juego 100% local sin conexión) y se asocian automáticamente como copia base en la base de datos la primera vez que un usuario nuevo inicia sesión.
+  * Cada misión en base de datos está vinculada al usuario autenticado (`user_id` y `owner_email`). Las políticas RLS y RPC impiden modificar o eliminar registros marcados con `is_predefined = true`, permitiendo editar únicamente misiones creadas o clonadas por el usuario (`is_predefined = false`).
+  ```sql
+  create table public.user_missions (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id) on delete cascade,
+    owner_email text not null,
+    mission_key text not null,
+    name text not null,
+    description text not null default '',
+    is_predefined boolean not null default false,
+    survivor_count int not null default 4 check (survivor_count between 2 and 6),
+    grid_size int not null default 6,
+    mission_data jsonb not null, -- Contiene zones, initialSurvivors, objectives, etc.
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    unique (user_id, mission_key)
+  );
+
+  alter table public.user_missions enable row level security;
+
+  -- Cada usuario solo lee sus propias misiones
+  create policy user_missions_select_own on public.user_missions
+    for select to authenticated
+    using (user_id = auth.uid());
+
+  -- Solo permite insertar misiones vinculadas al propio usuario
+  create policy user_missions_insert_own on public.user_missions
+    for insert to authenticated
+    with check (user_id = auth.uid());
+
+  -- Solo permite editar misiones propias que NO sean predefinidas
+  create policy user_missions_update_custom_own on public.user_missions
+    for update to authenticated
+    using (user_id = auth.uid() and is_predefined = false)
+    with check (user_id = auth.uid() and is_predefined = false);
+
+  -- Solo permite borrar misiones propias que NO sean predefinidas
+  create policy user_missions_delete_custom_own on public.user_missions
+    for delete to authenticated
+    using (user_id = auth.uid() and is_predefined = false);
+
+  grant select, insert, update, delete on table public.user_missions to authenticated;
+  ```
 
   3. **SQL de la RPC de borrado seguro (añadir en Supabase):**
      ```sql
@@ -588,6 +633,20 @@ export interface PlayerLeaderboardEntry {
   unlockedAchievements: AchievementBadge[];
 }
 
+export interface MissionDefinition {
+  id: string;
+  missionKey: string;
+  name: string;
+  description: string;
+  isPredefined: boolean;
+  ownerEmail?: string;
+  survivorCount: number;
+  gridSize: number;
+  zones: Zone[];
+  initialSurvivors: Survivor[];
+  updatedAt?: string;
+}
+
 export interface Zombie {
   id: string;
   type: ZombieType;
@@ -764,6 +823,14 @@ export interface SupabaseGameRow {
      * **Sincronización en Sala:** Al elegir una opción, aplicar los datos al `Survivor` correspondiente y sincronizar el estado de la sala (`update_game_state`) para que el resto de jugadores vea su nivel real antes de empezar.
   10. **Barra de Progreso de Experiencia en Panel 01 (`features/hud/`):** En la lista de supervivientes del panel **01 EQUIPO**, añadir debajo o junto a la barra de salud (`health-track`) una barra de experiencia (`xp-track`) que muestre numéricamente `XP actual / XP siguiente nivel` y rellene dinámicamente su ancho y color CSS según el `DangerLevel` actual del superviviente (`BLUE`, `YELLOW`, `ORANGE`, `RED`).
   11. **Modal de Registro Completo de Acciones (`03 Registro`):** En la cabecera del módulo **03 Registro** (que en vista compacta muestra solo las últimas 3 entradas de `state.combatLog()`), añadir un botón **"Ver historial completo"** (o icono de expandir). Al pulsarlo, abrir un modal táctico con scroll que liste **todas las entradas registradas en `state.combatLog()`** ordenadas cronológicamente (con su número de turno `T{{ entry.turn }}` y mensaje), permitiendo filtrar opcionalmente por turno o buscar texto y cerrar el modal fácilmente.
+  12. **Separación de Misiones Predefinidas/Nube y Editor Visual de Misiones (`MissionService` & `MissionEditorComponent`):**
+      * **Modo Local vs. Usuario Autenticado:** En modo local (sin sesión), el juego carga únicamente las **misiones predefinidas** estáticas. Cuando un usuario autenticado entra al Lobby por primera vez (`user_missions` vacío para su `auth.uid()`), `MissionService` siembra automáticamente en Supabase una copia de las misiones predefinidas asociadas a su `user_id` y `email` (`is_predefined = true`).
+      * **Permisos en el Lobby:** En el selector de misiones del Lobby, distinguir visualmente las misiones **[Oficial]** (`isPredefined === true`) de las **[Personalizada]** (`isPredefined === false`). Mostrar el botón **"Editar Misión"** únicamente en las misiones personalizadas (en las oficiales mostrar **"Clonar y Editar"** para crear una copia editable con `isPredefined = false`), además del botón **"Nueva Misión"** (que puede partir de cero o de un mapa generado por `MissionGeneratorService`).
+      * **Herramienta Editora de Misiones (`features/mission-editor/`):** Reutilizar el grid visual del tablero y `MissionGeneratorService` para permitir:
+        1. Configurar nombre, descripción, tamaño de cuadrícula (`6x6` / `8x8`) y número de supervivientes (`2–6`).
+        2. Pintar/alternar el tipo de cada casilla (`STREET`, `BUILDING`, `EXIT`), colocar/quitar **Puertas** en las aristas, marcar **Zonas de Aparición** (auto-numeradas), colocar **Cofres de Búsqueda**, **Objetivos** y **Puntos de Inicio de Supervivientes**.
+        3. Validar jugabilidad en tiempo real mediante BFS (`MissionGeneratorService`) antes de permitir guardar en Supabase (`user_missions`) o en `localStorage`.
+
 
 ---
 
