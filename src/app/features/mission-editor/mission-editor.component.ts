@@ -22,6 +22,7 @@ type ConnectionState = 'open' | 'door' | 'wall';
 export class MissionEditorComponent implements OnInit {
   readonly mission = input<MissionDefinition | null>(null);
   readonly saved = output<MissionDefinition>();
+  readonly deleted = output<void>();
   readonly cancelled = output<void>();
   protected readonly tools: EditorTool[] = ['STREET', 'BUILDING', 'EXIT', 'SPAWN', 'CHEST', 'OBJECTIVE', 'START', 'GROUP', 'UNGROUP'];
   protected readonly edges: Edge[] = ['RIGHT', 'BOTTOM'];
@@ -277,6 +278,35 @@ export class MissionEditorComponent implements OnInit {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected async deleteMission(): Promise<void> {
+    const mission = this.mission();
+    if (!mission || !this.canDeleteMission() || this.busy()) return;
+    if (!globalThis.confirm(`¿Eliminar la misión "${mission.name}"? Esta acción no se puede deshacer.`)) {
+      return;
+    }
+
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      await this.missions.deleteCustomMission(mission.id);
+      this.deleted.emit();
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'No se pudo eliminar la misión.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected canDeleteMission(): boolean {
+    const mission = this.mission();
+    return Boolean(
+      mission &&
+      !mission.isPredefined &&
+      mission.id &&
+      mission.missionKey,
+    );
   }
 
   protected generateBase(): void {
