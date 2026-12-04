@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal, viewChild } from '@angular/core';
 import { LobbyComponent } from './features/lobby/lobby.component';
 import { BoardComponent } from './features/board/board.component';
 import { GameHeaderComponent } from './features/hud/game-header/game-header.component';
@@ -27,6 +27,7 @@ import { SupabaseSyncService } from './core/services/supabase-sync.service';
 export class App {
   readonly state = inject(GameStateService);
   readonly supabaseSync = inject(SupabaseSyncService);
+  readonly boardComponent = viewChild(BoardComponent);
   readonly boardZoom = signal(100);
   readonly lobbyOpen = signal(true);
   readonly fullLogModalOpen = signal(false);
@@ -39,6 +40,12 @@ export class App {
 
   setBoardZoom(delta: number): void {
     this.boardZoom.update((zoom) => Math.min(200, Math.max(60, zoom + delta)));
+  }
+
+  setBoardCellOpacity(event: Event): void {
+    if (event.target instanceof HTMLInputElement) {
+      this.boardComponent()?.setCellOpacity(event.target.valueAsNumber);
+    }
   }
 
   onBoardWheel(event: WheelEvent): void {

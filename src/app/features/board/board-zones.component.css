@@ -27,17 +27,6 @@
     #30352f;
 }
 
-.zone.image-background-zone {
-  background: rgba(36, 41, 37, .58);
-}
-
-.zone.building.image-background-zone {
-  background:
-    repeating-linear-gradient(90deg, transparent 0 16px, rgba(0,0,0,.14) 16px 17px),
-    repeating-linear-gradient(0deg, transparent 0 16px, rgba(0,0,0,.14) 16px 17px),
-    rgba(48, 53, 47, .58);
-}
-
 .fog-overlay {
   position: absolute;
   z-index: 8;
@@ -111,7 +100,7 @@
 
 .zone.spawn { box-shadow: inset 0 0 0 3px rgba(240,91,67,.22); }
 .zone.objective { background: radial-gradient(circle at 50% 50%, rgba(213,239,99,.16), transparent 22px), #242925; }
-.zone.objective.image-background-zone {
-  background: radial-gradient(circle at 50% 50%, rgba(213,239,99,.16), transparent 22px), rgba(36,41,37,.58);
-}
+.zone.tactical-opacity-zone { background-color: rgba(36,41,37,var(--cell-bg-opacity,.85)); }
+.zone.building.tactical-opacity-zone { background-color: rgba(48,53,47,var(--cell-bg-opacity,.85)); }
+.zone.exit.tactical-opacity-zone { background-color: rgba(35,41,32,var(--cell-bg-opacity,.85)); }
 .zone.active-zone { border-color: #d5ef63; filter: brightness(1.12); }

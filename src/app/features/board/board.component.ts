@@ -1,4 +1,4 @@
-import { Component, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { CombatService } from '../../core/services/combat.service';
 import type { Zone } from '../../core/models/board.models';
 import { ZOMBIE_CATALOG } from '../../core/models/entity.models';
@@ -32,6 +32,7 @@ const ZOMBIE_TYPE_ORDER: ZombieType[] = [
   'FATTY',
   'ABOMINATION',
 ];
+const CELL_OPACITY_STORAGE_KEY = 'dead_sector_board_cell_opacity';
 
 @Component({
   selector: 'app-board',
@@ -53,7 +54,15 @@ export class BoardComponent {
   protected readonly combat = inject(CombatService);
   protected readonly inspectedZombieGroupKey = signal<InspectedZombieGroup | null>(null);
   readonly zoom = input(1);
+  readonly cellOpacity = signal(this.initialCellOpacity());
+  readonly cellOpacityPercent = computed(() => Math.round(this.cellOpacity() * 100));
   readonly survivorSelected = output<string>();
+
+  setCellOpacity(value: number): void {
+    const opacity = this.normalizeCellOpacity(value);
+    this.cellOpacity.set(opacity);
+    localStorage.setItem(CELL_OPACITY_STORAGE_KEY, String(opacity));
+  }
 
   protected survivorsInZone(zoneId: string): Survivor[] {
     return this.state
@@ -277,9 +286,30 @@ export class BoardComponent {
     return zone.type === 'BUILDING' && zone.isRevealed !== true;
   }
 
+  protected hasAdjustableCellBackground(zone: Zone): boolean {
+    return !this.isZoneUnrevealed(zone) &&
+      (zone.type === 'STREET' || zone.type === 'BUILDING' || zone.type === 'EXIT');
+  }
+
   protected isValidMovementZone(zoneId: string): boolean {
     return this.state.canControlActiveSurvivor() &&
       this.state.validMovementZoneIds().includes(zoneId);
+  }
+
+  private initialCellOpacity(): number {
+    const savedValue = localStorage.getItem(CELL_OPACITY_STORAGE_KEY);
+    if (savedValue !== null) {
+      const savedOpacity = Number(savedValue);
+      if (Number.isFinite(savedOpacity)) return this.normalizeCellOpacity(savedOpacity);
+      localStorage.removeItem(CELL_OPACITY_STORAGE_KEY);
+    }
+
+    return this.state.mission()?.boardBackgroundImage ? 0.35 : 0.85;
+  }
+
+  private normalizeCellOpacity(value: number): number {
+    if (!Number.isFinite(value)) throw new RangeError('La opacidad de casillas no es válida.');
+    return Math.min(0.9, Math.max(0.05, Math.round(value * 20) / 20));
   }
 
   protected isUnaffordableMovementZone(zoneId: string): boolean {

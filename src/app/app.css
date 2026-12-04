@@ -96,6 +96,25 @@
   font-size: 9px;
 }
 
+.board-opacity-control {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.board-opacity-control input {
+  width: 76px;
+  accent-color: var(--acid);
+  cursor: pointer;
+}
+
+.board-opacity-control output {
+  min-width: 28px;
+  color: var(--acid);
+  text-align: right;
+}
+
 .board-viewport {
   min-width: 0;
   min-height: 0;
