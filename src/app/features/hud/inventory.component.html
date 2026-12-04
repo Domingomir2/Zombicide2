@@ -11,7 +11,7 @@
         <div>
           <span>
             @if (state.isFreeInventoryReorg() || pendingWeapon()) {
-              Gestión de equipo / búsqueda
+              Gestión de equipo / objeto encontrado
             } @else {
               Gestión de equipo / 1 acción
             }
@@ -22,12 +22,12 @@
       </header>
 
       @if (state.isFreeInventoryReorg() || pendingWeapon()) {
-        <p class="inventory-free-notice">Reorganización gratuita por búsqueda (0 acciones)</p>
+        <p class="inventory-free-notice">Reorganización gratuita (0 acciones)</p>
       }
 
       <p class="inventory-help">
         @if (pendingWeapon()) {
-          El arma encontrada está temporalmente fuera de los huecos. Asígnala intercambiando espacios o descártala; esta gestión forma parte de la búsqueda.
+          El objeto encontrado está temporalmente fuera de los huecos. Asígnalo intercambiando espacios o descártalo.
         } @else if (state.isFreeInventoryReorg()) {
           El objeto encontrado ya está en tu inventario. Puedes reorganizarlo o descartar objetos antes de continuar, sin gastar acciones.
         } @else {
@@ -99,7 +99,7 @@
         </button>
         <div>
           @if (state.isFreeInventoryReorg() || pendingWeapon()) {
-            <button type="button" class="cancel-button" (click)="undoPendingSearch()">Deshacer búsqueda</button>
+            <button type="button" class="cancel-button" (click)="undoPendingSearch()">Deshacer acción</button>
           } @else {
             <button type="button" class="cancel-button" (click)="requestClose()">Cancelar</button>
           }

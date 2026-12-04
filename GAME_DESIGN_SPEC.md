@@ -49,7 +49,12 @@ Estructura recomendada dentro de `src/app/`:
 
 ### 3.1. El Tablero (Zonas) y Restricciones Espaciales
 * Tablero basado en una cuadrícula de **Zonas** (ej. 6x6 o 9x9 dividido en módulos de 3x3).
-* **Tipos de Zona:** Calle (`STREET`), Edificio (`BUILDING`), Puerta (`DOOR` - cerrada/abierta), Punto de Aparición (`SPAWN_ZONE`), Objetivo (`OBJECTIVE`), Salida (`EXIT`).
+* **Tipos de Zona:** Calle (`STREET`), Edificio (`BUILDING`), Salida (`EXIT`), Inaccesible / Vacío (`VOID`).
+* **Zonas Inaccesibles (`VOID`):**
+  * Representan huecos estructurales fuera del área jugable (útil para tableros en L, T o pasillos irregulares en cuadrículas `6×6` o `9×9`).
+  * **Renderizado Visual:** Se muestran con **fondo negro sólido** (`#050505`), sin cuadrícula interior, sin marcadores de cofre/spawn/objetivo ni niebla de guerra, y no son seleccionables ni clicables durante la partida.
+  * **Muro Perimetral Automático:** Toda arista compartida entre una zona jugable (`STREET`, `BUILDING`, `EXIT`) y una casilla `VOID` actúa automáticamente como un **muro infranqueable** (no puede tener puertas, bloquea por completo el movimiento, la Línea de Visión y el pathfinding BFS de supervivientes y zombis).
+  * **Sin Generación ni Entidades:** Nunca se generan zombis (`Spawn`), cofres, objetivos ni supervivientes dentro de una zona `VOID`.
 * **Movimiento y Ataque Ortogonal Estricto:** Todas las adyacencias, cálculos de distancia, movimientos y ataques (tanto cuerpo a cuerpo como a distancia) son **estrictamente ortogonales** (Norte, Sur, Este, Oeste). **Está prohibido moverse o atacar en diagonal.**
 * **Línea de Visión (LoS):** En calles es infinita en línea recta ortogonal; dentro de edificios solo alcanza a la zona adyacente ortogonal si hay una puerta abierta.
 * **Niebla de Guerra y Revelación de Edificios / Habitaciones (`Fog of War`):**
@@ -75,8 +80,9 @@ Estructura recomendada dentro de `src/app/`:
   * Dos o más casillas ortogonales adyacentes pueden compartir el mismo identificador **`roomGroupId`** (definido desde el Editor de Misiones).
   * **Comportamiento Unificado en Todas las Mecánicas:** Todas las casillas que comparten el mismo `roomGroupId` funcionan a efectos de reglas como **una única zona lógica**:
     1. **Movimiento y Coste de Escape (`BoardService`):** Moverse desde cualquier casilla exterior hacia cualquiera de las celdas del grupo cuesta **1 única acción** (entrando en la celda clicada), y moverse entre celdas del mismo `roomGroupId` es gratuito o innecesario. Para salir de un grupo con zombis, el coste adicional (`+1 acción por zombi`) cuenta **todos los zombis presentes en cualquiera de las celdas del grupo**.
-    2. **Combate, Alcance y Línea de Visión (`BoardService` y `CombatService`):**
-       * **Cálculo de Rango y LoS entre Grupos Lógicos:** Para determinar si un ataque a distancia puede alcanzar una celda objetivo, `BoardService.getValidAttackZones()` debe evaluar **todas las combinaciones `(celdaOrigen ∈ grupoAtacante) × (celdaDestino ∈ grupoObjetivo)`**. Si al menos un par de celdas cumple el rango ortogonal `[min, max]` y la Línea de Visión (LoS) (por ejemplo, una puerta abierta conecta cualquier celda del grupo origen con cualquier celda del grupo destino), **todas las celdas de ese `roomGroupId` destino se marcan como válidas y atacables** sin obligar al jugador a mover su ficha a la sub-celda exacta del borde.
+    2. **Combate, Alcance por Zona Lógica y Línea de Visión (`BoardService` y `CombatService`):**
+       * **Distancia medida en Zonas Lógicas (no en celdas individuales):** En el cálculo de alcance a distancia (`range: [min, max]`) y Línea de Visión (LoS), **cada agrupación `roomGroupId` cuenta como 1 única zona de distancia** (coste de salto `0` entre celdas del mismo `roomGroupId`, y coste `1` al cruzar a una zona lógica adyacente distinta). Por ejemplo, si un superviviente está en un extremo de una calle/sala agrupada de 3 celdas y apunta a la habitación contigua a través de una puerta abierta, la distancia lógica es **1 zona** (válida para un arma de `range: [1, 1]`), aunque haya 3 celdas físicas de separación.
+       * **Expansión de Origen y Destino:** `BoardService.getValidAttackZones()` evalúa todas las celdas del grupo del atacante (`originCells = getLogicalZoneIds(attackerZoneId)`) avanzando en línea recta ortogonal (Norte, Sur, Este, Oeste) y contando `+1` de distancia únicamente cuando cruza de una zona lógica (`roomGroupId ?? id`) a otra diferente (siempre que no haya puertas cerradas, muros ni casillas `VOID`). Si cualquier celda de una agrupación destino es alcanzada dentro de `[min, max]`, **todas las celdas de ese `roomGroupId` destino se marcan como válidas y atacables**.
        * **Prioridad de Blancos Unificada:** Al hacer clic en cualquier celda de un grupo válido, los objetivos y la prioridad de blancos evalúan conjuntamente a **todos los zombis y supervivientes situados en cualquier celda de ese `roomGroupId`**.
     3. **Búsqueda y Cofres (`GameStateService`):** La acción **Buscar** verifica que no haya zombis en **ninguna celda del `roomGroupId`** y puede abrir cualquier cofre cerrado (`hasSearchChest && !isChestSearched`) perteneciente al grupo.
     4. **Movimiento de Zombis (Pathfinding por Zona Lógica), Intercambio, Ruido y Spawn:**
@@ -86,7 +92,29 @@ Estructura recomendada dentro de `src/app/`:
     * **Imagen de Fondo Personalizada del Tablero (`boardBackgroundImage`):**
   * Desde el **Editor de Misiones**, el creador puede seleccionar una imagen de su ordenador local (`<input type="file" accept="image/*">`, como losetas reales de Zombicide) para usarla como **fondo visual del tablero completo**.
   * **Optimización y Sincronización Multijugador:** Al cargar la imagen local en el navegador, se redimensiona y comprime automáticamente mediante `<canvas>` (máximo `1200×1200 px`, formato `image/webp` o `image/jpeg` calidad `0.78`, asegurando un peso ligero `< 250 KB`) generando un `Data URL` portable (o subiéndola a Supabase Storage si está configurado).
-  * **Transparencia Táctica de Zonas:** Cuando `boardBackgroundImage` está presente, `BoardComponent` renderiza esa imagen ajustada a la cuadrícula (`background-size: 100% 100%`) y vuelve semitransparentes los fondos base de las casillas `STREET` y `BUILDING` reveladas para que se vea el arte del mapa debajo, manteniendo nítidos los muros, puertas, niebla de guerra (en edificios aún cerrados), marcadores SVG, supervivientes y zombis. Al viajar dentro de `MissionDefinition` y `PersistedGameState`, **todos los clientes conectados a la sala ven el mismo fondo automáticamente**.
+  * **Transparencia Táctica de Zonas y Opacidad Regulable en Partida (`cellOpacity`):** Cuando `boardBackgroundImage` está presente, `BoardComponent` renderiza esa imagen ajustada a la cuadrícula (`background-size: 100% 100%`) y aplica una opacidad regulable (`--cell-bg-opacity`, por defecto `0.35`, ajustable entre `0.05` y `0.90`) sobre el fondo de las casillas `STREET`, `BUILDING` reveladas y `EXIT` mediante un control deslizante integrado en la barra del tablero (persistido en `localStorage` bajo `dead_sector_board_cell_opacity`). Esto permite a cada jugador regular a su gusto cuánto se ve la ilustración del mapa debajo sin afectar la opacidad de la **Niebla de Guerra** (`!isRevealed`), los muros, las puertas, los marcadores SVG ni las fichas.
+* **Sistema de Objetivos Narrativos, Recompensas y Códigos de Color (`RED` / `BLUE` / `GREEN`):**
+  * **Definición Personalizada de Cada Objetivo (`MissionObjectiveConfig`):** En el Editor de Misiones, cada ficha de objetivo colocada en el tablero puede configurarse individualmente con:
+    * **Nombre e Icono Narrativo (`objectiveLabel` / `objectiveIcon`):** Texto libre definido por el creador de la misión (ej. *"Vial de Suero"*, *"Saco de Arroz"*, *"Provisiones Médicas"*, *"Control Remoto"*, *"Batería de Radio"*).
+    * **Experiencia Otorgada (`objectiveXpReward`):** Cantidad configurable de XP que recibe el superviviente al recogerlo (por defecto `5 XP`, configurable de `0` a `25 XP`).
+    * **Recompensa de Carta / Objeto Especial (`objectiveRewardItemId`):** Opcionalmente, el objetivo puede otorgar directamente al inventario del superviviente (abriendo reorganización gratuita si está lleno) una carta concreta del mazo o del arsenal especial de alto nivel (**Cartas Ultrarrojas / Clásicas de Zombicide**):
+      * *Cóctel Molotov* (`molotov` — elimina a todos los zombis de una zona, incluida la Abominación).
+      * *Bilis de Dragón* (`dragon_bile` — combinable con antorcha para fuego continuo).
+      * *Escopeta Recortada / Ma's Shotgun* (`ultrared_shotgun` — arma ultrarroja devastadora).
+      * *Rifle de Francotirador / Winchester M1* (`ultrared_sniper` — alcance largo, precisión `2+`, daño `2`).
+      * *Motosierra / Katana Doble* (`ultrared_melee` — múltiples dados cuerpo a cuerpo de daño `2`).
+      * O cualquier arma/provisiones definidas en el catálogo de equipo.
+    * **Requisito de Victoria (`countsTowardVictory`):** Indica si este objetivo es obligatorio para completar la misión (por defecto `true`).
+  * **Sorteo Aleatorio de Objetivo Verde y Azul al Iniciar Partida (`randomizeColoredObjectives`):**
+    * Todos los objetivos del mapa se muestran inicialmente boca abajo como **fichas rojas estándar** (ocultando su color real hasta ser recogidos).
+    * En el Editor de Misiones se puede activar la regla **"Sortear 1 Objetivo Azul y 1 Objetivo Verde al azar entre los objetivos rojos"**: al iniciar la partida en `GameStateService`, el motor toma todos los objetivos con `objectiveColor === 'RED'` y asigna aleatoriamente `'BLUE'` a uno de ellos y `'GREEN'` a otro (si hay suficientes objetivos rojos).
+    * Al recoger el objetivo **Azul (`'BLUE'`)**, se activa globalmente `unlockedColors.BLUE = true` (desbloqueando Puertas Azules y activando Zonas de Aparición Azules); al recoger el **Verde (`'GREEN'`)**, se activa `unlockedColors.GREEN = true` (desbloqueando Puertas Verdes y Zonas de Aparición Verdes).
+  * **Puertas e Interruptores por Color:** Las puertas `'BLUE'` / `'GREEN'` no pueden abrirse hasta que `unlockedColors[color]` sea `true` (activado por su objetivo oculto o mediante un **Interruptor Azul/Verde** `switchColor` en el mapa).
+  * **Condición de Victoria Dinámica (`MissionVictoryRules`):** Una misión se declara en **`VICTORY`** cuando se cumplen todas las condiciones configuradas en el editor:
+    1. Se han recogido todos los objetivos obligatorios (`countsTowardVictory !== false`) y activado los interruptores requeridos (si la misión exige activar interruptores).
+    2. Si `requireAllSurvivorsAtExit` está activo (por defecto `true`), todos los supervivientes vivos se encuentran dentro de la zona `EXIT` (o la victoria se declara al instante al recoger el último objetivo si `requireAllSurvivorsAtExit === false`).
+
+
 
 
 ### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
@@ -513,7 +541,7 @@ Copilot debe usar estas interfaces como base estricta:
 ```typescript
 export type DangerLevel = 'BLUE' | 'YELLOW' | 'ORANGE' | 'RED';
 export type ZombieType = 'WALKER' | 'RUNNER' | 'FATTY' | 'ABOMINATION';
-export type ZoneType = 'STREET' | 'BUILDING' | 'EXIT';
+export type ZoneType = 'STREET' | 'BUILDING' | 'EXIT' | 'VOID';
 
 export interface Weapon {
   id: string;
@@ -662,7 +690,8 @@ export interface MissionDefinition {
   ownerEmail?: string;
   survivorCount: number;
   gridSize: number;
-  boardBackgroundImage?: string; // Data URL comprimido (WebP/JPEG) o URL pública del fondo del tablero
+  boardBackgroundImage?: string;
+  victoryRules?: MissionVictoryRules;
   zones: Zone[];
   initialSurvivors: Survivor[];
   updatedAt?: string;
@@ -693,16 +722,38 @@ export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
   ABOMINATION: { type: 'ABOMINATION', name: 'Abominación', maxHp: 3, actionsPerTurn: 1, minDamageRequired: 3, xpReward: 5, description: 'Monstruo imparable. Requiere daño 3 o Molotov.' }
 };
 
+export type TacticalColor = 'RED' | 'BLUE' | 'GREEN';
+
+export interface ZoneObjectiveConfig {
+  label: string;                // ej. "Vial de Suero", "Arroz", "Provisiones", "Control Remoto"
+  icon?: string;                // ej. "🧪", "🍚", "📦", "🎛️", "🎯"
+  color: TacticalColor;         // 'RED' estándar, 'BLUE' o 'GREEN'
+  xpReward: number;             // XP configurable (ej. 5)
+  rewardWeaponId?: string;      // ID de arma/carta especial opcional (ej. 'molotov', 'ultrared_shotgun')
+  countsTowardVictory: boolean; // Si es necesario recogerlo para ganar la misión
+}
+
+export interface MissionVictoryRules {
+  collectAllObjectives: boolean;       // Por defecto true
+  activateAllSwitches?: boolean;       // Opcional: exigir accionar interruptores del mapa
+  requireAllSurvivorsAtExit: boolean;  // Por defecto true (llegar todos a EXIT tras objetivos)
+  randomizeBlueAndGreenObjectives?: boolean; // Sortea 1 Azul y 1 Verde al azar entre los objetivos rojos al iniciar
+}
+
 export interface Zone {
   id: string;
   x: number;
   y: number;
   type: ZoneType;
-  roomGroupId?: string;      // Si varias celdas comparten roomGroupId, actúan como una única zona lógica
+  roomGroupId?: string;
   noiseTokens: number;
   hasObjective: boolean;
+  objectiveConfig?: ZoneObjectiveConfig; // Configuración detallada del objetivo en esta casilla
   isSpawnZone: boolean;
   spawnOrder?: number;
+  spawnColor?: TacticalColor;
+  switchColor?: 'BLUE' | 'GREEN';
+  switchActivated?: boolean;
   hasSearchChest?: boolean;
   isChestSearched?: boolean;
   isRevealed?: boolean;
@@ -711,9 +762,11 @@ export interface Zone {
     targetZoneId: string;
     hasDoor: boolean;
     isDoorOpen: boolean;
+    doorColor?: TacticalColor;
   }[];
 }
 
+// Añadir en GameSnapshot:
 export interface GameSnapshot {
   survivors: Survivor[];
   zombies: Zombie[];
@@ -721,7 +774,11 @@ export interface GameSnapshot {
   equipmentDeck: Weapon[];
   combatLog: string[];
   actionDescription: string;
-  boardBackgroundImage?: string; // Se sincroniza con todos los jugadores de la sala
+  boardBackgroundImage?: string;
+  unlockedColors: {
+    BLUE: boolean;
+    GREEN: boolean;
+  };
 }
 
 export interface PlayerAssignment {
@@ -784,7 +841,11 @@ export interface SupabaseGameRow {
     * Actualizar `AiDirectorService` para procesar los `SPAWN_ZONE` ordenados ascendentemente por `spawnOrder`.
     * Actualizar `GameStateService.search()` para exigir `zone.hasSearchChest && !zone.isChestSearched` y marcar `isChestSearched = true` al buscar (cambiando el icono de cofre cerrado a cofre abierto, y revertible con *Deshacer*).
     * **Generador de Misiones Aleatorias (`MissionGeneratorService` y `LobbyComponent`):** Implementar un generador de misiones parametrizable (tamaño **`3×3`, `6×6`, `8×8` o `9×9`**, dificultad/cantidad de spawns `2-6`, número de objetivos `1-6` y número de supervivientes `2-6`) que coloque automáticamente edificios con puertas perimetrales/interiores, cofres cerrados, zonas de aparición numeradas y salida. Añadir en el selector de **Misión** del Lobby la opción **"🎲 Misión Aleatoria (Generada)"** para crear partidas infinitas.
-
+* **Zoom Real de Tablero y Scroll Bidireccional (`BoardComponent`):**
+  * El contenedor de scroll (`.board-viewport`) debe tener `display: flex; overflow: auto; width: 100%; height: 100%;` **sin `justify-content: center` ni `align-items: center`** (para no recortar los bordes izquierdo y superior al hacer zoom).
+  * El tablero interior (`.board-grid`) debe usar `margin: auto; width: max-content; height: max-content;` y calcular el tamaño en píxeles de cada celda multiplicando una base (ej. `96px`) por el factor de zoom actual (`--cell-size: calc(96px * var(--board-zoom, 1))`), aplicando `grid-template-columns: repeat(var(--grid-size), var(--cell-size))` y `grid-template-rows: repeat(var(--grid-size), var(--cell-size))`.
+  * De esta forma, al pulsar **Zoom +** o **Zoom -**, crece o se reduce el tamaño físico completo del tablero (incluyendo la imagen de fondo `boardBackgroundImage`, las casillas, puertas, zombis y supervivientes) y los scrollbars horizontal y vertical permiten desplazarse libremente por las 4 esquinas.
+  * **Control de Opacidad de Casillas en Partida (`BoardComponent`):** Añadir en la barra de controles del tablero (junto a los botones de Zoom `+` / `-`, visible especialmente cuando exista `boardBackgroundImage` o de forma permanente) un slider compacto **"Opacidad Mapa"** (`0.05` a `0.90`, paso `0.05`) vinculado a la variable CSS `--cell-bg-opacity` y guardado en `localStorage` (`dead_sector_board_cell_opacity`), modificando únicamente la transparencia del fondo (`rgba(...)`) de las casillas reveladas y nunca la de los personajes, iconos o niebla de guerra.
 
 
 ### Fase 3: Sistema de Combate y Búsqueda
@@ -854,7 +915,7 @@ export interface SupabaseGameRow {
       * **Herramienta Editora de Misiones (`features/mission-editor/`):** Reutilizar el grid visual del tablero y `MissionGeneratorService` para permitir:
         1. Configurar nombre, descripción, tamaño de cuadrícula (**`3×3`, `6×6`, `8×8` o `9×9`**) y número de supervivientes (`2–6`).
         2. **Edición de Casillas, Conexiones y Puertas (`MissionEditorComponent`):**
-           * Pintar/alternar el tipo de cada casilla (`STREET`, `BUILDING`, `EXIT`), marcar **Zonas de Aparición** (auto-numeradas), colocar **Cofres de Búsqueda**, **Objetivos** y **Puntos de Inicio de Supervivientes**.
+          * Pintar/alternar el tipo de cada casilla (`STREET`, `BUILDING`, `EXIT` y **`VOID` — Zona Inaccesible**). Al marcar una casilla como `VOID`, eliminar automáticamente cualquier conexión (`connections`), puerta, cofre, objetivo, spawn o superviviente que tuviera asignado, y bloquear la creación de puertas/pasos hacia sus casillas vecinas. Marcar **Zonas de Aparición** (auto-numeradas), colocar **Cofres de Búsqueda**, **Objetivos** y **Puntos de Inicio de Supervivientes**.    
            * **Gestión de Aristas (Unir Zonas / Puertas / Muros):** Permitir hacer clic directamente sobre la **arista/borde compartida** entre dos casillas ortogonales adyacentes (Norte, Sur, Este, Oeste) para ciclar o elegir su estado de conexión bidireccional (`connections` en ambas zonas):
              * **Paso Abierto (`Conectar / Unir zonas`):** Añade la conexión mutua sin puerta (`hasDoor: false, isDoorOpen: true`), permitiendo unir dos habitaciones contiguas en una sala más grande o abrir paso entre calles.
              * **Puerta Cerrada (`Colocar puerta`):** Añade la conexión con puerta cerrada (`hasDoor: true, isDoorOpen: false`).
@@ -875,8 +936,12 @@ export interface SupabaseGameRow {
           * Incluir un botón **"Plantilla Base (3×3 / 6×6 / 9×9)"** que inicialice el tablero limpio con calles perimetrales conectadas y bloques interiores listos para calcar sobre una imagen de fondo (`boardBackgroundImage`), dibujando líneas guía sutiles cada **3 casillas** para marcar visualmente los límites entre módulos de loseta (tanto en `6×6` como en `9×9`).
           * Ajustar dinámicamente el ancho de celda en `BoardComponent` y `MissionEditorComponent` cuando `gridSize === 9` para que las 81 casillas quepan limpiamente en pantalla sin desbordar los paneles laterales.
           * Añadir un slider de **"Opacidad de celdas sobre fondo"** (`0.15` a `0.85`) en el editor para transparentar las casillas mientras se calcan muros, puertas y habitaciones sobre la foto de una loseta física.
-
-
+  13. **Objetivos Narrativos, Recompensas Especiales, Colores (`RED` / `BLUE` / `GREEN`) y Reglas de Victoria:**
+      * **Catálogo de Cartas Ultrarrojas / Especiales (`Weapon`):** Añadir en el catálogo de equipo las cartas clásicas de recompensa de objetivo (*Cóctel Molotov*, *Bilis de Dragón*, *Escopeta Ultrarroja*, *Rifle de Francotirador Ultrarrojo*, *Katana Doble* y objetos de provisión).
+      * **Panel de Configuración de Objetivos y Victoria en `MissionEditorComponent`:** Al seleccionar o colocar un objetivo en una casilla, permitir definir su **nombre narrativo** (ej. *"Vial de Suero"*, *"Provisiones"*), **XP otorgada**, **carta/arma de recompensa opcional**, si es **obligatorio para la victoria**, y activar el interruptor **"Sortear 1 objetivo Azul y 1 Verde al azar entre los objetivos rojos"**, además de configurar las condiciones de victoria (`collectAllObjectives`, `requireAllSurvivorsAtExit`).
+      * **Resolución en `GameStateService`:**
+        * Al iniciar partida con `randomizeBlueAndGreenObjectives = true`, asignar aleatoriamente `'BLUE'` a 1 objetivo rojo y `'GREEN'` a otro objetivo rojo (manteniendo todos visualmente como ficha roja boca abajo hasta recogerlos).
+        * Al interactuar con un objetivo, sumar su `xpReward` configurable, entregar su `rewardWeaponId` al inventario del superviviente (con reorganización gratuita si está lleno), desbloquear `unlockedColors.BLUE` / `GREEN` si correspondía, mostrar en el `combatLog` el objeto encontrado y evaluar `MissionVictoryRules` para declarar `VICTORY`.
 
 ---
 

@@ -12,11 +12,10 @@
 </div>
 
 <div
-  class="board"
-  [class.grid-size-9]="boardGridSize() === 9"
-  [style.--board-zoom]="zoom() / 100"
-  [style.gridTemplateColumns]="'repeat(' + boardGridSize() + ', minmax(0, 1fr))'"
-  [style.gridTemplateRows]="'repeat(' + boardGridSize() + ', minmax(0, 1fr))'"
+  class="board-grid"
+  [style.--board-zoom]="zoom()"
+  [style.--grid-size]="boardGridSize()"
+  [style.--cell-bg-opacity]="cellOpacity()"
   [style.backgroundImage]="state.mission()?.boardBackgroundImage ? 'url(' + state.mission()?.boardBackgroundImage + ')' : null"
   [class.has-background]="!!state.mission()?.boardBackgroundImage"
   aria-label="Tablero de juego"
@@ -25,31 +24,37 @@
     <div
       class="zone"
       [class.building]="zone.type === 'BUILDING'"
-      [class.image-background-zone]="!!state.mission()?.boardBackgroundImage && !isZoneUnrevealed(zone) && (zone.type === 'STREET' || zone.type === 'BUILDING')"
+      [class.void]="zone.type === 'VOID'"
+      [class.tactical-opacity-zone]="hasAdjustableCellBackground(zone)"
       [class.room-group]="isInRoomGroup(zone)"
       [class.group-top]="hasSameRoomOnSide(zone, 'TOP')"
       [class.group-right]="hasSameRoomOnSide(zone, 'RIGHT')"
       [class.group-bottom]="hasSameRoomOnSide(zone, 'BOTTOM')"
       [class.group-left]="hasSameRoomOnSide(zone, 'LEFT')"
+      [class.wall-top]="isVoidOnSide(zone, 'TOP')"
+      [class.wall-right]="isVoidOnSide(zone, 'RIGHT')"
+      [class.wall-bottom]="isVoidOnSide(zone, 'BOTTOM')"
+      [class.wall-left]="isVoidOnSide(zone, 'LEFT')"
       [class.exit]="zone.type === 'EXIT'"
       [class.spawn]="zone.isSpawnZone"
       [class.objective]="zone.hasObjective"
-      [class.active-zone]="zone.id === state.activeSurvivor().zoneId"
-      [class.valid-zone]="isValidMovementZone(zone.id)"
-      [class.unaffordable-zone]="isUnaffordableMovementZone(zone.id)"
-      [class.closed-door-zone]="isClosedDoorZone(zone.id)"
-      [class.attack-zone]="isAttackZone(zone.id)"
-      [class.selected-target-zone]="isSelectedTargetZone(zone.id)"
+      [class.active-zone]="zone.type !== 'VOID' && zone.id === state.activeSurvivor().zoneId"
+      [class.valid-zone]="zone.type !== 'VOID' && isValidMovementZone(zone.id)"
+      [class.unaffordable-zone]="zone.type !== 'VOID' && isUnaffordableMovementZone(zone.id)"
+      [class.closed-door-zone]="zone.type !== 'VOID' && isClosedDoorZone(zone.id)"
+      [class.attack-zone]="zone.type !== 'VOID' && isAttackZone(zone.id)"
+      [class.selected-target-zone]="zone.type !== 'VOID' && isSelectedTargetZone(zone.id)"
       [attr.aria-label]="zoneLabel(zone)"
       (click)="onZoneClick(zone)"
     >
+      @if (zone.type !== 'VOID') {
       @if (!isZoneUnrevealed(zone)) {
         <span class="zone-number">{{ zone.id.replace('z-', '') }}</span>
         <span class="zone-label">{{ zoneLabel(zone) }}</span>
 
         <div class="zone-markers">
           @if (zone.isSpawnZone) {
-            <app-zone-marker type="SPAWN" [spawnOrder]="zone.spawnOrder" />
+            <app-zone-marker type="SPAWN" [color]="zone.spawnColor ?? 'RED'" [spawnOrder]="zone.spawnOrder" />
           }
           @if (zone.type === 'EXIT') {
             <app-zone-marker type="EXIT" />
@@ -58,7 +63,10 @@
             <app-zone-marker [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" />
           }
           @if (zone.hasObjective) {
-            <app-zone-marker type="OBJECTIVE" />
+            <app-zone-marker type="OBJECTIVE" [label]="zone.objectiveConfig?.label ?? ''" />
+          }
+          @if (zone.switchColor) {
+            <app-zone-marker type="SWITCH" [color]="zone.switchColor" />
           }
         </div>
 
@@ -153,7 +161,10 @@
         <app-zone-marker
           [type]="door.isOpen ? 'DOOR_OPEN' : 'DOOR_CLOSED'"
           [edge]="door.edge"
+          [color]="door.color"
+          [locked]="door.locked"
         />
+      }
       }
     </div>
   }

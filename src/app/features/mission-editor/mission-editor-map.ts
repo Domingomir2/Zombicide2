@@ -1,4 +1,5 @@
-import type { Zone } from '../../core/models/board.models';
+import type { TacticalColor, Zone } from '../../core/models/board.models';
+import { DEFAULT_MISSION_VICTORY_RULES } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 
 export type MissionEditorEdge = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
@@ -14,7 +15,15 @@ const EDGE_DELTAS: Record<MissionEditorEdge, [number, number]> = {
 export const edgeDelta = (edge: MissionEditorEdge): [number, number] => EDGE_DELTAS[edge];
 
 export const createBlankMap = (zones: Zone[], exitZoneId: string): Zone[] =>
-  zones.map((zone) => ({
+  zones.map(({
+    objectiveColor: _objectiveColor,
+    objectiveConfig: _objectiveConfig,
+    randomizeObjectiveColor: _randomizeObjectiveColor,
+    spawnColor: _spawnColor,
+    switchColor: _switchColor,
+    switchActivated: _switchActivated,
+    ...zone
+  }) => ({
     ...zone,
     type: zone.id === exitZoneId ? 'EXIT' : 'STREET',
     hasObjective: false,
@@ -23,7 +32,7 @@ export const createBlankMap = (zones: Zone[], exitZoneId: string): Zone[] =>
     isChestSearched: false,
     isRevealed: false,
     hasSpawned: false,
-    connections: zone.connections.map((connection) => ({
+    connections: zone.connections.map(({ doorColor: _doorColor, ...connection }) => ({
       ...connection,
       hasDoor: false,
       isDoorOpen: false,
@@ -41,6 +50,19 @@ export const makeMissionDraft = (
     : source
       ? generatedZones
       : createBlankMap(generatedZones, exitId);
+  const configuredZones = structuredClone(zones).map((zone) =>
+    zone.hasObjective && !zone.objectiveConfig
+      ? {
+          ...zone,
+          objectiveConfig: {
+            label: 'Objetivo',
+            color: zone.objectiveColor ?? 'RED',
+            xpReward: 5,
+            countsTowardVictory: true,
+          },
+        }
+      : zone,
+  );
   const startingZoneId = source?.startingZoneId ?? generatedStart;
   const survivorCount = source?.survivorCount ?? 2;
   return {
@@ -50,11 +72,12 @@ export const makeMissionDraft = (
     description: source?.description ?? '',
     objective: source?.objective ?? 'Objetivo + salida',
     difficulty: source?.difficulty ?? 'YELLOW',
+    victoryRules: source?.victoryRules ?? structuredClone(DEFAULT_MISSION_VICTORY_RULES),
     boardBackgroundImage: source?.boardBackgroundImage,
     isPredefined: false,
     survivorCount,
     gridSize: source?.gridSize ?? 6,
-    zones: structuredClone(zones),
+    zones: configuredZones,
     initialSurvivors: structuredClone(source?.initialSurvivors ?? []),
     startingZoneId,
     initialSurvivorPositions: source?.initialSurvivorPositions?.length
@@ -67,9 +90,16 @@ export const cycleConnectionState = (
   zones: Zone[],
   zoneId: string,
   targetId: string,
+  doorColor: TacticalColor = 'RED',
 ): Zone[] => {
   const firstZone = zones.find((zone) => zone.id === zoneId);
   const secondZone = zones.find((zone) => zone.id === targetId);
+  if (
+    !firstZone ||
+    !secondZone ||
+    firstZone.type === 'VOID' ||
+    secondZone.type === 'VOID'
+  ) return zones;
   const existing = firstZone?.connections.find(
     (connection) => connection.targetZoneId === targetId,
   ) ?? secondZone?.connections.find(
@@ -78,7 +108,7 @@ export const cycleConnectionState = (
   const nextConnection = !existing
     ? { hasDoor: false, isDoorOpen: true }
     : !existing.hasDoor || existing.isDoorOpen
-      ? { hasDoor: true, isDoorOpen: false }
+      ? { hasDoor: true, isDoorOpen: false, doorColor }
       : null;
 
   return zones.map((zone) => {

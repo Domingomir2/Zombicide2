@@ -33,14 +33,27 @@
         <div class="board-toolbar">
           <span>Vista táctica</span>
           <div>
-            <button type="button" (click)="setBoardZoom(-10)" aria-label="Alejar tablero">−</button>
+            <button type="button" (click)="setBoardZoom(-15)" aria-label="Alejar tablero">−</button>
             <strong>{{ boardZoom() }}%</strong>
-            <button type="button" (click)="setBoardZoom(10)" aria-label="Acercar tablero">+</button>
+            <button type="button" (click)="setBoardZoom(15)" aria-label="Acercar tablero">+</button>
+            <label class="board-opacity-control">
+              <span>Opacidad</span>
+              <input
+                type="range"
+                min="0.05"
+                max="0.90"
+                step="0.05"
+                [value]="boardComponent()?.cellOpacity() ?? 0.85"
+                aria-label="Opacidad del fondo de las casillas"
+                (input)="setBoardCellOpacity($event)"
+              />
+              <output>{{ boardComponent()?.cellOpacityPercent() ?? 85 }}%</output>
+            </label>
           </div>
         </div>
         <div class="board-viewport" (wheel)="onBoardWheel($event)">
           <app-board
-            [zoom]="boardZoom()"
+            [zoom]="boardZoom() / 100"
             (survivorSelected)="modals.inspectSurvivor($event)"
           />
         </div>

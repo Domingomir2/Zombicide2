@@ -2,7 +2,7 @@ import type { Zone } from './board.models';
 import type { Weapon } from './card.models';
 import type { Skill, Survivor, Zombie } from './entity.models';
 import type { SurvivorMatchStats } from './entity.models';
-import type { CombatLogEntry, DangerLevel, GameStatus, ZombieType } from './game.models';
+import type { CombatLogEntry, DangerLevel, GameStatus, MissionVictoryRules, UnlockedColors, ZombieType } from './game.models';
 
 export interface MissionDefinition {
   id: string;
@@ -16,6 +16,7 @@ export interface MissionDefinition {
   survivorCount: number;
   gridSize: number;
   boardBackgroundImage?: string;
+  victoryRules?: MissionVictoryRules;
   zones: Zone[];
   initialSurvivors: Survivor[];
   startingZoneId?: string;
@@ -41,6 +42,7 @@ export interface UserMissionRow {
     startingZoneId?: string;
     initialSurvivorPositions?: string[];
     boardBackgroundImage?: string;
+    victoryRules?: MissionVictoryRules;
   };
   created_at: string;
   updated_at: string;
@@ -77,6 +79,7 @@ export interface PersistedGameState {
   combatLog: CombatLogEntry[];
   zombieStock: Record<ZombieType, number>;
   objectiveCollected: boolean;
+  unlockedColors?: UnlockedColors;
   status: GameStatus;
   mission: {
     id: string;
@@ -87,6 +90,7 @@ export interface PersistedGameState {
     boardBackgroundImage?: string;
     survivorCount?: number;
     startingZoneId?: string;
+    victoryRules?: MissionVictoryRules;
   } | null;
   pendingFoundItem: Weapon | null;
   isFreeInventoryReorg?: boolean;

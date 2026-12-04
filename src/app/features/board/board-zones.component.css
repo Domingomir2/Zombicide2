@@ -1,0 +1,106 @@
+.zone {
+  position: relative;
+  overflow: hidden;
+  margin: 3px;
+  border: 1px solid #4a524b;
+  padding: 0;
+  color: #d8ddd7;
+  background:
+    linear-gradient(145deg, rgba(255,255,255,.025), transparent 50%),
+    #242925;
+  cursor: pointer;
+  transition: border-color .16s, filter .16s;
+}
+
+.zone::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border: 1px solid rgba(185,195,183,.07);
+  pointer-events: none;
+}
+
+.zone.building {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 16px, rgba(0,0,0,.12) 16px 17px),
+    repeating-linear-gradient(0deg, transparent 0 16px, rgba(0,0,0,.12) 16px 17px),
+    #30352f;
+}
+
+.fog-overlay {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 5px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(108,119,107,.2), transparent 58%),
+    repeating-linear-gradient(135deg, rgba(169,180,165,.035) 0 1px, transparent 1px 7px),
+    #171b18;
+  color: #a4ada3;
+  pointer-events: none;
+}
+
+.fog-overlay::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border: 1px solid rgba(185,195,183,.12);
+}
+
+.fog-symbol,
+.fog-label,
+.fog-overlay small {
+  position: relative;
+  z-index: 1;
+}
+
+.fog-symbol {
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #687368;
+  border-radius: 50%;
+  color: #d5ef63;
+  font: 16px 'Barlow Condensed', sans-serif;
+}
+
+.fog-label,
+.fog-overlay small {
+  font-size: 7px;
+  letter-spacing: .11em;
+  text-align: center;
+}
+
+.fog-overlay small {
+  color: #f0a35b;
+}
+
+.zone-markers {
+  position: absolute;
+  z-index: 4;
+  top: 29px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: calc(100% - 34px);
+  transform: translateX(-50%);
+}
+
+.zone.exit {
+  background: linear-gradient(135deg, rgba(213,239,99,.12), transparent), #232920;
+  border-color: #788258;
+}
+
+.zone.spawn { box-shadow: inset 0 0 0 3px rgba(240,91,67,.22); }
+.zone.objective { background: radial-gradient(circle at 50% 50%, rgba(213,239,99,.16), transparent 22px), #242925; }
+.zone.tactical-opacity-zone { background-color: rgba(36,41,37,var(--cell-bg-opacity,.85)); }
+.zone.building.tactical-opacity-zone { background-color: rgba(48,53,47,var(--cell-bg-opacity,.85)); }
+.zone.exit.tactical-opacity-zone { background-color: rgba(35,41,32,var(--cell-bg-opacity,.85)); }
+.zone.active-zone { border-color: #d5ef63; filter: brightness(1.12); }

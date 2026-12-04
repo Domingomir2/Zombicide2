@@ -295,6 +295,7 @@ export class AiDirectorService {
     const zones = this.state.zones();
     const livingSurvivors = this.state.survivors().filter((survivor) => survivor.hp > 0);
     const totalNoiseByZone = zones.flatMap((zone) => {
+      if (zone.type === 'VOID') return [];
       const logicalZoneIds = this.boardService.getLogicalZoneIds(zone.id, zones);
       if (zone.id !== logicalZoneIds[0]) return [];
       const zoneIds = new Set(logicalZoneIds);
@@ -320,8 +321,15 @@ export class AiDirectorService {
   }
 
   private spawnZombies(): void {
+    const unlockedColors = this.state.unlockedColors();
     const spawnZones = this.state.zones()
-      .filter((zone) => zone.isSpawnZone)
+      .filter((zone) =>
+        zone.type !== 'VOID' &&
+        zone.isSpawnZone &&
+        (zone.spawnColor === undefined ||
+          zone.spawnColor === 'RED' ||
+          unlockedColors[zone.spawnColor]),
+      )
       .sort((first, second) => (first.spawnOrder ?? 99) - (second.spawnOrder ?? 99));
     for (const spawnZone of spawnZones) {
       const types = this.getSpawnTypes(this.state.dangerLevel());
@@ -334,6 +342,8 @@ export class AiDirectorService {
   }
 
   private spawnZombieInZone(zoneId: string, type: ZombieType): boolean {
+    const zone = this.state.zones().find((candidate) => candidate.id === zoneId);
+    if (!zone || zone.type === 'VOID') return false;
     if (!this.state.consumeZombieMiniature(type)) return false;
     const zombie: Zombie = {
       id: crypto.randomUUID(),

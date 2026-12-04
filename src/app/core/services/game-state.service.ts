@@ -1,7 +1,19 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import type { Zone } from '../models/board.models';
+import type { TacticalColor, Zone } from '../models/board.models';
+import {
+  AXE,
+  CROWBAR,
+  FIRE_AXE,
+  MACHETE,
+  PAN,
+  PISTOL,
+  SHOTGUN,
+  SHORT_SHOTGUN,
+  WEAPON_CATALOG,
+} from '../models/card.models';
 import type { Weapon } from '../models/card.models';
-import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, PendingDamageAssignment, TargetingMode, ZombieType } from '../models/game.models';
+import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, PendingDamageAssignment, TargetingMode, UnlockedColors, ZombieType } from '../models/game.models';
+import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
 import { SURVIVOR_CATALOG, SURVIVOR_SKILL_TREES } from '../models/entity.models';
 import type {
   FreeAttackBonus,
@@ -19,94 +31,6 @@ import type {
 } from '../models/multiplayer.models';
 import { BoardService } from './board.service';
 import { MissionGeneratorService } from './mission-generator.service';
-
-const PAN: Weapon = {
-  id: 'pan',
-  name: 'Sartén',
-  range: [0, 0],
-  dice: 1,
-  accuracy: 4,
-  damage: 1,
-  isNoisy: false,
-  canOpenDoors: false,
-};
-
-const PISTOL: Weapon = {
-  id: 'pistol',
-  name: 'Pistola',
-  range: [1, 2],
-  dice: 1,
-  accuracy: 4,
-  damage: 1,
-  isNoisy: true,
-  canOpenDoors: false,
-};
-
-const CROWBAR: Weapon = {
-  id: 'crowbar',
-  name: 'Palanca',
-  range: [0, 0],
-  dice: 1,
-  accuracy: 3,
-  damage: 1,
-  isNoisy: false,
-  canOpenDoors: true,
-};
-
-const AXE: Weapon = {
-  id: 'axe',
-  name: 'Hacha',
-  range: [0, 0],
-  dice: 1,
-  accuracy: 4,
-  damage: 2,
-  isNoisy: false,
-  canOpenDoors: false,
-};
-
-const FIRE_AXE: Weapon = {
-  id: 'fire-axe',
-  name: 'Hacha de Bombero',
-  range: [0, 0],
-  dice: 1,
-  accuracy: 4,
-  damage: 2,
-  isNoisy: false,
-  canOpenDoors: false,
-};
-
-const MACHETE: Weapon = {
-  id: 'machete',
-  name: 'Machete',
-  range: [0, 0],
-  dice: 1,
-  accuracy: 3,
-  damage: 1,
-  isNoisy: false,
-  canOpenDoors: false,
-};
-
-const SHOTGUN: Weapon = {
-  id: 'shotgun',
-  name: 'Escopeta',
-  range: [1, 3],
-  dice: 2,
-  accuracy: 4,
-  damage: 2,
-  isNoisy: true,
-  canOpenDoors: false,
-};
-
-const SHORT_SHOTGUN: Weapon = {
-  id: 'short-shotgun',
-  name: 'Escopeta Recortada',
-  range: [1, 2],
-  dice: 2,
-  accuracy: 4,
-  damage: 2,
-  isNoisy: true,
-  canOpenDoors: false,
-};
 
 const createTurnBonuses = (): SurvivorTurnBonuses => ({
   freeSearchUsed: false,
@@ -366,6 +290,7 @@ export class GameStateService {
   readonly status = signal<GameStatus>('START');
   readonly mission = signal<Mission | null>(null);
   readonly objectiveCollected = signal(false);
+  readonly unlockedColors = signal<UnlockedColors>({ BLUE: false, GREEN: false });
   readonly zombieStock = signal<Record<ZombieType, number>>({
     WALKER: 20,
     RUNNER: 12,
@@ -403,6 +328,7 @@ export class GameStateService {
         status: this.status(),
         mission: this.mission(),
         objectiveCollected: this.objectiveCollected(),
+        unlockedColors: this.unlockedColors(),
         zombieStock: this.zombieStock(),
         zones: this.zones(),
         survivors: this.survivors(),
@@ -435,6 +361,15 @@ export class GameStateService {
     () =>
       this.survivors().find((survivor) => survivor.id === this.activeSurvivorId()) ??
       this.survivors()[0],
+  );
+  readonly activeLogicalZoneHasObjective = computed(() => {
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(this.activeSurvivor().zoneId, this.zones()),
+    );
+    return this.zones().some((zone) => logicalZoneIds.has(zone.id) && zone.hasObjective);
+  });
+  readonly activeSwitchColor = computed(
+    () => this.zones().find((zone) => zone.id === this.activeSurvivor().zoneId)?.switchColor ?? null,
   );
   readonly controlledSurvivorIds = computed(
     () =>
@@ -614,8 +549,14 @@ export class GameStateService {
   });
 
   readonly victoryProgress = computed(() => {
-    const objectiveDone = this.objectiveCollected();
-    const survivorsAtExit = this.survivors()
+    const rules = this.mission()?.victoryRules ?? DEFAULT_MISSION_VICTORY_RULES;
+    const objectiveDone = !rules.collectAllObjectives ||
+      !this.zones().some(
+        (zone) => zone.hasObjective && zone.objectiveConfig?.countsTowardVictory !== false,
+      );
+    const switchesDone = !rules.activateAllSwitches ||
+      !this.zones().some((zone) => zone.switchColor && zone.switchActivated !== true);
+    const survivorsAtExit = !rules.requireAllSurvivorsAtExit || this.survivors()
       .filter((survivor) => survivor.hp > 0)
       .every((survivor) => {
         const logicalZoneIds = new Set(
@@ -625,33 +566,122 @@ export class GameStateService {
           (zone) => logicalZoneIds.has(zone.id) && zone.type === 'EXIT',
         );
       });
-    return { objectiveDone, survivorsAtExit };
+    return { objectiveDone, switchesDone, survivorsAtExit };
   });
 
   startMission(mission: Mission, includePlayableRoster = false): void {
     this.resetGame();
-    this.mission.set(mission);
-    this.zones.set(
-      this.missionGenerator.hydrateMapMarkers(mission.zones ?? this.zones()),
+    const hydratedZones = this.missionGenerator.hydrateMapMarkers(
+      mission.zones ?? this.zones(),
     );
+    const victoryRules = {
+      ...DEFAULT_MISSION_VICTORY_RULES,
+      ...mission.victoryRules,
+    };
+    let preparedZones = hydratedZones.map((zone) => ({
+      ...zone,
+      ...(victoryRules.randomizeBlueAndGreenObjectives && zone.hasObjective
+        ? { randomizeObjectiveColor: false }
+        : {}),
+      ...(zone.switchColor ? { switchActivated: false } : { switchActivated: undefined }),
+    }));
+    if (victoryRules.randomizeBlueAndGreenObjectives) {
+      const redObjectives = preparedZones
+        .filter((zone) =>
+          zone.hasObjective &&
+          (zone.objectiveConfig?.color ?? zone.objectiveColor ?? 'RED') === 'RED',
+        )
+        .map((zone) => zone.id);
+      for (let index = redObjectives.length - 1; index > 0; index -= 1) {
+        const swapIndex = Math.floor(Math.random() * (index + 1));
+        [redObjectives[index], redObjectives[swapIndex]] = [
+          redObjectives[swapIndex],
+          redObjectives[index],
+        ];
+      }
+      if (redObjectives.length >= 2) {
+        const objectiveColors = new Map([
+          [redObjectives[0], 'BLUE' as const],
+          [redObjectives[1], 'GREEN' as const],
+        ]);
+        preparedZones = preparedZones.map((zone) => {
+          const color = objectiveColors.get(zone.id);
+          return color
+            ? {
+                ...zone,
+                objectiveColor: color,
+                ...(zone.objectiveConfig
+                  ? { objectiveConfig: { ...zone.objectiveConfig, color } }
+                  : {}),
+                randomizeObjectiveColor: false,
+              }
+            : zone;
+        });
+      }
+    } else {
+      preparedZones = preparedZones.map((zone) => {
+        if (!zone.hasObjective || !zone.randomizeObjectiveColor) return zone;
+        const color = Math.random() < 0.5 ? 'BLUE' : 'GREEN';
+        return {
+          ...zone,
+          objectiveColor: color,
+          ...(zone.objectiveConfig
+            ? { objectiveConfig: { ...zone.objectiveConfig, color } }
+            : {}),
+          randomizeObjectiveColor: false,
+        };
+      });
+    }
+    this.zones.set(preparedZones);
+    const playableZoneIds = new Set(
+      this.zones()
+        .filter((zone) => zone.type !== 'VOID')
+        .map((zone) => zone.id),
+    );
+    const fallbackZoneId = this.zones().find((zone) => zone.type !== 'VOID')?.id;
+    if ((mission.zones || mission.startingZoneId) && !fallbackZoneId) {
+      throw new Error('La misión debe incluir al menos una casilla accesible.');
+    }
+    if (
+      mission.initialSurvivorPositions?.some((zoneId) => !playableZoneIds.has(zoneId)) &&
+      !fallbackZoneId
+    ) {
+      throw new Error('No se puede ubicar a los supervivientes: el mapa no tiene casillas accesibles.');
+    }
+    const initialSurvivorPositions = mission.initialSurvivorPositions?.map((zoneId) =>
+      playableZoneIds.has(zoneId) ? zoneId : fallbackZoneId ?? '',
+    );
+    const startingZoneId =
+      mission.startingZoneId && playableZoneIds.has(mission.startingZoneId)
+        ? mission.startingZoneId
+        : initialSurvivorPositions?.[0] ??
+          (mission.zones || mission.startingZoneId ? fallbackZoneId : undefined);
+    this.mission.set({
+      ...mission,
+      startingZoneId,
+      victoryRules,
+      ...(initialSurvivorPositions ? { initialSurvivorPositions } : {}),
+    });
     if (mission.zones) {
       const safeStreetZoneIds = this.zones()
         .filter(
           (zone) =>
             zone.type === 'STREET' &&
-            zone.id !== mission.startingZoneId &&
+            zone.id !== startingZoneId &&
             !zone.isSpawnZone,
         )
         .map((zone) => zone.id);
+      const zombieZoneIds = safeStreetZoneIds.length > 0
+        ? safeStreetZoneIds
+        : [...playableZoneIds];
       this.zombies.update((zombies) =>
         zombies.map((zombie, index) => ({
           ...zombie,
-          zoneId: safeStreetZoneIds[index % safeStreetZoneIds.length],
+          zoneId: zombieZoneIds[index % zombieZoneIds.length],
         })),
       );
     }
-    if (mission.startingZoneId) {
-      const startingZoneId = mission.startingZoneId;
+    if (startingZoneId) {
       this.survivors.update((survivors) =>
         survivors.map((survivor) => ({ ...survivor, zoneId: startingZoneId })),
       );
@@ -660,8 +690,7 @@ export class GameStateService {
       this.survivors.set(
         createStartingSurvivors(SURVIVOR_CATALOG.map((survivor) => survivor.id)),
       );
-      if (mission.startingZoneId) {
-        const startingZoneId = mission.startingZoneId;
+      if (startingZoneId) {
         this.survivors.update((survivors) =>
           survivors.map((survivor) => ({ ...survivor, zoneId: startingZoneId })),
         );
@@ -673,21 +702,20 @@ export class GameStateService {
         ),
       );
     }
-    if (mission.initialSurvivorPositions?.length) {
-      const positions = mission.initialSurvivorPositions;
+    if (initialSurvivorPositions?.length) {
       this.survivors.update((survivors) =>
         survivors.map((survivor, index) => ({
           ...survivor,
-          zoneId: positions[index % positions.length],
+          zoneId: initialSurvivorPositions[index % initialSurvivorPositions.length],
         })),
       );
     }
     this.status.set('PLAYING');
     this.objectiveCollected.set(
-      mission.objective.toLowerCase().includes('supervivencia') ||
-        !this.zones().some((zone) => zone.hasObjective),
+      !this.zones().some((zone) => zone.hasObjective),
     );
     this.addCombatLog(`Misión iniciada: ${mission.name}.`);
+    this.evaluateVictory();
   }
 
   prepareMissionSurvivors(survivorIds: readonly string[]): boolean {
@@ -1033,29 +1061,141 @@ export class GameStateService {
       ),
     );
 
-    const objectiveZoneIds = new Set(
-      this.boardService.getLogicalZoneIds(targetZoneId, this.zones()),
-    );
-    if (this.zones().some((zone) => objectiveZoneIds.has(zone.id) && zone.hasObjective)) {
-      this.zones.update((zones) =>
-        zones.map((zone) =>
-          objectiveZoneIds.has(zone.id) ? { ...zone, hasObjective: false } : zone,
-        ),
-      );
-      const allObjectivesCollected = !this.zones().some((zone) => zone.hasObjective);
-      this.objectiveCollected.set(allObjectivesCollected);
-      this.addCombatLog(
-        allObjectivesCollected
-          ? 'Todos los objetivos recuperados. Lleva al equipo hasta la salida.'
-          : 'Objetivo recuperado. Busca los objetivos restantes.',
-      );
-    }
     this.evaluateVictory();
 
     const movementDescription = isSprint
       ? `esprinta a la zona ${targetZoneId.replace('z-', '')}${freeMove ? ' gratis' : ''}`
       : `se mueve a la zona ${targetZoneId.replace('z-', '')}${freeMove ? ' gratis' : ''}`;
     this.addCombatLog(`${survivor.name} ${movementDescription}.`);
+    return true;
+  }
+
+  canInteractObjective(): boolean {
+    const survivor = this.activeSurvivor();
+    const zones = this.zones();
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, zones),
+    );
+    return this.canControlSurvivor(survivor.id) &&
+      survivor.hp > 0 &&
+      survivor.actionsLeft > 0 &&
+      this.survivorNeedingLevelUp() === null &&
+      !this.hasPendingInventoryReorganization() &&
+      this.targetingMode() === null &&
+      this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING' &&
+      zones.some((zone) => logicalZoneIds.has(zone.id) && zone.hasObjective) &&
+      !this.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId));
+  }
+
+  interactObjective(): boolean {
+    if (!this.canInteractObjective()) return false;
+    const survivor = this.activeSurvivor();
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones()),
+    );
+    const objectiveZone = this.zones().find(
+      (zone) => logicalZoneIds.has(zone.id) && zone.hasObjective,
+    );
+    if (!objectiveZone) return false;
+
+    const config = objectiveZone.objectiveConfig ?? {
+      label: 'Objetivo',
+      color: objectiveZone.objectiveColor ?? 'RED',
+      xpReward: 0,
+      countsTowardVictory: true,
+    };
+    const color = config.color;
+    const rewardWeapon = config.rewardWeaponId
+      ? WEAPON_CATALOG.find((weapon) => weapon.id === config.rewardWeaponId)
+      : undefined;
+    if (config.rewardWeaponId && !rewardWeapon) {
+      this.addCombatLog(`No se pudo entregar la recompensa configurada para ${config.label}.`);
+      return false;
+    }
+    const wasUnlocked = color !== 'RED' && this.unlockedColors()[color];
+    this.recordActionSnapshot('recoger un objetivo');
+    this.zones.update((zones) =>
+      zones.map((zone) =>
+        zone.id === objectiveZone.id ? { ...zone, hasObjective: false } : zone,
+      ),
+    );
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivor.id
+          ? { ...candidate, actionsLeft: candidate.actionsLeft - 1 }
+          : candidate,
+      ),
+    );
+    this.objectiveCollected.set(!this.zones().some((zone) => zone.hasObjective));
+    this.addCombatLog(
+      `${config.label} (${this.tacticalColorName(color)}) recuperado por ${survivor.name}.`,
+    );
+    if (config.xpReward > 0) {
+      this.addExperience(survivor.id, config.xpReward);
+      this.addCombatLog(`${survivor.name} obtiene ${config.xpReward} XP.`);
+    }
+    if (rewardWeapon) this.grantObjectiveReward(survivor.id, rewardWeapon);
+    if (color !== 'RED') {
+      this.unlockedColors.update((unlocked) => ({ ...unlocked, [color]: true }));
+      if (!wasUnlocked) this.logColorActivation(color);
+    }
+    if (this.objectiveCollected()) {
+      this.addCombatLog('Todos los objetivos recuperados.');
+    } else {
+      this.addCombatLog('Busca los objetivos restantes.');
+    }
+    this.evaluateVictory();
+    return true;
+  }
+
+  canActivateSwitch(): boolean {
+    const survivor = this.activeSurvivor();
+    const zones = this.zones();
+    const zone = zones.find((candidate) => candidate.id === survivor.zoneId);
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, zones),
+    );
+    return this.canControlSurvivor(survivor.id) &&
+      survivor.hp > 0 &&
+      survivor.actionsLeft > 0 &&
+      this.survivorNeedingLevelUp() === null &&
+      !this.hasPendingInventoryReorganization() &&
+      this.targetingMode() === null &&
+      this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING' &&
+      zone?.switchColor !== undefined &&
+      !this.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId));
+  }
+
+  activateSwitch(): boolean {
+    if (!this.canActivateSwitch()) return false;
+    const survivor = this.activeSurvivor();
+    const zone = this.zones().find((candidate) => candidate.id === survivor.zoneId);
+    const color = zone?.switchColor;
+    if (!color) return false;
+
+    this.recordActionSnapshot(`activar el interruptor ${this.tacticalColorName(color)}`);
+    const unlocked = !this.unlockedColors()[color];
+    this.unlockedColors.update((colors) => ({ ...colors, [color]: unlocked }));
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivor.id
+          ? { ...candidate, actionsLeft: candidate.actionsLeft - 1 }
+          : candidate,
+      ),
+    );
+    this.addCombatLog(
+      unlocked
+        ? `Interruptor ${this.tacticalColorName(color)} activado: puertas y zonas de aparición ${this.tacticalColorName(color)} desbloqueadas.`
+        : `Interruptor ${this.tacticalColorName(color)} desactivado: puertas cerradas y zonas de aparición ${this.tacticalColorName(color)} bloqueadas.`,
+    );
+    this.zones.update((zones) =>
+      zones.map((candidate) =>
+        candidate.id === zone.id ? { ...candidate, switchActivated: true } : candidate,
+      ),
+    );
+    this.evaluateVictory();
     return true;
   }
 
@@ -1080,13 +1220,22 @@ export class GameStateService {
       (weapon) => weapon?.canOpenDoors === true,
     );
 
-    if (!connection || !hasDoorTool) return null;
+    if (!connection) return null;
+    if (!this.boardService.isDoorColorUnlocked(connection.doorColor, this.unlockedColors())) {
+      const color = connection.doorColor ?? 'RED';
+      this.addCombatLog(
+        `Puerta ${this.tacticalColorName(color)} bloqueada: activa un objetivo o un interruptor ${this.tacticalColorName(color)}.`,
+      );
+      return null;
+    }
+    if (!hasDoorTool) return null;
 
     const zonesBeforeOpening = this.zones();
     const openedZones = this.boardService.openDoor(
       zonesBeforeOpening,
       connection.sourceZoneId,
       targetZoneId,
+      this.unlockedColors(),
     );
     if (openedZones === zonesBeforeOpening) return null;
 
@@ -1509,6 +1658,7 @@ export class GameStateService {
     this.combatLog.set(structuredClone(snapshot.combatLogEntries));
     this.zombieStock.set(structuredClone(snapshot.zombieStock));
     this.objectiveCollected.set(snapshot.objectiveCollected);
+    this.unlockedColors.set(structuredClone(snapshot.unlockedColors));
     this.status.set(snapshot.status);
     this.activeSurvivorId.set(snapshot.activeSurvivorId);
     this.pendingFoundItem.set(structuredClone(snapshot.pendingFoundItem));
@@ -1579,6 +1729,8 @@ export class GameStateService {
     if (survivor && survivor.hp <= 0) {
       this.status.set('DEFEAT');
       this.addCombatLog(`${survivor.name} ha muerto. La misión ha terminado.`);
+    } else {
+      this.evaluateVictory();
     }
   }
 
@@ -1734,9 +1886,9 @@ export class GameStateService {
   evaluateVictory(): void {
     if (this.status() !== 'PLAYING') return;
     const progress = this.victoryProgress();
-    if (progress.objectiveDone && progress.survivorsAtExit) {
+    if (progress.objectiveDone && progress.switchesDone && progress.survivorsAtExit) {
       this.status.set('VICTORY');
-      this.addCombatLog('Victoria: objetivo recuperado y todos los supervivientes han escapado.');
+      this.addCombatLog('¡Victoria! Se han cumplido las condiciones de la misión.');
     }
   }
 
@@ -1788,6 +1940,7 @@ export class GameStateService {
       combatLog: this.combatLog(),
       zombieStock: this.zombieStock(),
       objectiveCollected: this.objectiveCollected(),
+      unlockedColors: this.unlockedColors(),
       status: this.status(),
       mission: mission
         ? {
@@ -1799,6 +1952,7 @@ export class GameStateService {
             boardBackgroundImage: mission.boardBackgroundImage,
             survivorCount: mission.survivorCount,
             startingZoneId: mission.startingZoneId,
+            victoryRules: mission.victoryRules,
           }
         : null,
       pendingFoundItem: this.pendingFoundItem(),
@@ -1818,6 +1972,10 @@ export class GameStateService {
     this.combatLog.set(saved.combatLog);
     this.zombieStock.set(saved.zombieStock);
     this.objectiveCollected.set(saved.objectiveCollected);
+    this.unlockedColors.set({
+      BLUE: saved.unlockedColors?.BLUE === true,
+      GREEN: saved.unlockedColors?.GREEN === true,
+    });
     this.status.set(saved.status);
     this.mission.set(saved.mission);
     this.pendingFoundItem.set(saved.pendingFoundItem ?? null);
@@ -1843,6 +2001,53 @@ export class GameStateService {
     ]);
   }
 
+  private tacticalColorName(color: TacticalColor): string {
+    return { RED: 'rojo', BLUE: 'azul', GREEN: 'verde' }[color];
+  }
+
+  private grantObjectiveReward(survivorId: string, weapon: Weapon): void {
+    let destination: 'hand' | 'backpack' | 'pending' = 'pending';
+    this.survivors.update((survivors) =>
+      survivors.map((survivor) => {
+        if (survivor.id !== survivorId) return survivor;
+        const equipped: [Weapon | null, Weapon | null] = [...survivor.equipped];
+        const backpack = [...survivor.backpack];
+        const handIndex = equipped.findIndex((item) => item === null);
+        const backpackIndex = backpack.findIndex((item) => item === null);
+        if (handIndex >= 0) {
+          equipped[handIndex] = weapon;
+          destination = 'hand';
+        } else if (backpackIndex >= 0) {
+          backpack[backpackIndex] = weapon;
+          destination = 'backpack';
+        }
+        return { ...survivor, equipped, backpack };
+      }),
+    );
+
+    if (destination === 'pending') {
+      this.pendingFoundItem.set(weapon);
+      this.isFreeInventoryReorg.set(true);
+      this.addCombatLog(
+        `Inventario lleno: ${weapon.name} queda pendiente de una reorganización gratuita.`,
+      );
+      return;
+    }
+
+    this.addCombatLog(
+      destination === 'hand'
+        ? `${weapon.name} añadido a la mano libre de ${this.survivors().find((survivor) => survivor.id === survivorId)?.name ?? 'el superviviente'}.`
+        : `${weapon.name} guardado en la mochila del superviviente.`,
+    );
+  }
+
+  private logColorActivation(color: Exclude<TacticalColor, 'RED'>): void {
+    const colorName = this.tacticalColorName(color);
+    this.addCombatLog(
+      `Código ${colorName} activado: puertas y zonas de aparición ${colorName} desbloqueadas.`,
+    );
+  }
+
   private recordActionSnapshot(actionDescription: string): void {
     const snapshot: GameSnapshot = structuredClone({
       survivors: this.survivors(),
@@ -1854,6 +2059,7 @@ export class GameStateService {
       actionDescription,
       zombieStock: this.zombieStock(),
       objectiveCollected: this.objectiveCollected(),
+      unlockedColors: this.unlockedColors(),
       status: this.status(),
       activeSurvivorId: this.activeSurvivorId(),
       pendingFoundItem: this.pendingFoundItem(),
@@ -1873,6 +2079,7 @@ export class GameStateService {
     this.phase.set('PLAYERS');
     this.status.set('PLAYING');
     this.objectiveCollected.set(false);
+    this.unlockedColors.set({ BLUE: false, GREEN: false });
     this.mission.set(null);
     this.zombieStock.set({
       WALKER: 20,
@@ -1913,6 +2120,7 @@ export class GameStateService {
         status: GameStatus;
         mission: Mission | null;
         objectiveCollected: boolean;
+        unlockedColors?: UnlockedColors;
         zombieStock: Record<ZombieType, number>;
         zones: Zone[];
         survivors: Survivor[];
@@ -1928,13 +2136,59 @@ export class GameStateService {
       this.turn.set(saved.turn);
       this.phase.set(saved.phase);
       this.status.set(saved.status);
-      this.mission.set(saved.mission);
       this.objectiveCollected.set(saved.objectiveCollected);
+      this.unlockedColors.set({
+        BLUE: saved.unlockedColors?.BLUE === true,
+        GREEN: saved.unlockedColors?.GREEN === true,
+      });
       this.zombieStock.set(saved.zombieStock);
-      const survivors = saved.survivors.map((survivor) => this.normalizeSurvivor(survivor));
-      this.zones.set(normalizeZoneDiscovery(saved.zones, survivors));
+      const restoredZones = this.missionGenerator.hydrateMapMarkers(saved.zones);
+      const playableZoneIds = new Set(
+        restoredZones
+          .filter((zone) => zone.type !== 'VOID')
+          .map((zone) => zone.id),
+      );
+      const fallbackZoneId =
+        restoredZones.find((zone) => zone.type === 'STREET')?.id ??
+        restoredZones.find((zone) => zone.type !== 'VOID')?.id;
+      if (!fallbackZoneId) {
+        throw new Error('La partida guardada no contiene casillas accesibles.');
+      }
+      const survivors = saved.survivors
+        .map((survivor) => this.normalizeSurvivor(survivor))
+        .map((survivor) =>
+          playableZoneIds.has(survivor.zoneId)
+            ? survivor
+            : { ...survivor, zoneId: fallbackZoneId },
+        );
+      const zombies = normalizeZombieIds(saved.zombies).map((zombie) =>
+        playableZoneIds.has(zombie.zoneId)
+          ? zombie
+          : { ...zombie, zoneId: fallbackZoneId },
+      );
+      const mission = saved.mission
+        ? {
+            ...saved.mission,
+            ...(saved.mission.startingZoneId &&
+            playableZoneIds.has(saved.mission.startingZoneId)
+              ? {}
+              : fallbackZoneId
+                ? { startingZoneId: fallbackZoneId }
+                : {}),
+            ...(saved.mission.initialSurvivorPositions
+              ? {
+                  initialSurvivorPositions:
+                    saved.mission.initialSurvivorPositions.map((zoneId) =>
+                      playableZoneIds.has(zoneId) ? zoneId : fallbackZoneId ?? '',
+                    ),
+                }
+              : {}),
+          }
+        : null;
+      this.mission.set(mission);
+      this.zones.set(normalizeZoneDiscovery(restoredZones, survivors));
       this.survivors.set(survivors);
-      this.zombies.set(normalizeZombieIds(saved.zombies));
+      this.zombies.set(zombies);
       this.equipmentDeck.set(saved.equipmentDeck);
       this.activeSurvivorId.set(saved.activeSurvivorId);
       this.combatLog.set(saved.combatLog);

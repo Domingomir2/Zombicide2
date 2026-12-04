@@ -1,8 +1,10 @@
 import { Injectable } from '@angular/core';
-import type { Zone } from '../models/board.models';
+import type { TacticalColor, Zone } from '../models/board.models';
+import { WEAPON_CATALOG } from '../models/card.models';
 import type { Mission } from '../models/game.models';
 
 export type MissionGridSize = 3 | 6 | 8 | 9;
+const WEAPON_IDS = new Set(WEAPON_CATALOG.map((weapon) => weapon.id));
 
 export interface MissionGenerationOptions {
   gridSize: MissionGridSize;
@@ -71,6 +73,16 @@ export class MissionGeneratorService {
           type,
           noiseTokens: 0,
           hasObjective: objectiveKeys.has(key),
+          ...(objectiveKeys.has(key)
+            ? {
+                objectiveConfig: {
+                  label: 'Objetivo',
+                  color: 'RED' as const,
+                  xpReward: 5,
+                  countsTowardVictory: true,
+                },
+              }
+            : {}),
           isSpawnZone: spawnKeys.has(key),
           ...(isBuilding
             ? {
@@ -138,17 +150,52 @@ export class MissionGeneratorService {
   }
 
   hydrateMapMarkers(zones: Zone[]): Zone[] {
+    const voidZoneIds = new Set(
+      zones.filter((zone) => zone.type === 'VOID').map((zone) => zone.id),
+    );
+    const invalidRoomGroupIds = new Set(
+      zones.flatMap((zone) =>
+        zone.type === 'VOID' && zone.roomGroupId ? [zone.roomGroupId] : [],
+      ),
+    );
     const spawnOrders = new Map(
       zones
-        .filter((zone) => zone.isSpawnZone)
+        .filter((zone) => zone.isSpawnZone && zone.type !== 'VOID')
         .sort((first, second) => first.y - second.y || first.x - second.x)
         .map((zone, index) => [zone.id, index + 1]),
     );
 
     return zones.map((zone) => {
       const { spawnOrder: _spawnOrder, ...zoneWithoutSpawnOrder } = zone;
+      if (zone.type === 'VOID') {
+        return {
+          ...zoneWithoutSpawnOrder,
+          roomGroupId: undefined,
+          noiseTokens: 0,
+          hasObjective: false,
+          objectiveConfig: undefined,
+          objectiveColor: undefined,
+          randomizeObjectiveColor: false,
+          isSpawnZone: false,
+          spawnColor: undefined,
+          switchColor: undefined,
+          switchActivated: undefined,
+          hasSearchChest: false,
+          isChestSearched: false,
+          isRevealed: false,
+          hasSpawned: false,
+          connections: [],
+        };
+      }
+
       return {
         ...zoneWithoutSpawnOrder,
+        ...(zone.roomGroupId && invalidRoomGroupIds.has(zone.roomGroupId)
+          ? { roomGroupId: undefined }
+          : {}),
+        connections: zone.connections.filter(
+          (connection) => !voidZoneIds.has(connection.targetZoneId),
+        ),
         ...(zone.isSpawnZone ? { spawnOrder: spawnOrders.get(zone.id) } : {}),
         ...(zone.type === 'BUILDING' && zone.hasSearchChest
           ? { hasSearchChest: true, isChestSearched: false }
@@ -184,6 +231,70 @@ export class MissionGeneratorService {
     if (zoneById.size !== zones.length) {
       throw new Error('El mapa contiene identificadores de zona duplicados.');
     }
+    const voidZoneIds = new Set(
+      zones.filter((zone) => zone.type === 'VOID').map((zone) => zone.id),
+    );
+    const tacticalColors: TacticalColor[] = ['RED', 'BLUE', 'GREEN'];
+    if (
+      zones.some((zone) =>
+        zone.type === 'VOID' &&
+        (zone.hasObjective ||
+          zone.isSpawnZone ||
+          zone.hasSearchChest ||
+          zone.objectiveConfig !== undefined ||
+          zone.objectiveColor !== undefined ||
+          zone.spawnColor !== undefined ||
+          zone.switchColor !== undefined ||
+          zone.switchActivated !== undefined ||
+          zone.randomizeObjectiveColor === true ||
+          Boolean(zone.roomGroupId) ||
+          zone.noiseTokens > 0 ||
+          zone.connections.length > 0),
+      ) ||
+      zones.some((zone) =>
+        zone.connections.some((connection) => voidZoneIds.has(connection.targetZoneId)),
+      )
+    ) {
+      throw new Error('Las casillas inaccesibles no pueden tener marcadores, grupos ni conexiones.');
+    }
+    if (zones.some((zone) =>
+      (zone.objectiveColor !== undefined && !tacticalColors.includes(zone.objectiveColor)) ||
+      (zone.spawnColor !== undefined && !tacticalColors.includes(zone.spawnColor)) ||
+      (zone.switchColor !== undefined && zone.switchColor !== 'BLUE' && zone.switchColor !== 'GREEN') ||
+      (zone.switchActivated !== undefined && typeof zone.switchActivated !== 'boolean') ||
+      (zone.randomizeObjectiveColor !== undefined && typeof zone.randomizeObjectiveColor !== 'boolean') ||
+      (zone.randomizeObjectiveColor === true && !zone.hasObjective) ||
+      (zone.objectiveConfig !== undefined &&
+        (!zone.hasObjective ||
+          typeof zone.objectiveConfig.label !== 'string' ||
+          !zone.objectiveConfig.label.trim() ||
+          zone.objectiveConfig.label.length > 64 ||
+          (zone.objectiveConfig.icon !== undefined &&
+            (typeof zone.objectiveConfig.icon !== 'string' ||
+              zone.objectiveConfig.icon.length > 8)) ||
+          !tacticalColors.includes(zone.objectiveConfig.color) ||
+          !Number.isInteger(zone.objectiveConfig.xpReward) ||
+          zone.objectiveConfig.xpReward < 0 ||
+          zone.objectiveConfig.xpReward > 25 ||
+          (zone.objectiveConfig.rewardWeaponId !== undefined &&
+            !WEAPON_IDS.has(zone.objectiveConfig.rewardWeaponId)) ||
+          typeof zone.objectiveConfig.countsTowardVictory !== 'boolean')) ||
+      zone.connections.some((connection) =>
+        connection.doorColor !== undefined &&
+        (!tacticalColors.includes(connection.doorColor) || !connection.hasDoor),
+      )
+    )) {
+      throw new Error('El mapa contiene una configuración de color táctico no válida.');
+    }
+
+    if (
+      [startingZoneId, ...initialSurvivorPositions].some(
+        (zoneId) => zoneById.get(zoneId)?.type === 'VOID',
+      )
+    ) {
+      throw new Error('Los supervivientes no pueden iniciar en una casilla inaccesible.');
+    }
+
     for (const zone of zones) {
       for (const connection of zone.connections) {
         const target = zoneById.get(connection.targetZoneId);
@@ -195,7 +306,8 @@ export class MissionGeneratorService {
           !reciprocal ||
           !this.areOrthogonallyAdjacent(zone, target) ||
           reciprocal.hasDoor !== connection.hasDoor ||
-          reciprocal.isDoorOpen !== connection.isDoorOpen
+          reciprocal.isDoorOpen !== connection.isDoorOpen ||
+          reciprocal.doorColor !== connection.doorColor
         ) {
           throw new Error('El mapa contiene una conexión entre zonas no válida.');
         }
@@ -271,12 +383,13 @@ export class MissionGeneratorService {
     while (queue.length > 0) {
       const currentId = queue.shift();
       const current = currentId ? zoneById.get(currentId) : undefined;
-      if (!current) continue;
+      if (!current || current.type === 'VOID') continue;
 
       for (const connection of current.connections) {
         const target = zoneById.get(connection.targetZoneId);
         if (
           !target ||
+          target.type === 'VOID' ||
           visited.has(target.id) ||
           !this.areOrthogonallyAdjacent(current, target)
         ) continue;

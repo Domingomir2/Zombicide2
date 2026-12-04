@@ -1,4 +1,5 @@
 import { Component, input } from '@angular/core';
+import type { TacticalColor } from '../../../core/models/board.models';
 
 type ZoneMarkerType =
   | 'DOOR_CLOSED'
@@ -8,7 +9,8 @@ type ZoneMarkerType =
   | 'CHEST_CLOSED'
   | 'CHEST_OPEN'
   | 'OBJECTIVE'
-  | 'START';
+  | 'START'
+  | 'SWITCH';
 type ZoneMarkerEdge = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
 
 @Component({
@@ -19,6 +21,11 @@ type ZoneMarkerEdge = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
   host: {
     '[class.door-marker-host]': "type() === 'DOOR_CLOSED' || type() === 'DOOR_OPEN'",
     '[class.door-open-host]': "type() === 'DOOR_OPEN'",
+    '[class.door-locked-host]': "type() === 'DOOR_CLOSED' && locked()",
+    '[class.marker-red]': "color() === 'RED'",
+    '[class.marker-blue]': "color() === 'BLUE'",
+    '[class.marker-green]': "color() === 'GREEN'",
+    '[class.switch-marker-host]': "type() === 'SWITCH'",
     '[class.door-edge-top]': "edge() === 'TOP'",
     '[class.door-edge-bottom]': "edge() === 'BOTTOM'",
     '[class.door-edge-left]': "edge() === 'LEFT'",
@@ -29,17 +36,27 @@ export class ZoneMarkerComponent {
   readonly type = input.required<ZoneMarkerType>();
   readonly spawnOrder = input<number | undefined>(undefined);
   readonly edge = input<ZoneMarkerEdge | undefined>(undefined);
+  readonly color = input<TacticalColor>('RED');
+  readonly locked = input(false);
+  readonly label = input('');
 
   protected markerTitle(): string {
     switch (this.type()) {
-      case 'DOOR_CLOSED': return 'Puerta blindada cerrada';
+      case 'DOOR_CLOSED': return this.locked()
+        ? `Puerta ${this.colorName()} bloqueada`
+        : `Puerta ${this.colorName()} cerrada`;
       case 'DOOR_OPEN': return 'Puerta abierta';
-      case 'SPAWN': return `Zona de aparición #${this.spawnOrder() ?? 99}`;
+      case 'SPAWN': return `Zona de aparición ${this.colorName()} #${this.spawnOrder() ?? 99}`;
       case 'EXIT': return 'Punto de extracción';
       case 'CHEST_CLOSED': return 'Cofre de búsqueda cerrado · Buscar disponible';
       case 'CHEST_OPEN': return 'Cofre de búsqueda abierto y vacío';
-      case 'OBJECTIVE': return 'Objetivo pendiente';
+      case 'OBJECTIVE': return this.label() ? `Objetivo: ${this.label()}` : 'Objetivo pendiente';
       case 'START': return `Posición inicial ${this.spawnOrder() ?? 1}`;
+      case 'SWITCH': return `Interruptor ${this.colorName()}`;
     }
+  }
+
+  private colorName(): string {
+    return { RED: 'roja', BLUE: 'azul', GREEN: 'verde' }[this.color()];
   }
 }

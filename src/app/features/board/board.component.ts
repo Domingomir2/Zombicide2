@@ -1,6 +1,6 @@
-import { Component, inject, input, output, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { CombatService } from '../../core/services/combat.service';
-import type { Zone } from '../../core/models/board.models';
+import type { TacticalColor, Zone } from '../../core/models/board.models';
 import { ZOMBIE_CATALOG } from '../../core/models/entity.models';
 import type { Survivor, Zombie } from '../../core/models/entity.models';
 import type { ZombieType } from '../../core/models/game.models';
@@ -24,6 +24,8 @@ interface DoorIndicator {
   targetZoneId: string;
   edge: 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
   isOpen: boolean;
+  color: TacticalColor;
+  locked: boolean;
 }
 
 const ZOMBIE_TYPE_ORDER: ZombieType[] = [
@@ -32,13 +34,20 @@ const ZOMBIE_TYPE_ORDER: ZombieType[] = [
   'FATTY',
   'ABOMINATION',
 ];
+const CELL_OPACITY_STORAGE_KEY = 'dead_sector_board_cell_opacity';
 
 @Component({
   selector: 'app-board',
   standalone: true,
   imports: [ZoneMarkerComponent],
   templateUrl: './board.component.html',
-  styleUrl: './board.component.css',
+  styleUrls: [
+    './board.component.css',
+    './board-zones.component.css',
+    './board-zone-details.component.css',
+    './board-survivors.component.css',
+    './board-zombies.component.css',
+  ],
 })
 export class BoardComponent {
   protected readonly state = inject(GameStateService);
@@ -46,8 +55,16 @@ export class BoardComponent {
   private readonly aiDirector = inject(AiDirectorService);
   protected readonly combat = inject(CombatService);
   protected readonly inspectedZombieGroupKey = signal<InspectedZombieGroup | null>(null);
-  readonly zoom = input(100);
+  readonly zoom = input(1);
+  readonly cellOpacity = signal(this.initialCellOpacity());
+  readonly cellOpacityPercent = computed(() => Math.round(this.cellOpacity() * 100));
   readonly survivorSelected = output<string>();
+
+  setCellOpacity(value: number): void {
+    const opacity = this.normalizeCellOpacity(value);
+    this.cellOpacity.set(opacity);
+    localStorage.setItem(CELL_OPACITY_STORAGE_KEY, String(opacity));
+  }
 
   protected survivorsInZone(zoneId: string): Survivor[] {
     return this.state
@@ -125,6 +142,26 @@ export class BoardComponent {
     return Boolean(
       neighbor &&
       this.boardService.areSameLogicalZone(zone.id, neighbor.id, this.state.zones()),
+    );
+  }
+
+  protected isVoidOnSide(
+    zone: Zone,
+    side: 'TOP' | 'RIGHT' | 'BOTTOM' | 'LEFT',
+  ): boolean {
+    if (zone.type === 'VOID') return false;
+    const offsets = {
+      TOP: [0, -1],
+      RIGHT: [1, 0],
+      BOTTOM: [0, 1],
+      LEFT: [-1, 0],
+    } as const;
+    const [dx, dy] = offsets[side];
+    return this.state.zones().some(
+      (candidate) =>
+        candidate.x === zone.x + dx &&
+        candidate.y === zone.y + dy &&
+        candidate.type === 'VOID',
     );
   }
 
@@ -215,6 +252,7 @@ export class BoardComponent {
   }
 
   protected zoneLabel(zone: Zone): string {
+    if (zone.type === 'VOID') return 'ZONA INACCESIBLE';
     if (this.isZoneUnrevealed(zone)) return 'EDIFICIO SIN EXPLORAR';
     if (zone.isSpawnZone) return 'APARICIÓN';
     if (zone.type === 'EXIT') return 'SALIDA';
@@ -232,7 +270,7 @@ export class BoardComponent {
       const target = this.state.zones().find(
         (candidate) => candidate.id === connection.targetZoneId,
       );
-      if (!target) return [];
+      if (!target || target.type === 'VOID' || zone.type === 'VOID') return [];
 
       const dx = target.x - zone.x;
       const dy = target.y - zone.y;
@@ -242,6 +280,11 @@ export class BoardComponent {
         targetZoneId: target.id,
         edge,
         isOpen: connection.isDoorOpen,
+        color: connection.doorColor ?? 'RED',
+        locked: !this.boardService.isDoorColorUnlocked(
+          connection.doorColor,
+          this.state.unlockedColors(),
+        ),
       }];
     });
   }
@@ -250,9 +293,30 @@ export class BoardComponent {
     return zone.type === 'BUILDING' && zone.isRevealed !== true;
   }
 
+  protected hasAdjustableCellBackground(zone: Zone): boolean {
+    return !this.isZoneUnrevealed(zone) &&
+      (zone.type === 'STREET' || zone.type === 'BUILDING' || zone.type === 'EXIT');
+  }
+
   protected isValidMovementZone(zoneId: string): boolean {
     return this.state.canControlActiveSurvivor() &&
       this.state.validMovementZoneIds().includes(zoneId);
+  }
+
+  private initialCellOpacity(): number {
+    const savedValue = localStorage.getItem(CELL_OPACITY_STORAGE_KEY);
+    if (savedValue !== null) {
+      const savedOpacity = Number(savedValue);
+      if (Number.isFinite(savedOpacity)) return this.normalizeCellOpacity(savedOpacity);
+      localStorage.removeItem(CELL_OPACITY_STORAGE_KEY);
+    }
+
+    return this.state.mission()?.boardBackgroundImage ? 0.35 : 0.85;
+  }
+
+  private normalizeCellOpacity(value: number): number {
+    if (!Number.isFinite(value)) throw new RangeError('La opacidad de casillas no es válida.');
+    return Math.min(0.9, Math.max(0.05, Math.round(value * 20) / 20));
   }
 
   protected isUnaffordableMovementZone(zoneId: string): boolean {
@@ -291,6 +355,7 @@ export class BoardComponent {
   }
 
   protected onZoneClick(zone: Zone): void {
+    if (zone.type === 'VOID') return;
     if (!this.state.canControlActiveSurvivor()) return;
     const targeting = this.state.targetingMode();
     if (targeting?.stage === 'ZONE') {

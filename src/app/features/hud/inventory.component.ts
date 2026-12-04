@@ -45,7 +45,7 @@ export class InventoryComponent {
 
   protected requestClose(): void {
     if (this.pendingWeapon()) {
-      this.errorMessage.set('Asigna o descarta el arma encontrada, o deshaz la búsqueda.');
+      this.errorMessage.set('Asigna o descarta el objeto encontrado, o deshaz la acción.');
       return;
     }
     this.state.cancelFreeInventoryReorganization();
@@ -81,7 +81,8 @@ export class InventoryComponent {
 
   protected undoPendingSearch(): void {
     if (!this.state.isFreeInventoryReorg() && !this.pendingWeapon()) return;
-    if (this.state.nextUndoAction() !== 'buscar equipo') return;
+    const undoableActions = ['buscar equipo', 'recoger un objetivo'];
+    if (!undoableActions.includes(this.state.nextUndoAction() ?? '')) return;
     if (this.state.undoLastAction()) this.closed.emit();
   }
 
