@@ -68,18 +68,17 @@ export class ActiveSurvivorPanelComponent {
     if (!weapon) return;
 
     const isMelee = weapon.range[1] === 0;
-    const zombiesInZone = isMelee
-      ? this.state.zombies().filter((zombie) => zombie.zoneId === survivor.zoneId)
-      : [];
+    const automaticMeleeTarget = isMelee
+      ? this.state.getAutomaticMeleeTarget(survivor)
+      : null;
     if (this.combat.getValidTargetZones(weapon, survivor).length === 0) {
       this.state.addCombatLog(`No hay zombis en rango y con línea de visión para ${weapon.name}.`);
       return;
     }
-    if (!this.state.beginTargeting(weapon)) return;
+    if (!this.state.beginTargeting(weapon, automaticMeleeTarget?.zoneId)) return;
 
-    const zombieTypes = new Set(zombiesInZone.map((zombie) => zombie.type));
-    if (isMelee && (zombiesInZone.length === 1 || zombieTypes.size === 1)) {
-      const result = this.combat.resolveTargetedAttack(zombiesInZone[0].id);
+    if (automaticMeleeTarget) {
+      const result = this.combat.resolveTargetedAttack(automaticMeleeTarget.id);
       if (result) {
         this.combat.logAttackResult(result);
       } else {
@@ -90,7 +89,7 @@ export class ActiveSurvivorPanelComponent {
     }
 
     const instruction = isMelee
-      ? 'Elige un zombi de tu casilla.'
+      ? 'Elige un zombi de la sala.'
       : 'Selecciona una zona.';
     this.state.addCombatLog(`${survivor.name} apunta con ${weapon.name}. ${instruction}`);
   }

@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import type { Zone, ZoneType } from '../models/board.models';
 import type { Survivor } from '../models/entity.models';
 import type { DangerLevel } from '../models/game.models';
@@ -123,12 +123,18 @@ export class MissionService {
   private readonly generator = inject(MissionGeneratorService);
 
   readonly predefinedMissions = structuredClone(PREDEFINED_MISSIONS);
+  readonly missionCatalog = signal<MissionDefinition[]>(structuredClone(PREDEFINED_MISSIONS));
 
   async loadMissions(): Promise<MissionDefinition[]> {
     const identity = await this.sync.initializeAuth();
     const userId = identity.userId;
     if (!userId) {
-      return [...structuredClone(PREDEFINED_MISSIONS), ...this.readLocalMissions('local')];
+      const missions = [
+        ...structuredClone(PREDEFINED_MISSIONS),
+        ...this.readLocalMissions('local'),
+      ];
+      this.missionCatalog.set(structuredClone(missions));
+      return missions;
     }
 
     let rows = await this.sync.loadUserMissions();
@@ -140,7 +146,9 @@ export class MissionService {
       ));
       rows = await this.sync.loadUserMissions();
     }
-    return rows.map((row) => this.fromRow(row));
+    const missions = rows.map((row) => this.fromRow(row));
+    this.missionCatalog.set(structuredClone(missions));
+    return missions;
   }
 
   toGameMission(definition: MissionDefinition): Mission {
@@ -284,7 +292,9 @@ export class MissionService {
       const saved = mission.id && !mission.id.startsWith('local-')
         ? await this.sync.updateUserMission(mission.id, row)
         : await this.sync.insertUserMission(row);
-      return this.fromRow(saved);
+      const savedMission = this.fromRow(saved);
+      this.upsertMissionCatalog(savedMission);
+      return savedMission;
     }
 
     const localMission: MissionDefinition = {
@@ -297,6 +307,7 @@ export class MissionService {
     if (existingIndex < 0) missions.push(localMission);
     else missions[existingIndex] = localMission;
     this.writeLocalMissions('local', missions);
+    this.upsertMissionCatalog(localMission);
     return structuredClone(localMission);
   }
 
@@ -336,11 +347,14 @@ export class MissionService {
     const identity = await this.sync.initializeAuth();
     if (identity.userId && !missionId.startsWith('local-')) {
       await this.sync.deleteUserMission(missionId);
-      return;
+    } else {
+      this.writeLocalMissions(
+        'local',
+        this.readLocalMissions('local').filter((candidate) => candidate.id !== missionId),
+      );
     }
-    this.writeLocalMissions(
-      'local',
-      this.readLocalMissions('local').filter((candidate) => candidate.id !== missionId),
+    this.missionCatalog.update((missions) =>
+      missions.filter((candidate) => candidate.id !== missionId),
     );
   }
 
@@ -378,6 +392,13 @@ export class MissionService {
       missionKey: mission.missionKey || `custom-${crypto.randomUUID()}`,
       isPredefined: false,
     };
+  }
+
+  private upsertMissionCatalog(mission: MissionDefinition): void {
+    this.missionCatalog.update((missions) => [
+      ...missions.filter((candidate) => candidate.id !== mission.id),
+      structuredClone(mission),
+    ]);
   }
 
   private portableZone(zone: Zone): Zone {

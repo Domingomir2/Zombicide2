@@ -21,9 +21,9 @@ export class LobbyComponent implements OnInit {
   protected readonly sync = inject(SupabaseSyncService);
   private readonly missionGenerator = inject(MissionGeneratorService);
   private readonly missionService = inject(MissionService);
+  protected readonly missions = this.missionService.missionCatalog;
   protected readonly playerName = signal('');
   private readonly playerNameEdited = signal(false);
-  protected readonly missions = signal<MissionDefinition[]>([]);
   protected readonly showMissionEditor = signal(false);
   protected readonly editingMission = signal<MissionDefinition | null>(null);
   protected readonly selectedMissionId = signal('sector-4');
@@ -99,7 +99,6 @@ export class LobbyComponent implements OnInit {
     this.errorMessage.set('');
     try {
       const clone = await this.missionService.clonePredefinedMission(mission);
-      this.missions.update((missions) => [...missions, clone]);
       this.editingMission.set(clone);
       this.showMissionEditor.set(true);
     } catch (error) {
@@ -122,6 +121,11 @@ export class LobbyComponent implements OnInit {
   protected closeMissionEditor(): void {
     this.showMissionEditor.set(false);
     this.editingMission.set(null);
+  }
+
+  protected missionDeleted(): void {
+    this.selectedMissionId.set(this.missions()[0]?.id ?? this.defaultMission.id);
+    this.closeMissionEditor();
   }
 
   protected updatePlayerName(event: Event): void {

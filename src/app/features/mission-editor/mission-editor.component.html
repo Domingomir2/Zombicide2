@@ -1,7 +1,14 @@
 <section class="editor-shell" aria-labelledby="editor-title">
   <header class="editor-heading">
     <div><span>Cartografía operativa</span><h2 id="editor-title">Editor de Misiones</h2></div>
-    <button type="button" class="quiet-button" (click)="cancelled.emit()">Cerrar</button>
+    <div class="editor-heading-actions">
+      @if (canDeleteMission()) {
+        <button type="button" class="delete-button" [disabled]="busy()" (click)="deleteMission()">
+          Eliminar Misión
+        </button>
+      }
+      <button type="button" class="quiet-button" [disabled]="busy()" (click)="cancelled.emit()">Cerrar</button>
+    </div>
   </header>
 
   @if (draft(); as mission) {
@@ -126,7 +133,7 @@
     @if (error()) { <p class="validation-error" role="alert">{{ error() }}</p> }
     <footer class="editor-footer">
       <span>{{ mission.zones.length }} casillas · Conectividad: {{ validationMessage() ? 'pendiente' : 'válida' }}</span>
-      <div><button type="button" class="quiet-button" (click)="cancelled.emit()">Cancelar</button>
+      <div><button type="button" class="quiet-button" [disabled]="busy()" (click)="cancelled.emit()">Cancelar</button>
         <button type="button" class="save-button" [disabled]="busy() || !!validationMessage()" (click)="save()">
           {{ busy() ? 'Guardando…' : 'Validar y guardar' }}
         </button>

@@ -5,7 +5,9 @@ import { BoardService } from './board.service';
 import { GameStateService } from './game-state.service';
 
 interface ZombieAttack {
+  zombieId: string;
   zoneId: string;
+  logicalZoneKey: string;
   type: ZombieType;
 }
 
@@ -24,20 +26,25 @@ export class AiDirectorService {
 
       const zombiesAtPhaseStart = this.state.zombies().filter((zombie) => zombie.hp > 0);
       const firstPassAttacks: ZombieAttack[] = [];
+      const activatedZombieIds = new Set<string>();
       for (const { id } of zombiesAtPhaseStart) {
+        if (activatedZombieIds.has(id)) continue;
+        activatedZombieIds.add(id);
         await this.wait(500);
         this.activateZombie(id, firstPassAttacks);
       }
       await this.resolveZombieAttacks(firstPassAttacks);
       if (!this.isZombiePhaseActive()) return;
 
-      const livingRunnerIds = this.state.zombies()
-        .filter((zombie) => zombie.type === 'RUNNER' && zombie.hp > 0)
-        .map((zombie) => zombie.id);
+      const activatedRunnerIds = new Set<string>();
+      const livingRunners = this.state.zombies()
+        .filter((zombie) => zombie.type === 'RUNNER' && zombie.hp > 0);
       const runnerAttacks: ZombieAttack[] = [];
-      for (const zombieId of livingRunnerIds) {
+      for (const runner of livingRunners) {
+        if (activatedRunnerIds.has(runner.id)) continue;
+        activatedRunnerIds.add(runner.id);
         await this.wait(500);
-        this.activateZombie(zombieId, runnerAttacks);
+        this.activateZombie(runner.id, runnerAttacks);
       }
       await this.resolveZombieAttacks(runnerAttacks);
       if (!this.isZombiePhaseActive()) return;
@@ -120,7 +127,7 @@ export class AiDirectorService {
     this.state.markLocalMutation();
   }
 
-  /** Attacks survivors in the current logical zone, otherwise advances through the logical-zone BFS. */
+  /** Attacks once in the current logical zone, otherwise advances through the logical-zone BFS. */
   private activateZombie(zombieId: string, attacks: ZombieAttack[]): void {
     const zombie = this.state.zombies().find(
       (candidate) => candidate.id === zombieId && candidate.hp > 0,
@@ -128,12 +135,20 @@ export class AiDirectorService {
     if (!zombie) return;
 
     const zones = this.state.zones();
-    const zombieZoneIds = new Set(this.boardService.getLogicalZoneIds(zombie.zoneId, zones));
     const survivorsInZone = this.state.survivors().filter(
-      (survivor) => survivor.hp > 0 && zombieZoneIds.has(survivor.zoneId),
+      (survivor) =>
+        survivor.hp > 0 &&
+        this.boardService.areSameLogicalZone(zombie.zoneId, survivor.zoneId, zones),
     );
     if (survivorsInZone.length > 0) {
-      attacks.push({ zoneId: zombie.zoneId, type: zombie.type });
+      const zone = zones.find((candidate) => candidate.id === zombie.zoneId);
+      if (!zone) return;
+      attacks.push({
+        zombieId: zombie.id,
+        zoneId: zombie.zoneId,
+        logicalZoneKey: zone.roomGroupId ?? zone.id,
+        type: zombie.type,
+      });
       return;
     }
 
@@ -188,31 +203,34 @@ export class AiDirectorService {
     );
   }
 
+  /** Applies one wound per unique zombie activation, grouped by logical zone for allocation. */
   private async resolveZombieAttacks(attacks: ZombieAttack[]): Promise<void> {
-    const attacksByZone = new Map<string, ZombieAttack[]>();
+    const attacksByLogicalZone = new Map<string, ZombieAttack[]>();
+    const resolvedZombieIds = new Set<string>();
     for (const attack of attacks) {
-      const logicalZoneId =
-        this.boardService.getLogicalZoneIds(attack.zoneId, this.state.zones())[0] ??
-        attack.zoneId;
-      const zoneAttacks = attacksByZone.get(logicalZoneId) ?? [];
+      if (resolvedZombieIds.has(attack.zombieId)) continue;
+      resolvedZombieIds.add(attack.zombieId);
+      const zoneAttacks = attacksByLogicalZone.get(attack.logicalZoneKey) ?? [];
       zoneAttacks.push(attack);
-      attacksByZone.set(logicalZoneId, zoneAttacks);
+      attacksByLogicalZone.set(attack.logicalZoneKey, zoneAttacks);
     }
 
-    for (const [logicalZoneId, zoneAttacks] of attacksByZone) {
-      const survivors = this.state.survivors().filter(
-        (survivor) =>
-          survivor.hp > 0 &&
-          this.boardService.areSameLogicalZone(
-            survivor.zoneId,
-            logicalZoneId,
-            this.state.zones(),
-          ),
-      );
+    const zonesById = new Map(this.state.zones().map((zone) => [zone.id, zone]));
+    for (const [logicalZoneKey, zoneAttacks] of attacksByLogicalZone) {
+      const survivors = this.state.survivors().filter((survivor) => {
+        const zone = zonesById.get(survivor.zoneId);
+        return survivor.hp > 0 &&
+          zone !== undefined &&
+          (zone.roomGroupId ?? zone.id) === logicalZoneKey;
+      });
       if (survivors.length === 0) continue;
 
       const totalDamage = zoneAttacks.length;
-      const sourceDescription = this.attackSourceDescription(logicalZoneId, zoneAttacks);
+      const representativeZoneId = zoneAttacks[0]?.zoneId ?? logicalZoneKey;
+      const sourceDescription = this.attackSourceDescription(
+        representativeZoneId,
+        zoneAttacks,
+      );
       if (survivors.length === 1) {
         const survivor = survivors[0];
         this.state.damageSurvivor(survivor.id, totalDamage);
@@ -235,7 +253,7 @@ export class AiDirectorService {
           this.state.markLocalMutation();
         } else {
           await this.state.requestDamageAllocation(
-            logicalZoneId,
+            representativeZoneId,
             totalDamage,
             sourceDescription,
           );

@@ -17,6 +17,7 @@
   justify-content: space-between;
   gap: 12px;
 }
+.editor-heading-actions { display: flex; align-items: center; gap: 8px; }
 .editor-heading { margin-bottom: 20px; border-bottom: 1px solid #394239; padding-bottom: 15px; }
 .editor-heading span { color: #a4af94; font: 9px 'IBM Plex Mono', monospace; letter-spacing: .18em; text-transform: uppercase; }
 .editor-heading h2 { margin: 5px 0 0; color: #e4e9e1; font: 700 30px 'Barlow Condensed', sans-serif; text-transform: uppercase; }
@@ -39,6 +40,13 @@
   min-height: 34px; padding: 0 10px; border: 1px solid #485146; border-radius: 0;
   background: #202620; color: #c1c9bf; font: 9px 'IBM Plex Mono', monospace; text-transform: uppercase; cursor: pointer;
 }
+.delete-button {
+  min-height: 34px; padding: 0 10px; border: 1px solid #a34a3d; border-radius: 0;
+  background: #3a1c19; color: #ff9a84; font: 9px 'IBM Plex Mono', monospace;
+  text-transform: uppercase; cursor: pointer;
+}
+.delete-button:hover:not(:disabled) { border-color: #ff7654; background: #55231e; color: #ffd0c4; }
+.delete-button:disabled { opacity: .45; cursor: not-allowed; }
 .editor-tools button.active, .start-pickers button.active { border-color: #d5ef63; color: #e5f59d; background: #303923; }
 .editor-tools .random-button { margin-left: auto; border-color: #718067; }
 .editor-tools .template-button { border-color: #718067; }
