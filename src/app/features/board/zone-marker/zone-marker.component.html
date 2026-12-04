@@ -65,7 +65,7 @@
   } @else if (type() === 'EXIT') {
     <b>SALIDA</b>
   } @else if (type() === 'OBJECTIVE') {
-    <b>OBJ</b>
+    <b>{{ label() || 'OBJ' }}</b>
   } @else if (type() === 'START') {
     <b>INI {{ spawnOrder() ?? 1 }}</b>
   } @else if (type() === 'SWITCH') {

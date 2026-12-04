@@ -64,6 +64,66 @@
         </select>
       </label>
     </div>
+    @if (objectiveZones().length > 0) {
+      <section class="objective-config" aria-label="Configuración narrativa de objetivos">
+        <h3>Objetivos narrativos</h3>
+        <label>Objetivo a editar
+          <select [value]="selectedObjectiveZone()?.id ?? ''" (change)="selectObjective($event)">
+            @for (zone of objectiveZones(); track zone.id) {
+              <option [value]="zone.id">{{ zone.objectiveConfig?.label ?? 'Objetivo' }} · {{ zone.id }}</option>
+            }
+          </select>
+        </label>
+        <label>Nombre
+          <input maxlength="64" [value]="selectedObjectiveConfig()?.label ?? ''" (input)="updateObjectiveLabel($event)" />
+        </label>
+        <label>XP otorgada
+          <input type="number" min="0" max="25" step="1"
+            [value]="selectedObjectiveConfig()?.xpReward ?? 5" (change)="updateObjectiveXp($event)" />
+        </label>
+        <label>Recompensa
+          <select [value]="selectedObjectiveConfig()?.rewardWeaponId ?? ''" (change)="updateObjectiveReward($event)">
+            <option value="">Sin recompensa</option>
+            @for (weapon of rewardWeapons; track weapon.id) {
+              <option [value]="weapon.id">{{ weapon.name }}</option>
+            }
+          </select>
+        </label>
+        <label>Color al recoger
+          <select [value]="selectedObjectiveConfig()?.color ?? 'RED'" (change)="updateObjectiveConfigColor($event)">
+            <option value="RED">Rojo</option><option value="BLUE">Azul</option><option value="GREEN">Verde</option>
+          </select>
+        </label>
+        <label class="checkbox-control">
+          <input type="checkbox" [checked]="selectedObjectiveConfig()?.countsTowardVictory ?? true"
+            (change)="updateObjectiveVictory($event)" />
+          Cuenta para la victoria
+        </label>
+      </section>
+    }
+    <section class="victory-rules" aria-label="Condiciones de victoria">
+      <h3>Condiciones de victoria</h3>
+      <label class="checkbox-control">
+        <input type="checkbox" [checked]="mission.victoryRules?.collectAllObjectives ?? true"
+          (change)="updateVictoryRule($event, 'collectAllObjectives')" />
+        Exigir recoger todos los objetivos requeridos
+      </label>
+      <label class="checkbox-control">
+        <input type="checkbox" [checked]="mission.victoryRules?.activateAllSwitches ?? false"
+          (change)="updateVictoryRule($event, 'activateAllSwitches')" />
+        Exigir activar todos los interruptores
+      </label>
+      <label class="checkbox-control">
+        <input type="checkbox" [checked]="mission.victoryRules?.requireAllSurvivorsAtExit ?? true"
+          (change)="updateVictoryRule($event, 'requireAllSurvivorsAtExit')" />
+        Exigir que todos los supervivientes vivos lleguen a Salida (EXIT)
+      </label>
+      <label class="checkbox-control">
+        <input type="checkbox" [checked]="mission.victoryRules?.randomizeBlueAndGreenObjectives ?? false"
+          (change)="updateVictoryRule($event, 'randomizeBlueAndGreenObjectives')" />
+        Sortear 1 objetivo Azul y 1 Verde al azar entre los objetivos rojos
+      </label>
+    </section>
     <div class="background-controls">
       <button type="button" [disabled]="backgroundBusy()" (click)="backgroundFileInput.click()">
         {{ backgroundBusy() ? 'Procesando imagen…' : 'Subir Imagen de Fondo' }}
@@ -137,7 +197,7 @@
                 @if (zone.isSpawnZone) { <app-zone-marker type="SPAWN" [color]="zone.spawnColor ?? 'RED'" [spawnOrder]="zone.spawnOrder" /> }
                 @if (zone.type === 'EXIT') { <app-zone-marker type="EXIT" /> }
                 @if (zone.hasSearchChest) { <app-zone-marker [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" /> }
-                @if (zone.hasObjective) { <app-zone-marker type="OBJECTIVE" /> }
+                @if (zone.hasObjective) { <app-zone-marker type="OBJECTIVE" [label]="zone.objectiveConfig?.label ?? ''" /> }
                 @if (zone.switchColor) { <app-zone-marker type="SWITCH" [color]="zone.switchColor" /> }
                 @for (position of mission.initialSurvivorPositions; track $index) {
                   @if (position === zone.id) { <app-zone-marker type="START" [spawnOrder]="$index + 1" /> }

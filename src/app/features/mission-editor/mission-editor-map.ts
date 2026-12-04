@@ -1,4 +1,5 @@
 import type { TacticalColor, Zone } from '../../core/models/board.models';
+import { DEFAULT_MISSION_VICTORY_RULES } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 
 export type MissionEditorEdge = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
@@ -16,9 +17,11 @@ export const edgeDelta = (edge: MissionEditorEdge): [number, number] => EDGE_DEL
 export const createBlankMap = (zones: Zone[], exitZoneId: string): Zone[] =>
   zones.map(({
     objectiveColor: _objectiveColor,
+    objectiveConfig: _objectiveConfig,
     randomizeObjectiveColor: _randomizeObjectiveColor,
     spawnColor: _spawnColor,
     switchColor: _switchColor,
+    switchActivated: _switchActivated,
     ...zone
   }) => ({
     ...zone,
@@ -47,6 +50,19 @@ export const makeMissionDraft = (
     : source
       ? generatedZones
       : createBlankMap(generatedZones, exitId);
+  const configuredZones = structuredClone(zones).map((zone) =>
+    zone.hasObjective && !zone.objectiveConfig
+      ? {
+          ...zone,
+          objectiveConfig: {
+            label: 'Objetivo',
+            color: zone.objectiveColor ?? 'RED',
+            xpReward: 5,
+            countsTowardVictory: true,
+          },
+        }
+      : zone,
+  );
   const startingZoneId = source?.startingZoneId ?? generatedStart;
   const survivorCount = source?.survivorCount ?? 2;
   return {
@@ -56,11 +72,12 @@ export const makeMissionDraft = (
     description: source?.description ?? '',
     objective: source?.objective ?? 'Objetivo + salida',
     difficulty: source?.difficulty ?? 'YELLOW',
+    victoryRules: source?.victoryRules ?? structuredClone(DEFAULT_MISSION_VICTORY_RULES),
     boardBackgroundImage: source?.boardBackgroundImage,
     isPredefined: false,
     survivorCount,
     gridSize: source?.gridSize ?? 6,
-    zones: structuredClone(zones),
+    zones: configuredZones,
     initialSurvivors: structuredClone(source?.initialSurvivors ?? []),
     startingZoneId,
     initialSurvivorPositions: source?.initialSurvivorPositions?.length

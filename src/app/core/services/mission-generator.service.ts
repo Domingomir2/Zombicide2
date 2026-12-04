@@ -1,8 +1,10 @@
 import { Injectable } from '@angular/core';
 import type { TacticalColor, Zone } from '../models/board.models';
+import { WEAPON_CATALOG } from '../models/card.models';
 import type { Mission } from '../models/game.models';
 
 export type MissionGridSize = 3 | 6 | 8 | 9;
+const WEAPON_IDS = new Set(WEAPON_CATALOG.map((weapon) => weapon.id));
 
 export interface MissionGenerationOptions {
   gridSize: MissionGridSize;
@@ -71,6 +73,16 @@ export class MissionGeneratorService {
           type,
           noiseTokens: 0,
           hasObjective: objectiveKeys.has(key),
+          ...(objectiveKeys.has(key)
+            ? {
+                objectiveConfig: {
+                  label: 'Objetivo',
+                  color: 'RED' as const,
+                  xpReward: 5,
+                  countsTowardVictory: true,
+                },
+              }
+            : {}),
           isSpawnZone: spawnKeys.has(key),
           ...(isBuilding
             ? {
@@ -161,7 +173,13 @@ export class MissionGeneratorService {
           roomGroupId: undefined,
           noiseTokens: 0,
           hasObjective: false,
+          objectiveConfig: undefined,
+          objectiveColor: undefined,
+          randomizeObjectiveColor: false,
           isSpawnZone: false,
+          spawnColor: undefined,
+          switchColor: undefined,
+          switchActivated: undefined,
           hasSearchChest: false,
           isChestSearched: false,
           isRevealed: false,
@@ -223,9 +241,11 @@ export class MissionGeneratorService {
         (zone.hasObjective ||
           zone.isSpawnZone ||
           zone.hasSearchChest ||
+          zone.objectiveConfig !== undefined ||
           zone.objectiveColor !== undefined ||
           zone.spawnColor !== undefined ||
           zone.switchColor !== undefined ||
+          zone.switchActivated !== undefined ||
           zone.randomizeObjectiveColor === true ||
           Boolean(zone.roomGroupId) ||
           zone.noiseTokens > 0 ||
@@ -241,8 +261,24 @@ export class MissionGeneratorService {
       (zone.objectiveColor !== undefined && !tacticalColors.includes(zone.objectiveColor)) ||
       (zone.spawnColor !== undefined && !tacticalColors.includes(zone.spawnColor)) ||
       (zone.switchColor !== undefined && zone.switchColor !== 'BLUE' && zone.switchColor !== 'GREEN') ||
+      (zone.switchActivated !== undefined && typeof zone.switchActivated !== 'boolean') ||
       (zone.randomizeObjectiveColor !== undefined && typeof zone.randomizeObjectiveColor !== 'boolean') ||
       (zone.randomizeObjectiveColor === true && !zone.hasObjective) ||
+      (zone.objectiveConfig !== undefined &&
+        (!zone.hasObjective ||
+          typeof zone.objectiveConfig.label !== 'string' ||
+          !zone.objectiveConfig.label.trim() ||
+          zone.objectiveConfig.label.length > 64 ||
+          (zone.objectiveConfig.icon !== undefined &&
+            (typeof zone.objectiveConfig.icon !== 'string' ||
+              zone.objectiveConfig.icon.length > 8)) ||
+          !tacticalColors.includes(zone.objectiveConfig.color) ||
+          !Number.isInteger(zone.objectiveConfig.xpReward) ||
+          zone.objectiveConfig.xpReward < 0 ||
+          zone.objectiveConfig.xpReward > 25 ||
+          (zone.objectiveConfig.rewardWeaponId !== undefined &&
+            !WEAPON_IDS.has(zone.objectiveConfig.rewardWeaponId)) ||
+          typeof zone.objectiveConfig.countsTowardVictory !== 'boolean')) ||
       zone.connections.some((connection) =>
         connection.doorColor !== undefined &&
         (!tacticalColors.includes(connection.doorColor) || !connection.hasDoor),

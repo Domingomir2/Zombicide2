@@ -138,7 +138,7 @@ svg {
 .start b { font: 6px 'IBM Plex Mono', monospace; }
 
 .objective svg { width: 21px; height: 21px; }
-.objective b { font-size: 6px; }
+.objective b { max-width: 32px; overflow: hidden; font-size: 6px; text-overflow: ellipsis; white-space: nowrap; }
 
 :host(.switch-marker-host) { color: #3b82f6; }
 :host(.switch-marker-host.marker-green) { color: #22c55e; }

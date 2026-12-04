@@ -1,7 +1,19 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import type { TacticalColor, Zone } from '../models/board.models';
+import {
+  AXE,
+  CROWBAR,
+  FIRE_AXE,
+  MACHETE,
+  PAN,
+  PISTOL,
+  SHOTGUN,
+  SHORT_SHOTGUN,
+  WEAPON_CATALOG,
+} from '../models/card.models';
 import type { Weapon } from '../models/card.models';
 import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, PendingDamageAssignment, TargetingMode, UnlockedColors, ZombieType } from '../models/game.models';
+import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
 import { SURVIVOR_CATALOG, SURVIVOR_SKILL_TREES } from '../models/entity.models';
 import type {
   FreeAttackBonus,
@@ -19,94 +31,6 @@ import type {
 } from '../models/multiplayer.models';
 import { BoardService } from './board.service';
 import { MissionGeneratorService } from './mission-generator.service';
-
-const PAN: Weapon = {
-  id: 'pan',
-  name: 'Sartén',
-  range: [0, 0],
-  dice: 1,
-  accuracy: 4,
-  damage: 1,
-  isNoisy: false,
-  canOpenDoors: false,
-};
-
-const PISTOL: Weapon = {
-  id: 'pistol',
-  name: 'Pistola',
-  range: [1, 2],
-  dice: 1,
-  accuracy: 4,
-  damage: 1,
-  isNoisy: true,
-  canOpenDoors: false,
-};
-
-const CROWBAR: Weapon = {
-  id: 'crowbar',
-  name: 'Palanca',
-  range: [0, 0],
-  dice: 1,
-  accuracy: 3,
-  damage: 1,
-  isNoisy: false,
-  canOpenDoors: true,
-};
-
-const AXE: Weapon = {
-  id: 'axe',
-  name: 'Hacha',
-  range: [0, 0],
-  dice: 1,
-  accuracy: 4,
-  damage: 2,
-  isNoisy: false,
-  canOpenDoors: false,
-};
-
-const FIRE_AXE: Weapon = {
-  id: 'fire-axe',
-  name: 'Hacha de Bombero',
-  range: [0, 0],
-  dice: 1,
-  accuracy: 4,
-  damage: 2,
-  isNoisy: false,
-  canOpenDoors: false,
-};
-
-const MACHETE: Weapon = {
-  id: 'machete',
-  name: 'Machete',
-  range: [0, 0],
-  dice: 1,
-  accuracy: 3,
-  damage: 1,
-  isNoisy: false,
-  canOpenDoors: false,
-};
-
-const SHOTGUN: Weapon = {
-  id: 'shotgun',
-  name: 'Escopeta',
-  range: [1, 3],
-  dice: 2,
-  accuracy: 4,
-  damage: 2,
-  isNoisy: true,
-  canOpenDoors: false,
-};
-
-const SHORT_SHOTGUN: Weapon = {
-  id: 'short-shotgun',
-  name: 'Escopeta Recortada',
-  range: [1, 2],
-  dice: 2,
-  accuracy: 4,
-  damage: 2,
-  isNoisy: true,
-  canOpenDoors: false,
-};
 
 const createTurnBonuses = (): SurvivorTurnBonuses => ({
   freeSearchUsed: false,
@@ -625,8 +549,14 @@ export class GameStateService {
   });
 
   readonly victoryProgress = computed(() => {
-    const objectiveDone = this.objectiveCollected();
-    const survivorsAtExit = this.survivors()
+    const rules = this.mission()?.victoryRules ?? DEFAULT_MISSION_VICTORY_RULES;
+    const objectiveDone = !rules.collectAllObjectives ||
+      !this.zones().some(
+        (zone) => zone.hasObjective && zone.objectiveConfig?.countsTowardVictory !== false,
+      );
+    const switchesDone = !rules.activateAllSwitches ||
+      !this.zones().some((zone) => zone.switchColor && zone.switchActivated !== true);
+    const survivorsAtExit = !rules.requireAllSurvivorsAtExit || this.survivors()
       .filter((survivor) => survivor.hp > 0)
       .every((survivor) => {
         const logicalZoneIds = new Set(
@@ -636,7 +566,7 @@ export class GameStateService {
           (zone) => logicalZoneIds.has(zone.id) && zone.type === 'EXIT',
         );
       });
-    return { objectiveDone, survivorsAtExit };
+    return { objectiveDone, switchesDone, survivorsAtExit };
   });
 
   startMission(mission: Mission, includePlayableRoster = false): void {
@@ -644,15 +574,65 @@ export class GameStateService {
     const hydratedZones = this.missionGenerator.hydrateMapMarkers(
       mission.zones ?? this.zones(),
     );
-    this.zones.set(hydratedZones.map((zone) =>
-      zone.hasObjective && zone.randomizeObjectiveColor
-        ? {
-            ...zone,
-            objectiveColor: Math.random() < 0.5 ? 'BLUE' : 'GREEN',
-            randomizeObjectiveColor: false,
-          }
-        : zone,
-    ));
+    const victoryRules = {
+      ...DEFAULT_MISSION_VICTORY_RULES,
+      ...mission.victoryRules,
+    };
+    let preparedZones = hydratedZones.map((zone) => ({
+      ...zone,
+      ...(victoryRules.randomizeBlueAndGreenObjectives && zone.hasObjective
+        ? { randomizeObjectiveColor: false }
+        : {}),
+      ...(zone.switchColor ? { switchActivated: false } : { switchActivated: undefined }),
+    }));
+    if (victoryRules.randomizeBlueAndGreenObjectives) {
+      const redObjectives = preparedZones
+        .filter((zone) =>
+          zone.hasObjective &&
+          (zone.objectiveConfig?.color ?? zone.objectiveColor ?? 'RED') === 'RED',
+        )
+        .map((zone) => zone.id);
+      for (let index = redObjectives.length - 1; index > 0; index -= 1) {
+        const swapIndex = Math.floor(Math.random() * (index + 1));
+        [redObjectives[index], redObjectives[swapIndex]] = [
+          redObjectives[swapIndex],
+          redObjectives[index],
+        ];
+      }
+      if (redObjectives.length >= 2) {
+        const objectiveColors = new Map([
+          [redObjectives[0], 'BLUE' as const],
+          [redObjectives[1], 'GREEN' as const],
+        ]);
+        preparedZones = preparedZones.map((zone) => {
+          const color = objectiveColors.get(zone.id);
+          return color
+            ? {
+                ...zone,
+                objectiveColor: color,
+                ...(zone.objectiveConfig
+                  ? { objectiveConfig: { ...zone.objectiveConfig, color } }
+                  : {}),
+                randomizeObjectiveColor: false,
+              }
+            : zone;
+        });
+      }
+    } else {
+      preparedZones = preparedZones.map((zone) => {
+        if (!zone.hasObjective || !zone.randomizeObjectiveColor) return zone;
+        const color = Math.random() < 0.5 ? 'BLUE' : 'GREEN';
+        return {
+          ...zone,
+          objectiveColor: color,
+          ...(zone.objectiveConfig
+            ? { objectiveConfig: { ...zone.objectiveConfig, color } }
+            : {}),
+          randomizeObjectiveColor: false,
+        };
+      });
+    }
+    this.zones.set(preparedZones);
     const playableZoneIds = new Set(
       this.zones()
         .filter((zone) => zone.type !== 'VOID')
@@ -679,6 +659,7 @@ export class GameStateService {
     this.mission.set({
       ...mission,
       startingZoneId,
+      victoryRules,
       ...(initialSurvivorPositions ? { initialSurvivorPositions } : {}),
     });
     if (mission.zones) {
@@ -731,10 +712,10 @@ export class GameStateService {
     }
     this.status.set('PLAYING');
     this.objectiveCollected.set(
-      mission.objective.toLowerCase().includes('supervivencia') ||
-        !this.zones().some((zone) => zone.hasObjective),
+      !this.zones().some((zone) => zone.hasObjective),
     );
     this.addCombatLog(`Misión iniciada: ${mission.name}.`);
+    this.evaluateVictory();
   }
 
   prepareMissionSurvivors(survivorIds: readonly string[]): boolean {
@@ -1118,7 +1099,20 @@ export class GameStateService {
     );
     if (!objectiveZone) return false;
 
-    const color = objectiveZone.objectiveColor ?? 'RED';
+    const config = objectiveZone.objectiveConfig ?? {
+      label: 'Objetivo',
+      color: objectiveZone.objectiveColor ?? 'RED',
+      xpReward: 0,
+      countsTowardVictory: true,
+    };
+    const color = config.color;
+    const rewardWeapon = config.rewardWeaponId
+      ? WEAPON_CATALOG.find((weapon) => weapon.id === config.rewardWeaponId)
+      : undefined;
+    if (config.rewardWeaponId && !rewardWeapon) {
+      this.addCombatLog(`No se pudo entregar la recompensa configurada para ${config.label}.`);
+      return false;
+    }
     const wasUnlocked = color !== 'RED' && this.unlockedColors()[color];
     this.recordActionSnapshot('recoger un objetivo');
     this.zones.update((zones) =>
@@ -1135,14 +1129,19 @@ export class GameStateService {
     );
     this.objectiveCollected.set(!this.zones().some((zone) => zone.hasObjective));
     this.addCombatLog(
-      `Objetivo ${this.tacticalColorName(color)} recuperado por ${survivor.name}.`,
+      `${config.label} (${this.tacticalColorName(color)}) recuperado por ${survivor.name}.`,
     );
+    if (config.xpReward > 0) {
+      this.addExperience(survivor.id, config.xpReward);
+      this.addCombatLog(`${survivor.name} obtiene ${config.xpReward} XP.`);
+    }
+    if (rewardWeapon) this.grantObjectiveReward(survivor.id, rewardWeapon);
     if (color !== 'RED') {
       this.unlockedColors.update((unlocked) => ({ ...unlocked, [color]: true }));
       if (!wasUnlocked) this.logColorActivation(color);
     }
     if (this.objectiveCollected()) {
-      this.addCombatLog('Todos los objetivos recuperados. Lleva al equipo hasta la salida.');
+      this.addCombatLog('Todos los objetivos recuperados.');
     } else {
       this.addCombatLog('Busca los objetivos restantes.');
     }
@@ -1191,6 +1190,12 @@ export class GameStateService {
         ? `Interruptor ${this.tacticalColorName(color)} activado: puertas y zonas de aparición ${this.tacticalColorName(color)} desbloqueadas.`
         : `Interruptor ${this.tacticalColorName(color)} desactivado: puertas cerradas y zonas de aparición ${this.tacticalColorName(color)} bloqueadas.`,
     );
+    this.zones.update((zones) =>
+      zones.map((candidate) =>
+        candidate.id === zone.id ? { ...candidate, switchActivated: true } : candidate,
+      ),
+    );
+    this.evaluateVictory();
     return true;
   }
 
@@ -1724,6 +1729,8 @@ export class GameStateService {
     if (survivor && survivor.hp <= 0) {
       this.status.set('DEFEAT');
       this.addCombatLog(`${survivor.name} ha muerto. La misión ha terminado.`);
+    } else {
+      this.evaluateVictory();
     }
   }
 
@@ -1879,9 +1886,9 @@ export class GameStateService {
   evaluateVictory(): void {
     if (this.status() !== 'PLAYING') return;
     const progress = this.victoryProgress();
-    if (progress.objectiveDone && progress.survivorsAtExit) {
+    if (progress.objectiveDone && progress.switchesDone && progress.survivorsAtExit) {
       this.status.set('VICTORY');
-      this.addCombatLog('Victoria: objetivo recuperado y todos los supervivientes han escapado.');
+      this.addCombatLog('¡Victoria! Se han cumplido las condiciones de la misión.');
     }
   }
 
@@ -1945,6 +1952,7 @@ export class GameStateService {
             boardBackgroundImage: mission.boardBackgroundImage,
             survivorCount: mission.survivorCount,
             startingZoneId: mission.startingZoneId,
+            victoryRules: mission.victoryRules,
           }
         : null,
       pendingFoundItem: this.pendingFoundItem(),
@@ -1995,6 +2003,42 @@ export class GameStateService {
 
   private tacticalColorName(color: TacticalColor): string {
     return { RED: 'rojo', BLUE: 'azul', GREEN: 'verde' }[color];
+  }
+
+  private grantObjectiveReward(survivorId: string, weapon: Weapon): void {
+    let destination: 'hand' | 'backpack' | 'pending' = 'pending';
+    this.survivors.update((survivors) =>
+      survivors.map((survivor) => {
+        if (survivor.id !== survivorId) return survivor;
+        const equipped: [Weapon | null, Weapon | null] = [...survivor.equipped];
+        const backpack = [...survivor.backpack];
+        const handIndex = equipped.findIndex((item) => item === null);
+        const backpackIndex = backpack.findIndex((item) => item === null);
+        if (handIndex >= 0) {
+          equipped[handIndex] = weapon;
+          destination = 'hand';
+        } else if (backpackIndex >= 0) {
+          backpack[backpackIndex] = weapon;
+          destination = 'backpack';
+        }
+        return { ...survivor, equipped, backpack };
+      }),
+    );
+
+    if (destination === 'pending') {
+      this.pendingFoundItem.set(weapon);
+      this.isFreeInventoryReorg.set(true);
+      this.addCombatLog(
+        `Inventario lleno: ${weapon.name} queda pendiente de una reorganización gratuita.`,
+      );
+      return;
+    }
+
+    this.addCombatLog(
+      destination === 'hand'
+        ? `${weapon.name} añadido a la mano libre de ${this.survivors().find((survivor) => survivor.id === survivorId)?.name ?? 'el superviviente'}.`
+        : `${weapon.name} guardado en la mochila del superviviente.`,
+    );
   }
 
   private logColorActivation(color: Exclude<TacticalColor, 'RED'>): void {

@@ -38,6 +38,7 @@ export class ZoneMarkerComponent {
   readonly edge = input<ZoneMarkerEdge | undefined>(undefined);
   readonly color = input<TacticalColor>('RED');
   readonly locked = input(false);
+  readonly label = input('');
 
   protected markerTitle(): string {
     switch (this.type()) {
@@ -49,7 +50,7 @@ export class ZoneMarkerComponent {
       case 'EXIT': return 'Punto de extracción';
       case 'CHEST_CLOSED': return 'Cofre de búsqueda cerrado · Buscar disponible';
       case 'CHEST_OPEN': return 'Cofre de búsqueda abierto y vacío';
-      case 'OBJECTIVE': return 'Objetivo pendiente';
+      case 'OBJECTIVE': return this.label() ? `Objetivo: ${this.label()}` : 'Objetivo pendiente';
       case 'START': return `Posición inicial ${this.spawnOrder() ?? 1}`;
       case 'SWITCH': return `Interruptor ${this.colorName()}`;
     }

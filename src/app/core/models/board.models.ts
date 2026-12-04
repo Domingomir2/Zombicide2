@@ -1,6 +1,15 @@
 export type ZoneType = 'STREET' | 'BUILDING' | 'EXIT' | 'VOID';
 export type TacticalColor = 'RED' | 'BLUE' | 'GREEN';
 
+export interface ZoneObjectiveConfig {
+  label: string;
+  icon?: string;
+  color: TacticalColor;
+  xpReward: number;
+  rewardWeaponId?: string;
+  countsTowardVictory: boolean;
+}
+
 export interface Zone {
   id: string;
   x: number;
@@ -9,11 +18,13 @@ export interface Zone {
   roomGroupId?: string;
   noiseTokens: number;
   hasObjective: boolean;
+  objectiveConfig?: ZoneObjectiveConfig;
   objectiveColor?: TacticalColor;
   randomizeObjectiveColor?: boolean;
   isSpawnZone: boolean;
   spawnColor?: TacticalColor;
   switchColor?: Exclude<TacticalColor, 'RED'>;
+  switchActivated?: boolean;
   spawnOrder?: number;
   hasSearchChest?: boolean;
   isChestSearched?: boolean;

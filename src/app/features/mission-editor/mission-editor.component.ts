@@ -1,5 +1,8 @@
 import { Component, computed, inject, input, OnInit, output, signal } from '@angular/core';
-import type { TacticalColor, Zone, ZoneType } from '../../core/models/board.models';
+import type { TacticalColor, Zone, ZoneObjectiveConfig, ZoneType } from '../../core/models/board.models';
+import { WEAPON_CATALOG } from '../../core/models/card.models';
+import type { MissionVictoryRules } from '../../core/models/game.models';
+import { DEFAULT_MISSION_VICTORY_RULES } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 import { MissionGeneratorService, type MissionGridSize } from '../../core/services/mission-generator.service';
 import { MissionService } from '../../core/services/mission.service';
@@ -41,6 +44,19 @@ export class MissionEditorComponent implements OnInit {
   protected readonly spawnColor = signal<TacticalColor>('RED');
   protected readonly objectiveColorMode = signal<ObjectiveColorMode>('RED');
   protected readonly switchColorMode = signal<SwitchColorMode>('BLUE');
+  protected readonly selectedObjectiveZoneId = signal('');
+  protected readonly rewardWeapons = WEAPON_CATALOG;
+  protected readonly objectiveZones = computed(() =>
+    this.draft()?.zones.filter((zone) => zone.hasObjective) ?? [],
+  );
+  protected readonly selectedObjectiveZone = computed(() => {
+    const zones = this.objectiveZones();
+    return zones.find((zone) => zone.id === this.selectedObjectiveZoneId()) ?? zones[0];
+  });
+  protected readonly selectedObjectiveConfig = computed(() => {
+    const zone = this.selectedObjectiveZone();
+    return zone ? this.objectiveConfigFor(zone) : null;
+  });
   protected readonly error = signal('');
   protected readonly statusMessage = signal('');
   private readonly generator = inject(MissionGeneratorService);
@@ -50,6 +66,12 @@ export class MissionEditorComponent implements OnInit {
     if (!draft) return 'Prepara el mapa antes de guardar.';
     try {
       this.generator.validateMissionMap(draft.zones, draft.initialSurvivorPositions[0] ?? '', draft.initialSurvivorPositions);
+      if (
+        draft.victoryRules?.activateAllSwitches &&
+        !draft.zones.some((zone) => zone.switchColor !== undefined)
+      ) {
+        return 'Coloca al menos un interruptor para exigir su activación.';
+      }
       return '';
     } catch (error) {
       return error instanceof Error ? error.message : 'El mapa no es válido.';
@@ -89,6 +111,67 @@ export class MissionEditorComponent implements OnInit {
     if (color === 'NONE' || color === 'BLUE' || color === 'GREEN') {
       this.switchColorMode.set(color);
     }
+  }
+
+  protected selectObjective(event: Event): void {
+    this.selectedObjectiveZoneId.set((event.target as HTMLSelectElement).value);
+  }
+
+  protected updateObjectiveLabel(event: Event): void {
+    const label = (event.target as HTMLInputElement).value;
+    this.updateSelectedObjective({ label });
+  }
+
+  protected updateObjectiveXp(event: Event): void {
+    const xpReward = Number((event.target as HTMLInputElement).value);
+    if (Number.isInteger(xpReward) && xpReward >= 0 && xpReward <= 25) {
+      this.updateSelectedObjective({ xpReward });
+    }
+  }
+
+  protected updateObjectiveReward(event: Event): void {
+    const rewardWeaponId = (event.target as HTMLSelectElement).value || undefined;
+    this.updateSelectedObjective({ rewardWeaponId });
+  }
+
+  protected updateObjectiveConfigColor(event: Event): void {
+    const color = (event.target as HTMLSelectElement).value;
+    if (!isTacticalColor(color)) return;
+    const zone = this.selectedObjectiveZone();
+    const draft = this.draft();
+    if (!zone || !draft) return;
+    this.updateDraft({
+      zones: draft.zones.map((candidate) =>
+        candidate.id === zone.id
+          ? {
+              ...candidate,
+              objectiveColor: color,
+              randomizeObjectiveColor: false,
+              objectiveConfig: { ...this.objectiveConfigFor(candidate), color },
+            }
+          : candidate,
+      ),
+    });
+  }
+
+  protected updateObjectiveVictory(event: Event): void {
+    this.updateSelectedObjective({
+      countsTowardVictory: (event.target as HTMLInputElement).checked,
+    });
+  }
+
+  protected updateVictoryRule(
+    event: Event,
+    field: keyof MissionVictoryRules,
+  ): void {
+    const draft = this.draft();
+    if (!draft) return;
+    this.updateDraft({
+      victoryRules: {
+        ...(draft.victoryRules ?? DEFAULT_MISSION_VICTORY_RULES),
+        [field]: (event.target as HTMLInputElement).checked,
+      },
+    });
   }
 
   protected clearMapForTracing(): void {
@@ -256,9 +339,11 @@ export class MissionEditorComponent implements OnInit {
       }
       if (this.activeTool() === 'OBJECTIVE') {
         if (zone.hasObjective) {
+          if (this.selectedObjectiveZoneId() === zone.id) this.selectedObjectiveZoneId.set('');
           return {
             ...zone,
             hasObjective: false,
+            objectiveConfig: undefined,
             objectiveColor: undefined,
             randomizeObjectiveColor: false,
           };
@@ -267,6 +352,12 @@ export class MissionEditorComponent implements OnInit {
         return {
           ...zone,
           hasObjective: true,
+          objectiveConfig: {
+            label: 'Objetivo',
+            color: color === 'RANDOM' ? 'RED' : color,
+            xpReward: 5,
+            countsTowardVictory: true,
+          },
           objectiveColor: color === 'RANDOM' ? 'RED' : color,
           randomizeObjectiveColor: color === 'RANDOM',
         };
@@ -274,8 +365,8 @@ export class MissionEditorComponent implements OnInit {
       if (this.activeTool() === 'SWITCH') {
         const switchColor = this.switchColorMode();
         return switchColor === 'NONE'
-          ? { ...zone, switchColor: undefined }
-          : { ...zone, switchColor };
+          ? { ...zone, switchColor: undefined, switchActivated: undefined }
+          : { ...zone, switchColor, switchActivated: undefined };
       }
       if (this.activeTool() === 'CHEST') {
         if (zone.type !== 'BUILDING') this.error.set('Los cofres solo pueden colocarse en edificios.');
@@ -289,6 +380,7 @@ export class MissionEditorComponent implements OnInit {
           roomGroupId: undefined,
           noiseTokens: 0,
           hasObjective: false,
+          objectiveConfig: undefined,
           objectiveColor: undefined,
           randomizeObjectiveColor: false,
           isSpawnZone: false,
@@ -569,5 +661,28 @@ export class MissionEditorComponent implements OnInit {
 
   private updateDraft(changes: Partial<MissionDraft>): void {
     this.draft.update((draft) => draft ? { ...draft, ...changes } : draft);
+  }
+
+  private objectiveConfigFor(zone: Zone): ZoneObjectiveConfig {
+    return zone.objectiveConfig ?? {
+      label: 'Objetivo',
+      color: zone.objectiveColor ?? 'RED',
+      xpReward: 5,
+      countsTowardVictory: true,
+    };
+  }
+
+  private updateSelectedObjective(changes: Partial<ZoneObjectiveConfig>): void {
+    const draft = this.draft();
+    const zone = this.selectedObjectiveZone();
+    if (!draft || !zone) return;
+    const config = this.objectiveConfigFor(zone);
+    this.updateDraft({
+      zones: draft.zones.map((candidate) =>
+        candidate.id === zone.id
+          ? { ...candidate, objectiveConfig: { ...config, ...changes } }
+          : candidate,
+      ),
+    });
   }
 }

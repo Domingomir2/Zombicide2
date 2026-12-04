@@ -63,7 +63,7 @@
             <app-zone-marker [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" />
           }
           @if (zone.hasObjective) {
-            <app-zone-marker type="OBJECTIVE" />
+            <app-zone-marker type="OBJECTIVE" [label]="zone.objectiveConfig?.label ?? ''" />
           }
           @if (zone.switchColor) {
             <app-zone-marker type="SWITCH" [color]="zone.switchColor" />

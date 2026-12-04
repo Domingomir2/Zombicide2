@@ -1,9 +1,10 @@
 import { Injectable, inject, signal } from '@angular/core';
-import type { TacticalColor, Zone, ZoneType } from '../models/board.models';
+import type { TacticalColor, Zone, ZoneObjectiveConfig, ZoneType } from '../models/board.models';
+import { WEAPON_CATALOG } from '../models/card.models';
 import type { Survivor } from '../models/entity.models';
-import type { DangerLevel } from '../models/game.models';
+import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
+import type { DangerLevel, Mission, MissionVictoryRules } from '../models/game.models';
 import type { MissionDefinition, UserMissionRow, UserMissionWrite } from '../models/multiplayer.models';
-import type { Mission } from '../models/game.models';
 import { MissionGeneratorService, type MissionGridSize } from './mission-generator.service';
 import { SupabaseSyncService } from './supabase-sync.service';
 
@@ -19,10 +20,12 @@ interface PortableMission {
   startingZoneId?: string;
   initialSurvivorPositions?: string[];
   boardBackgroundImage?: string;
+  victoryRules?: MissionVictoryRules;
 }
 
 const DANGER_LEVELS: DangerLevel[] = ['BLUE', 'YELLOW', 'ORANGE', 'RED'];
 const TACTICAL_COLORS: TacticalColor[] = ['RED', 'BLUE', 'GREEN'];
+const WEAPON_IDS = new Set(WEAPON_CATALOG.map((weapon) => weapon.id));
 const isTacticalColor = (value: unknown): value is TacticalColor =>
   typeof value === 'string' && TACTICAL_COLORS.includes(value as TacticalColor);
 const STAT_FIELDS = [
@@ -162,6 +165,7 @@ export class MissionService {
       objective: definition.objective ?? 'Objetivo + salida',
       difficulty: definition.difficulty ?? 'YELLOW',
       boardBackgroundImage: definition.boardBackgroundImage,
+      victoryRules: definition.victoryRules ?? structuredClone(DEFAULT_MISSION_VICTORY_RULES),
       survivorCount: definition.survivorCount,
       zones: definition.zones.length > 0 ? structuredClone(definition.zones) : undefined,
       startingZoneId: definition.startingZoneId,
@@ -180,6 +184,7 @@ export class MissionService {
       objective: mission.objective,
       difficulty: mission.difficulty,
       boardBackgroundImage: mission.boardBackgroundImage,
+      victoryRules: mission.victoryRules,
       startingZoneId: mission.startingZoneId,
       initialSurvivorPositions: mission.initialSurvivorPositions,
     };
@@ -264,6 +269,13 @@ export class MissionService {
     ) {
       throw new Error('La imagen de fondo de la misión no es válida.');
     }
+    const victoryRules = this.parseVictoryRules(parsed['victoryRules']);
+    if (
+      victoryRules.activateAllSwitches &&
+      !zones.some((zone) => zone.switchColor !== undefined)
+    ) {
+      throw new Error('La misión exige activar interruptores, pero no tiene ninguno colocado.');
+    }
 
     return {
       id: '',
@@ -275,6 +287,7 @@ export class MissionService {
         : this.objectiveForZones(zones),
       difficulty: isDangerLevel(parsed['difficulty']) ? parsed['difficulty'] : 'YELLOW',
       boardBackgroundImage: parsed['boardBackgroundImage'] as string | undefined,
+      victoryRules,
       isPredefined: false,
       survivorCount,
       gridSize,
@@ -394,12 +407,20 @@ export class MissionService {
     }
     const startingZoneId = mission.initialSurvivorPositions?.[0] || mission.startingZoneId || '';
     this.generator.validateMissionMap(zones, startingZoneId, mission.initialSurvivorPositions);
+    const victoryRules = this.parseVictoryRules(mission.victoryRules);
+    if (
+      victoryRules.activateAllSwitches &&
+      !zones.some((zone) => zone.switchColor !== undefined)
+    ) {
+      throw new Error('La misión exige activar interruptores, pero no tiene ninguno colocado.');
+    }
     return {
       ...structuredClone(mission),
       name,
       description: mission.description.trim(),
       objective: this.objectiveForZones(zones),
       zones,
+      victoryRules,
       startingZoneId,
       initialSurvivorPositions: mission.initialSurvivorPositions?.slice(0, mission.survivorCount) ?? [],
       missionKey: mission.missionKey || `custom-${crypto.randomUUID()}`,
@@ -422,6 +443,7 @@ export class MissionService {
       type: zone.type,
       noiseTokens: zone.noiseTokens,
       hasObjective: zone.hasObjective,
+      ...(zone.objectiveConfig ? { objectiveConfig: structuredClone(zone.objectiveConfig) } : {}),
       ...(zone.objectiveColor ? { objectiveColor: zone.objectiveColor } : {}),
       ...(zone.randomizeObjectiveColor !== undefined
         ? { randomizeObjectiveColor: zone.randomizeObjectiveColor }
@@ -490,6 +512,11 @@ export class MissionService {
       ) {
         throw new Error(`La opción de objetivo aleatorio de ${id} no es válida.`);
       }
+      const objectiveConfig = this.parseObjectiveConfig(
+        value['objectiveConfig'],
+        hasObjective,
+        id,
+      );
       if (value['hasSearchChest'] === true && type !== 'BUILDING') {
         throw new Error(`El cofre de ${id} debe estar dentro de un edificio.`);
       }
@@ -536,6 +563,7 @@ export class MissionService {
         type: type as ZoneType,
         noiseTokens: noiseTokens as number,
         hasObjective,
+        ...(objectiveConfig ? { objectiveConfig } : {}),
         ...(isTacticalColor(value['objectiveColor'])
           ? { objectiveColor: value['objectiveColor'] }
           : {}),
@@ -610,6 +638,72 @@ export class MissionService {
     return `mision-${slug || 'personalizada'}`;
   }
 
+  private parseObjectiveConfig(
+    value: unknown,
+    hasObjective: boolean,
+    zoneId: string,
+  ): ZoneObjectiveConfig | undefined {
+    if (value === undefined) return undefined;
+    if (!hasObjective || !isRecord(value)) {
+      throw new Error(`La configuración del objetivo de ${zoneId} no es válida.`);
+    }
+
+    const { label, icon, color, xpReward, rewardWeaponId, countsTowardVictory } = value;
+    if (
+      typeof label !== 'string' ||
+      !label.trim() ||
+      label.trim().length > 64 ||
+      (icon !== undefined && (typeof icon !== 'string' || icon.length > 8)) ||
+      !isTacticalColor(color) ||
+      typeof xpReward !== 'number' ||
+      !Number.isInteger(xpReward) ||
+      xpReward < 0 ||
+      xpReward > 25 ||
+      (rewardWeaponId !== undefined &&
+        (typeof rewardWeaponId !== 'string' || !WEAPON_IDS.has(rewardWeaponId))) ||
+      typeof countsTowardVictory !== 'boolean'
+    ) {
+      throw new Error(`La configuración del objetivo de ${zoneId} no es válida.`);
+    }
+
+    return {
+      label: label.trim(),
+      ...(typeof icon === 'string' && icon ? { icon } : {}),
+      color,
+      xpReward,
+      ...(typeof rewardWeaponId === 'string' ? { rewardWeaponId } : {}),
+      countsTowardVictory,
+    };
+  }
+
+  private parseVictoryRules(value: unknown): MissionVictoryRules {
+    if (value === undefined) return structuredClone(DEFAULT_MISSION_VICTORY_RULES);
+    if (!isRecord(value)) throw new Error('Las condiciones de victoria no son válidas.');
+
+    const {
+      collectAllObjectives,
+      activateAllSwitches,
+      requireAllSurvivorsAtExit,
+      randomizeBlueAndGreenObjectives,
+    } = value;
+    if (
+      typeof collectAllObjectives !== 'boolean' ||
+      typeof requireAllSurvivorsAtExit !== 'boolean' ||
+      (activateAllSwitches !== undefined && typeof activateAllSwitches !== 'boolean') ||
+      (randomizeBlueAndGreenObjectives !== undefined &&
+        typeof randomizeBlueAndGreenObjectives !== 'boolean')
+    ) {
+      throw new Error('Las condiciones de victoria no son válidas.');
+    }
+
+    return {
+      collectAllObjectives,
+      activateAllSwitches: activateAllSwitches === true,
+      requireAllSurvivorsAtExit,
+      randomizeBlueAndGreenObjectives: randomizeBlueAndGreenObjectives === true,
+    };
+  }
+
   private objectiveForZones(zones: MissionDefinition['zones']): string {
     const count = zones.filter((zone) => zone.hasObjective).length;
     return count > 0
@@ -639,6 +733,7 @@ export class MissionService {
         startingZoneId: mission.startingZoneId,
         initialSurvivorPositions: mission.initialSurvivorPositions,
         boardBackgroundImage: mission.boardBackgroundImage,
+        victoryRules: mission.victoryRules,
       },
     };
   }
@@ -660,6 +755,7 @@ export class MissionService {
       startingZoneId: row.mission_data.startingZoneId,
       initialSurvivorPositions: row.mission_data.initialSurvivorPositions,
       boardBackgroundImage: row.mission_data.boardBackgroundImage,
+      victoryRules: row.mission_data.victoryRules,
       updatedAt: row.updated_at,
     };
   }

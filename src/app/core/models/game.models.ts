@@ -8,6 +8,20 @@ export type GamePhase = 'PLAYERS' | 'ZOMBIES' | 'FINAL';
 export type GameStatus = 'START' | 'PLAYING' | 'VICTORY' | 'DEFEAT';
 export type UnlockedColors = { BLUE: boolean; GREEN: boolean };
 
+export interface MissionVictoryRules {
+  collectAllObjectives: boolean;
+  activateAllSwitches?: boolean;
+  requireAllSurvivorsAtExit: boolean;
+  randomizeBlueAndGreenObjectives?: boolean;
+}
+
+export const DEFAULT_MISSION_VICTORY_RULES: MissionVictoryRules = {
+  collectAllObjectives: true,
+  activateAllSwitches: false,
+  requireAllSurvivorsAtExit: true,
+  randomizeBlueAndGreenObjectives: false,
+};
+
 export interface Mission {
   id: string;
   name: string;
@@ -19,6 +33,7 @@ export interface Mission {
   zones?: Zone[];
   startingZoneId?: string;
   initialSurvivorPositions?: string[];
+  victoryRules?: MissionVictoryRules;
 }
 
 export interface CombatLogEntry {
