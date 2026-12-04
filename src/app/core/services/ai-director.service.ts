@@ -321,8 +321,15 @@ export class AiDirectorService {
   }
 
   private spawnZombies(): void {
+    const unlockedColors = this.state.unlockedColors();
     const spawnZones = this.state.zones()
-      .filter((zone) => zone.type !== 'VOID' && zone.isSpawnZone)
+      .filter((zone) =>
+        zone.type !== 'VOID' &&
+        zone.isSpawnZone &&
+        (zone.spawnColor === undefined ||
+          zone.spawnColor === 'RED' ||
+          unlockedColors[zone.spawnColor]),
+      )
       .sort((first, second) => (first.spawnOrder ?? 99) - (second.spawnOrder ?? 99));
     for (const spawnZone of spawnZones) {
       const types = this.getSpawnTypes(this.state.dangerLevel());

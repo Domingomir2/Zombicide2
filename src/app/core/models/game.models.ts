@@ -6,6 +6,7 @@ export type DangerLevel = 'BLUE' | 'YELLOW' | 'ORANGE' | 'RED';
 export type ZombieType = 'WALKER' | 'RUNNER' | 'FATTY' | 'ABOMINATION';
 export type GamePhase = 'PLAYERS' | 'ZOMBIES' | 'FINAL';
 export type GameStatus = 'START' | 'PLAYING' | 'VICTORY' | 'DEFEAT';
+export type UnlockedColors = { BLUE: boolean; GREEN: boolean };
 
 export interface Mission {
   id: string;
@@ -50,6 +51,7 @@ export interface GameSnapshot {
   actionDescription: string;
   zombieStock: Record<ZombieType, number>;
   objectiveCollected: boolean;
+  unlockedColors: UnlockedColors;
   status: GameStatus;
   activeSurvivorId: string;
   pendingFoundItem: Weapon | null;

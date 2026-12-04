@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import type { Zone } from '../models/board.models';
+import type { TacticalColor, Zone } from '../models/board.models';
 import type { Mission } from '../models/game.models';
 
 export type MissionGridSize = 3 | 6 | 8 | 9;
@@ -216,12 +216,17 @@ export class MissionGeneratorService {
     const voidZoneIds = new Set(
       zones.filter((zone) => zone.type === 'VOID').map((zone) => zone.id),
     );
+    const tacticalColors: TacticalColor[] = ['RED', 'BLUE', 'GREEN'];
     if (
       zones.some((zone) =>
         zone.type === 'VOID' &&
         (zone.hasObjective ||
           zone.isSpawnZone ||
           zone.hasSearchChest ||
+          zone.objectiveColor !== undefined ||
+          zone.spawnColor !== undefined ||
+          zone.switchColor !== undefined ||
+          zone.randomizeObjectiveColor === true ||
           Boolean(zone.roomGroupId) ||
           zone.noiseTokens > 0 ||
           zone.connections.length > 0),
@@ -231,6 +236,19 @@ export class MissionGeneratorService {
       )
     ) {
       throw new Error('Las casillas inaccesibles no pueden tener marcadores, grupos ni conexiones.');
+    }
+    if (zones.some((zone) =>
+      (zone.objectiveColor !== undefined && !tacticalColors.includes(zone.objectiveColor)) ||
+      (zone.spawnColor !== undefined && !tacticalColors.includes(zone.spawnColor)) ||
+      (zone.switchColor !== undefined && zone.switchColor !== 'BLUE' && zone.switchColor !== 'GREEN') ||
+      (zone.randomizeObjectiveColor !== undefined && typeof zone.randomizeObjectiveColor !== 'boolean') ||
+      (zone.randomizeObjectiveColor === true && !zone.hasObjective) ||
+      zone.connections.some((connection) =>
+        connection.doorColor !== undefined &&
+        (!tacticalColors.includes(connection.doorColor) || !connection.hasDoor),
+      )
+    )) {
+      throw new Error('El mapa contiene una configuración de color táctico no válida.');
     }
 
     if (
@@ -252,7 +270,8 @@ export class MissionGeneratorService {
           !reciprocal ||
           !this.areOrthogonallyAdjacent(zone, target) ||
           reciprocal.hasDoor !== connection.hasDoor ||
-          reciprocal.isDoorOpen !== connection.isDoorOpen
+          reciprocal.isDoorOpen !== connection.isDoorOpen ||
+          reciprocal.doorColor !== connection.doorColor
         ) {
           throw new Error('El mapa contiene una conexión entre zonas no válida.');
         }

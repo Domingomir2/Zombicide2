@@ -1,5 +1,5 @@
 import { Component, computed, inject, input, OnInit, output, signal } from '@angular/core';
-import type { Zone, ZoneType } from '../../core/models/board.models';
+import type { TacticalColor, Zone, ZoneType } from '../../core/models/board.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 import { MissionGeneratorService, type MissionGridSize } from '../../core/services/mission-generator.service';
 import { MissionService } from '../../core/services/mission.service';
@@ -8,9 +8,13 @@ import { cycleConnectionState, edgeDelta, makeMissionDraft, type MissionDraft, t
 import { compressBoardBackgroundImage } from './mission-editor-image.util';
 import { MissionEditorJsonControlsComponent } from './mission-editor-json-controls.component';
 
-type EditorTool = ZoneType | 'SPAWN' | 'CHEST' | 'OBJECTIVE' | 'START' | 'GROUP' | 'UNGROUP';
+type EditorTool = ZoneType | 'SPAWN' | 'CHEST' | 'OBJECTIVE' | 'SWITCH' | 'START' | 'GROUP' | 'UNGROUP';
+type ObjectiveColorMode = TacticalColor | 'RANDOM';
+type SwitchColorMode = Exclude<TacticalColor, 'RED'> | 'NONE';
 type Edge = MissionEditorEdge;
 type ConnectionState = 'open' | 'door' | 'wall';
+const isTacticalColor = (value: string): value is TacticalColor =>
+  value === 'RED' || value === 'BLUE' || value === 'GREEN';
 
 @Component({
   selector: 'app-mission-editor',
@@ -24,7 +28,7 @@ export class MissionEditorComponent implements OnInit {
   readonly saved = output<MissionDefinition>();
   readonly deleted = output<void>();
   readonly cancelled = output<void>();
-  protected readonly tools: EditorTool[] = ['STREET', 'BUILDING', 'EXIT', 'VOID', 'SPAWN', 'CHEST', 'OBJECTIVE', 'START', 'GROUP', 'UNGROUP'];
+  protected readonly tools: EditorTool[] = ['STREET', 'BUILDING', 'EXIT', 'VOID', 'SPAWN', 'CHEST', 'OBJECTIVE', 'SWITCH', 'START', 'GROUP', 'UNGROUP'];
   protected readonly edges: Edge[] = ['RIGHT', 'BOTTOM'];
   protected readonly draft = signal<MissionDraft | null>(null);
   protected readonly activeTool = signal<EditorTool>('STREET');
@@ -33,6 +37,10 @@ export class MissionEditorComponent implements OnInit {
   protected readonly busy = signal(false);
   protected readonly backgroundBusy = signal(false);
   protected readonly gridOverlayOpacity = signal(0.7);
+  protected readonly doorColor = signal<TacticalColor>('RED');
+  protected readonly spawnColor = signal<TacticalColor>('RED');
+  protected readonly objectiveColorMode = signal<ObjectiveColorMode>('RED');
+  protected readonly switchColorMode = signal<SwitchColorMode>('BLUE');
   protected readonly error = signal('');
   protected readonly statusMessage = signal('');
   private readonly generator = inject(MissionGeneratorService);
@@ -58,6 +66,28 @@ export class MissionEditorComponent implements OnInit {
     const opacity = Number((event.target as HTMLInputElement).value);
     if (Number.isFinite(opacity)) {
       this.gridOverlayOpacity.set(Math.min(0.85, Math.max(0.15, opacity)));
+    }
+  }
+
+  protected updateDoorColor(event: Event): void {
+    const color = (event.target as HTMLSelectElement).value;
+    if (isTacticalColor(color)) this.doorColor.set(color);
+  }
+
+  protected updateSpawnColor(event: Event): void {
+    const color = (event.target as HTMLSelectElement).value;
+    if (isTacticalColor(color)) this.spawnColor.set(color);
+  }
+
+  protected updateObjectiveColor(event: Event): void {
+    const color = (event.target as HTMLSelectElement).value;
+    if (color === 'RANDOM' || isTacticalColor(color)) this.objectiveColorMode.set(color);
+  }
+
+  protected updateSwitchColor(event: Event): void {
+    const color = (event.target as HTMLSelectElement).value;
+    if (color === 'NONE' || color === 'BLUE' || color === 'GREEN') {
+      this.switchColorMode.set(color);
     }
   }
 
@@ -162,7 +192,7 @@ export class MissionEditorComponent implements OnInit {
     }
     if (
       changedZone.type === 'VOID' &&
-      ['SPAWN', 'OBJECTIVE'].includes(this.activeTool())
+      ['SPAWN', 'OBJECTIVE', 'SWITCH'].includes(this.activeTool())
     ) {
       this.error.set('Las casillas inaccesibles no admiten marcadores.');
       return;
@@ -219,8 +249,34 @@ export class MissionEditorComponent implements OnInit {
             }
           : ungrouped;
       }
-      if (this.activeTool() === 'SPAWN') return { ...zone, isSpawnZone: !zone.isSpawnZone };
-      if (this.activeTool() === 'OBJECTIVE') return { ...zone, hasObjective: !zone.hasObjective };
+      if (this.activeTool() === 'SPAWN') {
+        return zone.isSpawnZone
+          ? { ...zone, isSpawnZone: false, spawnColor: undefined }
+          : { ...zone, isSpawnZone: true, spawnColor: this.spawnColor() };
+      }
+      if (this.activeTool() === 'OBJECTIVE') {
+        if (zone.hasObjective) {
+          return {
+            ...zone,
+            hasObjective: false,
+            objectiveColor: undefined,
+            randomizeObjectiveColor: false,
+          };
+        }
+        const color = this.objectiveColorMode();
+        return {
+          ...zone,
+          hasObjective: true,
+          objectiveColor: color === 'RANDOM' ? 'RED' : color,
+          randomizeObjectiveColor: color === 'RANDOM',
+        };
+      }
+      if (this.activeTool() === 'SWITCH') {
+        const switchColor = this.switchColorMode();
+        return switchColor === 'NONE'
+          ? { ...zone, switchColor: undefined }
+          : { ...zone, switchColor };
+      }
       if (this.activeTool() === 'CHEST') {
         if (zone.type !== 'BUILDING') this.error.set('Los cofres solo pueden colocarse en edificios.');
         return zone.type === 'BUILDING' ? { ...zone, hasSearchChest: !zone.hasSearchChest } : zone;
@@ -233,7 +289,11 @@ export class MissionEditorComponent implements OnInit {
           roomGroupId: undefined,
           noiseTokens: 0,
           hasObjective: false,
+          objectiveColor: undefined,
+          randomizeObjectiveColor: false,
           isSpawnZone: false,
+          spawnColor: undefined,
+          switchColor: undefined,
           hasSearchChest: false,
           isChestSearched: false,
           isRevealed: false,
@@ -245,7 +305,7 @@ export class MissionEditorComponent implements OnInit {
         ...ungrouped,
         type,
         hasSearchChest: type === 'BUILDING' && zone.hasSearchChest === true,
-        ...(type === 'EXIT' ? { isSpawnZone: false } : {}),
+        ...(type === 'EXIT' ? { isSpawnZone: false, spawnColor: undefined } : {}),
       };
     }).map((zone) => this.activeTool() === 'EXIT' && zone.id !== zoneId && zone.type === 'EXIT'
       ? { ...zone, type: 'STREET' as const }
@@ -266,7 +326,7 @@ export class MissionEditorComponent implements OnInit {
     );
     if (!draft || !target || zone.type === 'VOID' || target.type === 'VOID') return;
     this.updateDraft({
-      zones: cycleConnectionState(draft.zones, zone.id, target.id),
+      zones: cycleConnectionState(draft.zones, zone.id, target.id, this.doorColor()),
     });
   }
 
@@ -317,6 +377,21 @@ export class MissionEditorComponent implements OnInit {
       target.connections.find((candidate) => candidate.targetZoneId === zone.id);
     if (!connection) return 'wall';
     return connection.hasDoor && !connection.isDoorOpen ? 'door' : 'open';
+  }
+
+  protected connectionColor(zone: Zone, edge: Edge): string {
+    const [dx, dy] = edgeDelta(edge);
+    const target = this.draft()?.zones.find((candidate) =>
+      candidate.x === zone.x + dx && candidate.y === zone.y + dy,
+    );
+    const connection = zone.connections.find((candidate) => candidate.targetZoneId === target?.id) ??
+      target?.connections.find((candidate) => candidate.targetZoneId === zone.id);
+    const color = connection?.doorColor ?? (connection?.hasDoor ? 'RED' : this.doorColor());
+    return { RED: '#ef4444', BLUE: '#3b82f6', GREEN: '#22c55e' }[color];
+  }
+
+  protected selectedDoorColorHex(): string {
+    return { RED: '#ef4444', BLUE: '#3b82f6', GREEN: '#22c55e' }[this.doorColor()];
   }
 
   protected connectionAvailable(zone: Zone, edge: Edge): boolean {

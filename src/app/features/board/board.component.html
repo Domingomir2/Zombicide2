@@ -54,7 +54,7 @@
 
         <div class="zone-markers">
           @if (zone.isSpawnZone) {
-            <app-zone-marker type="SPAWN" [spawnOrder]="zone.spawnOrder" />
+            <app-zone-marker type="SPAWN" [color]="zone.spawnColor ?? 'RED'" [spawnOrder]="zone.spawnOrder" />
           }
           @if (zone.type === 'EXIT') {
             <app-zone-marker type="EXIT" />
@@ -64,6 +64,9 @@
           }
           @if (zone.hasObjective) {
             <app-zone-marker type="OBJECTIVE" />
+          }
+          @if (zone.switchColor) {
+            <app-zone-marker type="SWITCH" [color]="zone.switchColor" />
           }
         </div>
 
@@ -158,6 +161,8 @@
         <app-zone-marker
           [type]="door.isOpen ? 'DOOR_OPEN' : 'DOOR_CLOSED'"
           [edge]="door.edge"
+          [color]="door.color"
+          [locked]="door.locked"
         />
       }
       }

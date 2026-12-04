@@ -1,4 +1,4 @@
-import type { Zone } from '../../core/models/board.models';
+import type { TacticalColor, Zone } from '../../core/models/board.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 
 export type MissionEditorEdge = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
@@ -14,7 +14,13 @@ const EDGE_DELTAS: Record<MissionEditorEdge, [number, number]> = {
 export const edgeDelta = (edge: MissionEditorEdge): [number, number] => EDGE_DELTAS[edge];
 
 export const createBlankMap = (zones: Zone[], exitZoneId: string): Zone[] =>
-  zones.map((zone) => ({
+  zones.map(({
+    objectiveColor: _objectiveColor,
+    randomizeObjectiveColor: _randomizeObjectiveColor,
+    spawnColor: _spawnColor,
+    switchColor: _switchColor,
+    ...zone
+  }) => ({
     ...zone,
     type: zone.id === exitZoneId ? 'EXIT' : 'STREET',
     hasObjective: false,
@@ -23,7 +29,7 @@ export const createBlankMap = (zones: Zone[], exitZoneId: string): Zone[] =>
     isChestSearched: false,
     isRevealed: false,
     hasSpawned: false,
-    connections: zone.connections.map((connection) => ({
+    connections: zone.connections.map(({ doorColor: _doorColor, ...connection }) => ({
       ...connection,
       hasDoor: false,
       isDoorOpen: false,
@@ -67,6 +73,7 @@ export const cycleConnectionState = (
   zones: Zone[],
   zoneId: string,
   targetId: string,
+  doorColor: TacticalColor = 'RED',
 ): Zone[] => {
   const firstZone = zones.find((zone) => zone.id === zoneId);
   const secondZone = zones.find((zone) => zone.id === targetId);
@@ -84,7 +91,7 @@ export const cycleConnectionState = (
   const nextConnection = !existing
     ? { hasDoor: false, isDoorOpen: true }
     : !existing.hasDoor || existing.isDoorOpen
-      ? { hasDoor: true, isDoorOpen: false }
+      ? { hasDoor: true, isDoorOpen: false, doorColor }
       : null;
 
   return zones.map((zone) => {

@@ -57,6 +57,14 @@
       <button class="action-button attack" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="attack()">Atacar{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
     }
     <button class="action-button search" type="button" [disabled]="!state.canControlActiveSurvivor() || !canSearch()" (click)="search()">Buscar{{ searchIsFree() ? ' (Gratis)' : '' }}</button>
+    @if (state.activeLogicalZoneHasObjective()) {
+      <button class="action-button" type="button" [disabled]="!state.canInteractObjective()" (click)="state.interactObjective()">Recoger objetivo</button>
+    }
+    @if (state.activeSwitchColor(); as switchColor) {
+      <button class="action-button" type="button" [disabled]="!state.canActivateSwitch()" (click)="state.activateSwitch()">
+        Activar Interruptor {{ switchColor === 'BLUE' ? 'Azul' : 'Verde' }}
+      </button>
+    }
     <button class="action-button" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="makeNoise()">Hacer ruido</button>
     <button class="action-button inventory" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="inventoryRequested.emit()">Reorganizar inventario</button>
     @if (state.nearbySurvivor(); as partner) {

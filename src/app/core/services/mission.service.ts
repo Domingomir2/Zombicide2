@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import type { Zone, ZoneType } from '../models/board.models';
+import type { TacticalColor, Zone, ZoneType } from '../models/board.models';
 import type { Survivor } from '../models/entity.models';
 import type { DangerLevel } from '../models/game.models';
 import type { MissionDefinition, UserMissionRow, UserMissionWrite } from '../models/multiplayer.models';
@@ -22,6 +22,9 @@ interface PortableMission {
 }
 
 const DANGER_LEVELS: DangerLevel[] = ['BLUE', 'YELLOW', 'ORANGE', 'RED'];
+const TACTICAL_COLORS: TacticalColor[] = ['RED', 'BLUE', 'GREEN'];
+const isTacticalColor = (value: unknown): value is TacticalColor =>
+  typeof value === 'string' && TACTICAL_COLORS.includes(value as TacticalColor);
 const STAT_FIELDS = [
   'zombiesKilled', 'walkersKilled', 'runnersKilled', 'fattiesKilled',
   'abominationsKilled', 'xpEarned', 'turnsSurvived', 'damageTaken',
@@ -419,7 +422,13 @@ export class MissionService {
       type: zone.type,
       noiseTokens: zone.noiseTokens,
       hasObjective: zone.hasObjective,
+      ...(zone.objectiveColor ? { objectiveColor: zone.objectiveColor } : {}),
+      ...(zone.randomizeObjectiveColor !== undefined
+        ? { randomizeObjectiveColor: zone.randomizeObjectiveColor }
+        : {}),
       isSpawnZone: zone.isSpawnZone,
+      ...(zone.spawnColor ? { spawnColor: zone.spawnColor } : {}),
+      ...(zone.switchColor ? { switchColor: zone.switchColor } : {}),
       ...(zone.spawnOrder !== undefined ? { spawnOrder: zone.spawnOrder } : {}),
       ...(zone.hasSearchChest !== undefined ? { hasSearchChest: zone.hasSearchChest } : {}),
       ...(zone.isChestSearched !== undefined ? { isChestSearched: zone.isChestSearched } : {}),
@@ -430,6 +439,7 @@ export class MissionService {
         targetZoneId: connection.targetZoneId,
         hasDoor: connection.hasDoor,
         isDoorOpen: connection.isDoorOpen,
+        ...(connection.doorColor ? { doorColor: connection.doorColor } : {}),
       })),
     };
   }
@@ -462,6 +472,24 @@ export class MissionService {
           throw new Error(`El marcador ${flag} de ${id} no es válido.`);
         }
       }
+      for (const colorField of ['objectiveColor', 'spawnColor'] as const) {
+        if (value[colorField] !== undefined && !isTacticalColor(value[colorField])) {
+          throw new Error(`El color ${colorField} de ${id} no es válido.`);
+        }
+      }
+      if (
+        value['switchColor'] !== undefined &&
+        value['switchColor'] !== 'BLUE' &&
+        value['switchColor'] !== 'GREEN'
+      ) {
+        throw new Error(`El color del interruptor de ${id} no es válido.`);
+      }
+      if (
+        value['randomizeObjectiveColor'] !== undefined &&
+        typeof value['randomizeObjectiveColor'] !== 'boolean'
+      ) {
+        throw new Error(`La opción de objetivo aleatorio de ${id} no es válida.`);
+      }
       if (value['hasSearchChest'] === true && type !== 'BUILDING') {
         throw new Error(`El cofre de ${id} debe estar dentro de un edificio.`);
       }
@@ -482,10 +510,19 @@ export class MissionService {
           typeof connection['isDoorOpen'] !== 'boolean') {
           throw new Error(`La conexión ${connectionIndex + 1} de ${id} no es válida.`);
         }
+        if (
+          connection['doorColor'] !== undefined &&
+          (!isTacticalColor(connection['doorColor']) || connection['hasDoor'] !== true)
+        ) {
+          throw new Error(`El color de la puerta de ${id} no es válido.`);
+        }
         return {
           targetZoneId: connection['targetZoneId'],
           hasDoor: connection['hasDoor'],
           isDoorOpen: connection['isDoorOpen'],
+          ...(isTacticalColor(connection['doorColor'])
+            ? { doorColor: connection['doorColor'] }
+            : {}),
         };
       });
       if (new Set(parsedConnections.map((connection) => connection.targetZoneId)).size !== parsedConnections.length) {
@@ -499,7 +536,19 @@ export class MissionService {
         type: type as ZoneType,
         noiseTokens: noiseTokens as number,
         hasObjective,
+        ...(isTacticalColor(value['objectiveColor'])
+          ? { objectiveColor: value['objectiveColor'] }
+          : {}),
+        ...(typeof value['randomizeObjectiveColor'] === 'boolean'
+          ? { randomizeObjectiveColor: value['randomizeObjectiveColor'] }
+          : {}),
         isSpawnZone,
+        ...(isTacticalColor(value['spawnColor'])
+          ? { spawnColor: value['spawnColor'] }
+          : {}),
+        ...(value['switchColor'] === 'BLUE' || value['switchColor'] === 'GREEN'
+          ? { switchColor: value['switchColor'] }
+          : {}),
         ...(typeof value['spawnOrder'] === 'number' ? { spawnOrder: value['spawnOrder'] } : {}),
         ...(typeof value['hasSearchChest'] === 'boolean' ? { hasSearchChest: value['hasSearchChest'] } : {}),
         ...(typeof value['isChestSearched'] === 'boolean' ? { isChestSearched: value['isChestSearched'] } : {}),

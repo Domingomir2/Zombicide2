@@ -35,11 +35,34 @@
     <div class="editor-tools" aria-label="Herramientas de mapa">
       @for (tool of tools; track tool) {
         <button type="button" [class.active]="activeTool() === tool" (click)="selectTool(tool)">
-          {{ tool === 'STREET' ? 'Calle' : tool === 'BUILDING' ? 'Edificio' : tool === 'EXIT' ? 'Salida' : tool === 'VOID' ? 'Inaccesible (Vacío)' : tool === 'SPAWN' ? 'Aparición' : tool === 'CHEST' ? 'Cofre' : tool === 'OBJECTIVE' ? 'Objetivo' : tool === 'START' ? 'Inicio' : tool === 'GROUP' ? 'Agrupar Zonas' : 'Desagrupar' }}
+          {{ tool === 'STREET' ? 'Calle' : tool === 'BUILDING' ? 'Edificio' : tool === 'EXIT' ? 'Salida' : tool === 'VOID' ? 'Inaccesible (Vacío)' : tool === 'SPAWN' ? 'Aparición' : tool === 'CHEST' ? 'Cofre' : tool === 'OBJECTIVE' ? 'Objetivo' : tool === 'SWITCH' ? 'Interruptor' : tool === 'START' ? 'Inicio' : tool === 'GROUP' ? 'Agrupar Zonas' : 'Desagrupar' }}
         </button>
       }
       <button type="button" class="random-button" (click)="generateBase()">Generar base aleatoria</button>
       <button type="button" class="template-button" (click)="clearMapForTracing()">Limpiar / Plantilla de Calco</button>
+    </div>
+    <div class="tactical-color-controls" aria-label="Configuración de colores tácticos">
+      <label>Puertas
+        <select [value]="doorColor()" (change)="updateDoorColor($event)">
+          <option value="RED">Roja</option><option value="BLUE">Azul</option><option value="GREEN">Verde</option>
+        </select>
+      </label>
+      <label>Aparición
+        <select [value]="spawnColor()" (change)="updateSpawnColor($event)">
+          <option value="RED">Roja</option><option value="BLUE">Azul</option><option value="GREEN">Verde</option>
+        </select>
+      </label>
+      <label>Objetivo
+        <select [value]="objectiveColorMode()" (change)="updateObjectiveColor($event)">
+          <option value="RED">Rojo</option><option value="BLUE">Azul</option><option value="GREEN">Verde</option>
+          <option value="RANDOM">Sortear Azul/Verde</option>
+        </select>
+      </label>
+      <label>Interruptor
+        <select [value]="switchColorMode()" (change)="updateSwitchColor($event)">
+          <option value="BLUE">Azul</option><option value="GREEN">Verde</option><option value="NONE">Sin interruptor</option>
+        </select>
+      </label>
     </div>
     <div class="background-controls">
       <button type="button" [disabled]="backgroundBusy()" (click)="backgroundFileInput.click()">
@@ -74,7 +97,7 @@
 
     <div class="connection-legend" aria-label="Estados de las aristas">
       <span><i class="legend-open"></i>Paso abierto</span>
-      <span><i class="legend-door"></i>Puerta cerrada</span>
+      <span><i class="legend-door" [style.--door-color]="selectedDoorColorHex()"></i>Puerta cerrada</span>
       <span><i class="legend-wall"></i>Muro sólido</span>
       <small>Haz clic en una arista para cambiar su estado</small>
     </div>
@@ -111,10 +134,11 @@
               [attr.aria-label]="'Casilla ' + zone.id + ', ' + (zone.type === 'STREET' ? 'calle' : zone.type === 'BUILDING' ? 'edificio' : zone.type === 'VOID' ? 'inaccesible' : 'salida')" (click)="paint(zone.id)">
               <span class="coordinates">{{ zone.x + 1 }}.{{ zone.y + 1 }}</span>
               @if (zone.type !== 'VOID') {
-                @if (zone.isSpawnZone) { <app-zone-marker type="SPAWN" [spawnOrder]="zone.spawnOrder" /> }
+                @if (zone.isSpawnZone) { <app-zone-marker type="SPAWN" [color]="zone.spawnColor ?? 'RED'" [spawnOrder]="zone.spawnOrder" /> }
                 @if (zone.type === 'EXIT') { <app-zone-marker type="EXIT" /> }
                 @if (zone.hasSearchChest) { <app-zone-marker [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" /> }
                 @if (zone.hasObjective) { <app-zone-marker type="OBJECTIVE" /> }
+                @if (zone.switchColor) { <app-zone-marker type="SWITCH" [color]="zone.switchColor" /> }
                 @for (position of mission.initialSurvivorPositions; track $index) {
                   @if (position === zone.id) { <app-zone-marker type="START" [spawnOrder]="$index + 1" /> }
                 }
@@ -124,6 +148,7 @@
               @if (connectionAvailable(zone, edge) && !hasSameRoomOnSide(zone, edge)) {
                 <button type="button" class="connection-toggle"
                   [class]="'connection-toggle edge-' + edge.toLowerCase() + ' state-' + connectionState(zone, edge)"
+                  [style.--door-color]="connectionColor(zone, edge)"
                   [attr.aria-label]="'Arista ' + edgeLabel(edge) + ' entre ' + zone.id + ' y la zona adyacente: ' + connectionStateLabel(connectionState(zone, edge)) + '. Clic para cambiar estado'"
                   [title]="'Arista ' + edgeLabel(edge) + ': ' + connectionStateLabel(connectionState(zone, edge))"
                   (click)="cycleConnection(zone, edge); $event.stopPropagation()">

@@ -1,6 +1,6 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { CombatService } from '../../core/services/combat.service';
-import type { Zone } from '../../core/models/board.models';
+import type { TacticalColor, Zone } from '../../core/models/board.models';
 import { ZOMBIE_CATALOG } from '../../core/models/entity.models';
 import type { Survivor, Zombie } from '../../core/models/entity.models';
 import type { ZombieType } from '../../core/models/game.models';
@@ -24,6 +24,8 @@ interface DoorIndicator {
   targetZoneId: string;
   edge: 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
   isOpen: boolean;
+  color: TacticalColor;
+  locked: boolean;
 }
 
 const ZOMBIE_TYPE_ORDER: ZombieType[] = [
@@ -278,6 +280,11 @@ export class BoardComponent {
         targetZoneId: target.id,
         edge,
         isOpen: connection.isDoorOpen,
+        color: connection.doorColor ?? 'RED',
+        locked: !this.boardService.isDoorColorUnlocked(
+          connection.doorColor,
+          this.state.unlockedColors(),
+        ),
       }];
     });
   }

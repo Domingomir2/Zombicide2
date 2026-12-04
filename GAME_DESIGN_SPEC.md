@@ -93,6 +93,18 @@ Estructura recomendada dentro de `src/app/`:
   * Desde el **Editor de Misiones**, el creador puede seleccionar una imagen de su ordenador local (`<input type="file" accept="image/*">`, como losetas reales de Zombicide) para usarla como **fondo visual del tablero completo**.
   * **Optimización y Sincronización Multijugador:** Al cargar la imagen local en el navegador, se redimensiona y comprime automáticamente mediante `<canvas>` (máximo `1200×1200 px`, formato `image/webp` o `image/jpeg` calidad `0.78`, asegurando un peso ligero `< 250 KB`) generando un `Data URL` portable (o subiéndola a Supabase Storage si está configurado).
   * **Transparencia Táctica de Zonas y Opacidad Regulable en Partida (`cellOpacity`):** Cuando `boardBackgroundImage` está presente, `BoardComponent` renderiza esa imagen ajustada a la cuadrícula (`background-size: 100% 100%`) y aplica una opacidad regulable (`--cell-bg-opacity`, por defecto `0.35`, ajustable entre `0.05` y `0.90`) sobre el fondo de las casillas `STREET`, `BUILDING` reveladas y `EXIT` mediante un control deslizante integrado en la barra del tablero (persistido en `localStorage` bajo `dead_sector_board_cell_opacity`). Esto permite a cada jugador regular a su gusto cuánto se ve la ilustración del mapa debajo sin afectar la opacidad de la **Niebla de Guerra** (`!isRevealed`), los muros, las puertas, los marcadores SVG ni las fichas.
+* **Sistema de Objetivos, Puertas, Interruptores y Zonas de Aparición por Color (`RED` / `BLUE` / `GREEN`):**
+  * **Colores de Puerta (`doorColor`):** Las puertas (`hasDoor: true`) pueden ser estándar (`'DEFAULT'` / roja) o estar bloqueadas electrónicamente por código de color: **Puerta Azul (`'BLUE'`)** o **Puerta Verde (`'GREEN'`)**. Una puerta Azul o Verde **no puede abrirse** (ni siquiera con armas con `canOpenDoors: true`) hasta que se haya activado su color correspondiente (`unlockedColors` incluye `'BLUE'` o `'GREEN'`).
+  * **Zonas de Aparición Condicionales (`spawnColor`):** Las `SPAWN_ZONE` pueden ser estándar (`'RED'`, activas desde el turno 1) o condicionales: **Aparición Azul (`'BLUE'`)** y **Aparición Verde (`'GREEN'`)**. Durante la Fase de Zombis, `AiDirectorService` **solo genera oleadas** en las zonas `'RED'` y en aquellas zonas `'BLUE'` o `'GREEN'` cuyo color haya sido activado durante la partida.
+  * **Fichas de Objetivo (`objectiveColor` y Aleatorización al Recoger):**
+    * Todos los objetivos del tablero se muestran inicialmente boca abajo como **fichas de objetivo rojas (`'RED'`)** en el mapa (ocultando su color real hasta ser recogidos), pero en la configuración de la misión cada objetivo tiene asignado un `objectiveColor: 'RED' | 'BLUE' | 'GREEN'` (o se sortean aleatoriamente al iniciar la partida entre los objetivos colocados si la misión marca objetivos aleatorios: ej. 1 Azul y/o 1 Verde ocultos entre los objetivos rojos).
+    * Al ejecutar **Interactuar con Objetivo** (1 acción, sin zombis en la zona lógica):
+      * Se revela y recoge el objetivo (sumando `+5 XP` al superviviente).
+      * Si el objetivo revelado era **Azul (`'BLUE'`)**, se activa globalmente el código **Azul** (`unlockedColors.BLUE = true`): se desbloquean todas las **Puertas Azules** del mapa y se activan permanentemente todas las **Zonas de Aparición Azules**.
+      * Si el objetivo revelado era **Verde (`'GREEN'`)**, se activa globalmente el código **Verde** (`unlockedColors.GREEN = true`): se desbloquean todas las **Puertas Verdes** y se activan permanentemente todas las **Zonas de Aparición Verdes**.
+  * **Interruptores / Consola de Seguridad (`hasSwitch` / `switchColor`):**
+    * Una casilla puede contener un **Interruptor** (`switchColor: 'BLUE' | 'GREEN'`) que actúa como activador remoto reutilizable (1 acción al interactuar en esa casilla sin zombis).
+    * Al accionar un interruptor Azul o Verde, alterna o desbloquea el estado de las puertas de ese color (`switchState[color] = !switchState[color]`): si estaban bloqueadas, permite abrirlas (o las abre/cierra según configuración) y activa/conmuta el estado de las zonas de aparición de ese color, registrándolo en el `combatLog` y sincronizándolo en `PersistedGameState`.
 
 
 
@@ -700,16 +712,22 @@ export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
   ABOMINATION: { type: 'ABOMINATION', name: 'Abominación', maxHp: 3, actionsPerTurn: 1, minDamageRequired: 3, xpReward: 5, description: 'Monstruo imparable. Requiere daño 3 o Molotov.' }
 };
 
+export type TacticalColor = 'RED' | 'BLUE' | 'GREEN';
+
+// Actualizar en la interfaz Zone:
 export interface Zone {
   id: string;
   x: number;
   y: number;
   type: ZoneType;
-  roomGroupId?: string;      // Si varias celdas comparten roomGroupId, actúan como una única zona lógica
+  roomGroupId?: string;
   noiseTokens: number;
   hasObjective: boolean;
+  objectiveColor?: TacticalColor; // 'RED' estándar, 'BLUE' o 'GREEN' ocultos entre los rojos
   isSpawnZone: boolean;
   spawnOrder?: number;
+  spawnColor?: TacticalColor;     // 'RED' activo desde turno 1; 'BLUE'/'GREEN' activos al desbloquearse
+  switchColor?: 'BLUE' | 'GREEN'; // Interruptor táctico en la casilla
   hasSearchChest?: boolean;
   isChestSearched?: boolean;
   isRevealed?: boolean;
@@ -718,9 +736,11 @@ export interface Zone {
     targetZoneId: string;
     hasDoor: boolean;
     isDoorOpen: boolean;
+    doorColor?: TacticalColor;    // 'RED' (normal), 'BLUE' o 'GREEN' (requiere código activo)
   }[];
 }
 
+// Añadir en GameSnapshot:
 export interface GameSnapshot {
   survivors: Survivor[];
   zombies: Zombie[];
@@ -728,7 +748,11 @@ export interface GameSnapshot {
   equipmentDeck: Weapon[];
   combatLog: string[];
   actionDescription: string;
-  boardBackgroundImage?: string; // Se sincroniza con todos los jugadores de la sala
+  boardBackgroundImage?: string;
+  unlockedColors: {
+    BLUE: boolean;
+    GREEN: boolean;
+  };
 }
 
 export interface PlayerAssignment {
@@ -886,8 +910,10 @@ export interface SupabaseGameRow {
           * Incluir un botón **"Plantilla Base (3×3 / 6×6 / 9×9)"** que inicialice el tablero limpio con calles perimetrales conectadas y bloques interiores listos para calcar sobre una imagen de fondo (`boardBackgroundImage`), dibujando líneas guía sutiles cada **3 casillas** para marcar visualmente los límites entre módulos de loseta (tanto en `6×6` como en `9×9`).
           * Ajustar dinámicamente el ancho de celda en `BoardComponent` y `MissionEditorComponent` cuando `gridSize === 9` para que las 81 casillas quepan limpiamente en pantalla sin desbordar los paneles laterales.
           * Añadir un slider de **"Opacidad de celdas sobre fondo"** (`0.15` a `0.85`) en el editor para transparentar las casillas mientras se calcan muros, puertas y habitaciones sobre la foto de una loseta física.
-
-
+  13. **Objetivos, Puertas, Interruptores y Spawns de Colores (`RED` / `BLUE` / `GREEN`):**
+      * **Editor de Misiones (`MissionEditorComponent`):** Permitir asignar color (`Rojo`, `Azul`, `Verde`) a las **Puertas**, **Zonas de Aparición** y **Objetivos** (con opción de **"Sortear objetivo Azul/Verde al azar"** entre los objetivos rojos al iniciar partida), además de colocar **Interruptores Azul/Verde** en casillas.
+      * **Marcadores Visuales (`ZoneMarkerComponent` & `BoardComponent`):** Renderizar puertas, spawns, objetivos (mostrados como ficha roja estándar hasta recogerse) e interruptores con su color distintivo (`#ef4444` rojo, `#3b82f6` azul, `#22c55e` verde) e icono de candado cuando una puerta Azul/Verde esté bloqueada.
+      * **Lógica de Juego (`GameStateService`, `BoardService` & `AiDirectorService`):** Bloquear apertura de puertas Azules/Verdes mientras `unlockedColors[color]` sea `false`; activar el color al recoger un objetivo Azul/Verde o accionar un interruptor; y filtrar las zonas de aparición en `AiDirectorService` para activar spawns `'BLUE'` o `'GREEN'` únicamente cuando su color esté activo.
 
 ---
 

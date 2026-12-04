@@ -1,7 +1,8 @@
 import { Injectable } from '@angular/core';
-import type { Zone } from '../models/board.models';
+import type { TacticalColor, Zone } from '../models/board.models';
 import type { Weapon } from '../models/card.models';
 import type { Survivor, Zombie } from '../models/entity.models';
+import type { UnlockedColors } from '../models/game.models';
 
 @Injectable({ providedIn: 'root' })
 export class BoardService {
@@ -332,7 +333,21 @@ export class BoardService {
     return [startZoneId, ...entryZoneIds.reverse()];
   }
 
-  openDoor(zones: Zone[], survivorZoneId: string, targetZoneId: string): Zone[] {
+  isDoorColorUnlocked(
+    doorColor: TacticalColor | undefined,
+    unlockedColors: UnlockedColors,
+  ): boolean {
+    if (doorColor === 'BLUE') return unlockedColors.BLUE;
+    if (doorColor === 'GREEN') return unlockedColors.GREEN;
+    return true;
+  }
+
+  openDoor(
+    zones: Zone[],
+    survivorZoneId: string,
+    targetZoneId: string,
+    unlockedColors: UnlockedColors,
+  ): Zone[] {
     const logicalZoneIds = new Set(this.getLogicalZoneIds(survivorZoneId, zones));
     const source = zones.find(
       (zone) =>
@@ -352,6 +367,12 @@ export class BoardService {
         (connection) => connection.targetZoneId === targetZoneId && connection.hasDoor,
       )
     ) {
+      return zones;
+    }
+    const selectedDoor = source.connections.find(
+      (connection) => connection.targetZoneId === targetZoneId && connection.hasDoor,
+    );
+    if (!selectedDoor || !this.isDoorColorUnlocked(selectedDoor.doorColor, unlockedColors)) {
       return zones;
     }
 
