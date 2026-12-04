@@ -866,11 +866,33 @@ export class GameStateService {
     )?.playerName ?? null;
   }
 
-  beginTargeting(weapon: Weapon): boolean {
+  getAutomaticMeleeTarget(survivor: Survivor): Zombie | null {
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones()),
+    );
+    const zombiesInLogicalZone = this.zombies().filter((zombie) =>
+      logicalZoneIds.has(zombie.zoneId),
+    );
+    const zombieTypes = new Set(zombiesInLogicalZone.map((zombie) => zombie.type));
+
+    return zombiesInLogicalZone.length === 1 || zombieTypes.size === 1
+      ? zombiesInLogicalZone[0] ?? null
+      : null;
+  }
+
+  beginTargeting(weapon: Weapon, targetZoneId?: string): boolean {
     const survivor = this.activeSurvivor();
+    const isMelee = weapon.range[1] === 0;
     const isEquipped = survivor.equipped.some((item) => item?.id === weapon.id);
+    const logicalZoneIds = targetZoneId
+      ? this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones())
+      : [];
     if (
       !isEquipped ||
+      (targetZoneId !== undefined &&
+        (!isMelee ||
+          !logicalZoneIds.includes(targetZoneId) ||
+          !this.zombies().some((zombie) => zombie.zoneId === targetZoneId))) ||
       !this.canControlSurvivor(survivor.id) ||
       this.hasPendingInventoryReorganization() ||
       (
@@ -884,11 +906,10 @@ export class GameStateService {
       return false;
     }
 
-    const isMelee = weapon.range[1] === 0;
     this.targetingMode.set({
       weapon,
       stage: isMelee ? 'ZOMBIE' : 'ZONE',
-      zoneId: isMelee ? survivor.zoneId : null,
+      zoneId: isMelee ? targetZoneId ?? survivor.zoneId : null,
     });
     return true;
   }
