@@ -2,8 +2,10 @@ import { Injectable } from '@angular/core';
 import type { Zone } from '../models/board.models';
 import type { Mission } from '../models/game.models';
 
+export type MissionGridSize = 3 | 6 | 8;
+
 export interface MissionGenerationOptions {
-  gridSize: 6 | 8;
+  gridSize: MissionGridSize;
   spawnCount: number;
   objectiveCount: number;
   survivorCount: number;
@@ -111,6 +113,30 @@ export class MissionGeneratorService {
     };
   }
 
+  createBlankZones(gridSize: MissionGridSize): Zone[] {
+    const zones = Array.from({ length: gridSize ** 2 }, (_, index): Zone => ({
+      id: this.zoneId(index % gridSize, Math.floor(index / gridSize)),
+      x: index % gridSize,
+      y: Math.floor(index / gridSize),
+      type: 'STREET',
+      noiseTokens: 0,
+      hasObjective: false,
+      isSpawnZone: false,
+      connections: [],
+    }));
+
+    return zones.map((zone) => ({
+      ...zone,
+      connections: zones
+        .filter((neighbor) => this.areOrthogonallyAdjacent(zone, neighbor))
+        .map((neighbor) => ({
+          targetZoneId: neighbor.id,
+          hasDoor: false,
+          isDoorOpen: true,
+        })),
+    }));
+  }
+
   hydrateMapMarkers(zones: Zone[]): Zone[] {
     const spawnOrders = new Map(
       zones
@@ -139,7 +165,7 @@ export class MissionGeneratorService {
     const gridSize = Math.sqrt(zones.length);
     if (
       !Number.isInteger(gridSize) ||
-      (gridSize !== 6 && gridSize !== 8) ||
+      (gridSize !== 3 && gridSize !== 6 && gridSize !== 8) ||
       zones.some(
         (zone) =>
           !Number.isInteger(zone.x) ||
@@ -151,7 +177,7 @@ export class MissionGeneratorService {
       ) ||
       new Set(zones.map((zone) => `${zone.x},${zone.y}`)).size !== zones.length
     ) {
-      throw new Error('El mapa debe ser una cuadrícula completa de 6×6 u 8×8.');
+      throw new Error('El mapa debe ser una cuadrícula completa de 3×3, 6×6 u 8×8.');
     }
 
     const zoneById = new Map(zones.map((zone) => [zone.id, zone]));
@@ -200,18 +226,24 @@ export class MissionGeneratorService {
   }
 
   private validateOptions(options: MissionGenerationOptions): void {
-    if (options.gridSize !== 6 && options.gridSize !== 8) {
-      throw new Error('El tamaño del tablero debe ser 6 u 8.');
+    if (options.gridSize !== 3 && options.gridSize !== 6 && options.gridSize !== 8) {
+      throw new Error('El tamaño del tablero debe ser 3, 6 u 8.');
     }
-    if (!Number.isInteger(options.spawnCount) || options.spawnCount < 2 || options.spawnCount > 6) {
-      throw new Error('La cantidad de zonas de aparición debe estar entre 2 y 6.');
+    if (
+      !Number.isInteger(options.spawnCount) ||
+      options.spawnCount < 2 ||
+      options.spawnCount > (options.gridSize === 3 ? 5 : 6)
+    ) {
+      const maxSpawnCount = options.gridSize === 3 ? 5 : 6;
+      throw new Error(`La cantidad de zonas de aparición debe estar entre 2 y ${maxSpawnCount}.`);
     }
     if (
       !Number.isInteger(options.objectiveCount) ||
       options.objectiveCount < 1 ||
-      options.objectiveCount > 5
+      options.objectiveCount > 5 ||
+      options.objectiveCount > (options.gridSize - 2) ** 2
     ) {
-      throw new Error('La cantidad de objetivos debe estar entre 1 y 5.');
+      throw new Error('La cantidad de objetivos no es válida para el tamaño del tablero.');
     }
     if (
       !Number.isInteger(options.survivorCount) ||

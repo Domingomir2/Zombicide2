@@ -16,12 +16,15 @@
   [style.width.px]="680 * zoom() / 100"
   [style.gridTemplateColumns]="'repeat(' + boardGridSize() + ', 1fr)'"
   [style.gridTemplateRows]="'repeat(' + boardGridSize() + ', 1fr)'"
+  [style.backgroundImage]="state.mission()?.boardBackgroundImage ? 'url(' + state.mission()?.boardBackgroundImage + ')' : null"
+  [class.has-background]="!!state.mission()?.boardBackgroundImage"
   aria-label="Tablero de juego"
 >
   @for (zone of state.zones(); track zone.id) {
     <div
       class="zone"
       [class.building]="zone.type === 'BUILDING'"
+      [class.image-background-zone]="!!state.mission()?.boardBackgroundImage && !isZoneUnrevealed(zone) && (zone.type === 'STREET' || zone.type === 'BUILDING')"
       [class.room-group]="isInRoomGroup(zone)"
       [class.group-top]="hasSameRoomOnSide(zone, 'TOP')"
       [class.group-right]="hasSameRoomOnSide(zone, 'RIGHT')"

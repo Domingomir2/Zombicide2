@@ -13,6 +13,7 @@ export interface Mission {
   description: string;
   objective: string;
   difficulty: DangerLevel;
+  boardBackgroundImage?: string;
   survivorCount?: number;
   zones?: Zone[];
   startingZoneId?: string;
@@ -52,4 +53,5 @@ export interface GameSnapshot {
   status: GameStatus;
   activeSurvivorId: string;
   pendingFoundItem: Weapon | null;
+  boardBackgroundImage?: string;
 }

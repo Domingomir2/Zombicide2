@@ -1491,6 +1491,9 @@ export class GameStateService {
     this.status.set(snapshot.status);
     this.activeSurvivorId.set(snapshot.activeSurvivorId);
     this.pendingFoundItem.set(structuredClone(snapshot.pendingFoundItem));
+    this.mission.update((mission) => mission
+      ? { ...mission, boardBackgroundImage: snapshot.boardBackgroundImage }
+      : mission);
     this.isFreeInventoryReorg.set(false);
     this.cancelTargeting();
     this.addCombatLog(`Acción deshecha: ${snapshot.actionDescription}.`);
@@ -1772,6 +1775,7 @@ export class GameStateService {
             description: mission.description,
             objective: mission.objective,
             difficulty: mission.difficulty,
+            boardBackgroundImage: mission.boardBackgroundImage,
             survivorCount: mission.survivorCount,
             startingZoneId: mission.startingZoneId,
           }
@@ -1832,6 +1836,7 @@ export class GameStateService {
       status: this.status(),
       activeSurvivorId: this.activeSurvivorId(),
       pendingFoundItem: this.pendingFoundItem(),
+      boardBackgroundImage: this.mission()?.boardBackgroundImage,
     });
     this.actionHistory.update((history) => [...history, snapshot]);
     this.markLocalMutation();

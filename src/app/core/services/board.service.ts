@@ -34,6 +34,11 @@ export class BoardService {
       .map((candidate) => candidate.id);
   }
 
+  /** Returns the stable key shared by every cell in a logical room. */
+  getLogicalZoneKey(zone: Zone): string {
+    return zone.roomGroupId ?? zone.id;
+  }
+
   areSameLogicalZone(zoneIdA: string, zoneIdB: string, zones: Zone[]): boolean {
     if (zoneIdA === zoneIdB) return true;
     const first = zones.find((zone) => zone.id === zoneIdA);
@@ -51,38 +56,51 @@ export class BoardService {
   }
 
   getZonesInRange(zones: Zone[], originZoneId: string, range: Weapon['range']): Zone[] {
-    const origin = zones.find((zone) => zone.id === originZoneId);
-    if (!origin) return [];
-
-    return zones.filter((target) => {
-      const distance = this.getLogicalDistance(zones, origin.id, target.id);
-      return (
-        distance >= range[0] &&
-        distance <= range[1] &&
-        this.hasLineOfSight(zones, originZoneId, target.id)
-      );
-    });
+    return this.getZonesInRangeFromLogicalZone(zones, originZoneId, range);
   }
 
-  /** Checks orthogonal visibility, treating each room group as one interior. */
+  /** Returns reachable target cells, expanding both the attacker and target room groups. */
+  getValidAttackZones(attackerZoneId: string, weapon: Weapon, zones: Zone[]): Zone[] {
+    return this.getZonesInRangeFromLogicalZone(zones, attackerZoneId, weapon.range);
+  }
+
+  /** Checks visibility between every cell pair in the origin and target logical zones. */
   hasLineOfSight(zones: Zone[], originZoneId: string, targetZoneId: string): boolean {
+    const originCellIds = new Set(this.getLogicalZoneIds(originZoneId, zones));
+    const targetCellIds = new Set(this.getLogicalZoneIds(targetZoneId, zones));
+    const originCells = zones.filter((zone) => originCellIds.has(zone.id));
+    const targetCells = zones.filter((zone) => targetCellIds.has(zone.id));
+    return originCells.some((origin) =>
+      targetCells.some((target) =>
+        this.hasCellLineOfSight(zones, origin.id, target.id),
+      ),
+    );
+  }
+
+  /** Returns the minimum orthogonal distance between any cells in two logical zones. */
+  getOrthogonalDistance(zones: Zone[], originZoneId: string, targetZoneId: string): number {
+    const originCellIds = new Set(this.getLogicalZoneIds(originZoneId, zones));
+    const targetCellIds = new Set(this.getLogicalZoneIds(targetZoneId, zones));
+    const originCells = zones.filter((zone) => originCellIds.has(zone.id));
+    const targetCells = zones.filter((zone) => targetCellIds.has(zone.id));
+    return Math.min(
+      ...originCells.flatMap((origin) =>
+        targetCells.map((target) =>
+          Math.abs(origin.x - target.x) + Math.abs(origin.y - target.y),
+        ),
+      ),
+    );
+  }
+
+  private hasCellLineOfSight(zones: Zone[], originZoneId: string, targetZoneId: string): boolean {
     const origin = zones.find((zone) => zone.id === originZoneId);
     const target = zones.find((zone) => zone.id === targetZoneId);
     if (!origin || !target) return false;
     if (this.areSameLogicalZone(origin.id, target.id, zones)) return true;
 
     if (origin.type === 'BUILDING' || target.type === 'BUILDING') {
-      const originIds = new Set(this.getLogicalZoneIds(origin.id, zones));
-      const targetIds = new Set(this.getLogicalZoneIds(target.id, zones));
-      const originMembers = zones.filter((zone) => originIds.has(zone.id));
-      const targetMembers = zones.filter((zone) => targetIds.has(zone.id));
-      return originMembers.some((first) =>
-        targetMembers.some(
-          (second) =>
-            this.areOrthogonallyAdjacent(first, second) &&
-            this.hasOpenConnection(first, second),
-        ),
-      );
+      return this.areOrthogonallyAdjacent(origin, target) &&
+        this.hasOpenConnection(origin, target);
     }
 
     const distance = Math.abs(origin.x - target.x) + Math.abs(origin.y - target.y);
@@ -102,6 +120,48 @@ export class BoardService {
     }
 
     return true;
+  }
+
+  private getZonesInRangeFromLogicalZone(
+    zones: Zone[],
+    attackerZoneId: string,
+    range: Weapon['range'],
+  ): Zone[] {
+    const originCellIds = new Set(this.getLogicalZoneIds(attackerZoneId, zones));
+    const originCells = zones.filter((zone) => originCellIds.has(zone.id));
+    if (originCells.length === 0) return [];
+
+    const reachedZoneIds = new Set<string>();
+    const visitedTargetGroups = new Set<string>();
+    for (const target of zones) {
+      const targetGroupKey = target.roomGroupId
+        ? `room:${target.roomGroupId}`
+        : `zone:${target.id}`;
+      if (visitedTargetGroups.has(targetGroupKey)) continue;
+      visitedTargetGroups.add(targetGroupKey);
+
+      const targetCellIds = this.getLogicalZoneIds(target.id, zones);
+      const targetCells = zones.filter((zone) => targetCellIds.includes(zone.id));
+      const isReachable = originCells.some((origin) =>
+        targetCells.some((targetCell) => {
+          const distance =
+            Math.abs(origin.x - targetCell.x) + Math.abs(origin.y - targetCell.y);
+          return (
+            distance >= range[0] &&
+            distance <= range[1] &&
+            this.hasCellLineOfSight(zones, origin.id, targetCell.id)
+          );
+        }),
+      );
+      if (!isReachable) continue;
+
+      for (const targetCellId of targetCellIds) {
+        if (range[0] > 0 && originCellIds.has(targetCellId)) continue;
+        reachedZoneIds.add(targetCellId);
+      }
+    }
+
+    return zones.filter((zone) => reachedZoneIds.has(zone.id));
   }
 
   areOrthogonallyAdjacent(first: Zone, second: Zone): boolean {
@@ -183,38 +243,65 @@ export class BoardService {
     return connection !== undefined && (!connection.hasDoor || connection.isDoorOpen);
   }
 
-  /**
-   * Recorre las conexiones abiertas del mapa mediante amplitud (BFS).
-   * Se usa más adelante para IA y movimiento de zombis.
-   */
+  /** Finds a shortest path through logical zones, returning one entry cell per step. */
   findShortestPath(zones: Zone[], startZoneId: string, targetZoneId: string): string[] {
-    if (this.areSameLogicalZone(startZoneId, targetZoneId, zones)) {
-      return [startZoneId, ...(startZoneId === targetZoneId ? [] : [targetZoneId])];
-    }
+    const zoneById = new Map(zones.map((zone) => [zone.id, zone]));
+    const start = zoneById.get(startZoneId);
+    const target = zoneById.get(targetZoneId);
+    if (!start || !target) return [];
 
-    const queue: Array<{ zoneId: string; path: string[] }> = [
-      { zoneId: startZoneId, path: [startZoneId] },
-    ];
-    const visited = new Set<string>([startZoneId]);
+    const startKey = this.getLogicalZoneKey(start);
+    const targetKey = this.getLogicalZoneKey(target);
+    if (startKey === targetKey) return [startZoneId];
 
-    while (queue.length > 0) {
-      const current = queue.shift();
-      if (!current) break;
+    const logicalNeighbors = new Map<string, Map<string, string>>();
+    for (const source of zones) {
+      const sourceKey = this.getLogicalZoneKey(source);
+      for (const neighbor of zones) {
+        const neighborKey = this.getLogicalZoneKey(neighbor);
+        if (
+          sourceKey === neighborKey ||
+          !this.areOrthogonallyAdjacent(source, neighbor) ||
+          !this.hasOpenConnection(source, neighbor)
+        ) continue;
 
-      const zone = zones.find((candidate) => candidate.id === current.zoneId);
-      if (!zone) continue;
-
-      for (const target of this.getTraversableNeighbors(zone, zones)) {
-        if (visited.has(target.id)) continue;
-        const path = [...current.path, target.id];
-        if (target.id === targetZoneId) return path;
-
-        visited.add(target.id);
-        queue.push({ zoneId: target.id, path });
+        const neighbors = logicalNeighbors.get(sourceKey) ?? new Map<string, string>();
+        if (!neighbors.has(neighborKey)) neighbors.set(neighborKey, neighbor.id);
+        logicalNeighbors.set(sourceKey, neighbors);
       }
     }
 
-    return [];
+    const queue = [startKey];
+    const visited = new Set([startKey]);
+    const previous = new Map<string, { key: string; entryZoneId: string }>();
+
+    while (queue.length > 0) {
+      const currentKey = queue.shift();
+      if (!currentKey) break;
+
+      for (const [nextKey, entryZoneId] of logicalNeighbors.get(currentKey) ?? []) {
+        if (visited.has(nextKey)) continue;
+        visited.add(nextKey);
+        previous.set(nextKey, { key: currentKey, entryZoneId });
+        if (nextKey === targetKey) {
+          queue.length = 0;
+          break;
+        }
+        queue.push(nextKey);
+      }
+    }
+
+    if (!visited.has(targetKey)) return [];
+
+    const entryZoneIds: string[] = [];
+    let currentKey = targetKey;
+    while (currentKey !== startKey) {
+      const step = previous.get(currentKey);
+      if (!step) return [];
+      entryZoneIds.push(step.entryZoneId);
+      currentKey = step.key;
+    }
+    return [startZoneId, ...entryZoneIds.reverse()];
   }
 
   openDoor(zones: Zone[], survivorZoneId: string, targetZoneId: string): Zone[] {
@@ -281,18 +368,4 @@ export class BoardService {
     );
   }
 
-  private getLogicalDistance(zones: Zone[], zoneIdA: string, zoneIdB: string): number {
-    if (this.areSameLogicalZone(zoneIdA, zoneIdB, zones)) return 0;
-    const firstIds = new Set(this.getLogicalZoneIds(zoneIdA, zones));
-    const secondIds = new Set(this.getLogicalZoneIds(zoneIdB, zones));
-    const firstZones = zones.filter((zone) => firstIds.has(zone.id));
-    const secondZones = zones.filter((zone) => secondIds.has(zone.id));
-    return Math.min(
-      ...firstZones.flatMap((first) =>
-        secondZones.map(
-          (second) => Math.abs(first.x - second.x) + Math.abs(first.y - second.y),
-        ),
-      ),
-    );
-  }
 }

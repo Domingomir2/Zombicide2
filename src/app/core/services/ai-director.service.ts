@@ -120,27 +120,18 @@ export class AiDirectorService {
     this.state.markLocalMutation();
   }
 
-  /**
-   * Encuentra el objetivo visible por BFS o, si no hay línea de visión,
-   * elige la zona con más ruido. Las rutas candidatas empatadas se dividen.
-   */
+  /** Attacks survivors in the current logical zone, otherwise advances through the logical-zone BFS. */
   private activateZombie(zombieId: string, attacks: ZombieAttack[]): void {
     const zombie = this.state.zombies().find(
       (candidate) => candidate.id === zombieId && candidate.hp > 0,
     );
     if (!zombie) return;
 
-    const survivorsInZone = this.state
-      .survivors()
-      .filter(
-        (survivor) =>
-          survivor.hp > 0 &&
-          this.boardService.areSameLogicalZone(
-            survivor.zoneId,
-            zombie.zoneId,
-            this.state.zones(),
-          ),
-      );
+    const zones = this.state.zones();
+    const zombieZoneIds = new Set(this.boardService.getLogicalZoneIds(zombie.zoneId, zones));
+    const survivorsInZone = this.state.survivors().filter(
+      (survivor) => survivor.hp > 0 && zombieZoneIds.has(survivor.zoneId),
+    );
     if (survivorsInZone.length > 0) {
       attacks.push({ zoneId: zombie.zoneId, type: zombie.type });
       return;
@@ -150,7 +141,7 @@ export class AiDirectorService {
       .survivors()
       .filter((survivor) =>
         survivor.hp > 0 &&
-        this.boardService.hasLineOfSight(this.state.zones(), zombie.zoneId, survivor.zoneId),
+        this.boardService.hasLineOfSight(zones, zombie.zoneId, survivor.zoneId),
       );
 
     const targetZoneIds = visibleSurvivors.length > 0
@@ -164,19 +155,32 @@ export class AiDirectorService {
 
     const routes = targetZoneIds
       .map((targetZoneId) =>
-        this.boardService.findShortestPath(this.state.zones(), zombie.zoneId, targetZoneId),
+        this.boardService.findShortestPath(zones, zombie.zoneId, targetZoneId),
       )
       .filter((route) => route.length > 1);
 
     if (routes.length === 0) return;
     const shortestLength = Math.min(...routes.map((route) => route.length));
     const shortestRoutes = routes.filter((route) => route.length === shortestLength);
-    const firstSteps = Array.from(new Set(shortestRoutes.map((route) => route[1])));
+    const firstStepsByGroup = new Map<string, string>();
+    for (const route of shortestRoutes) {
+      const firstStep = route[1];
+      const firstStepZone = firstStep ? zones.find((zone) => zone.id === firstStep) : undefined;
+      if (!firstStepZone) continue;
+      const groupKey = this.boardService.getLogicalZoneKey(firstStepZone);
+      if (!firstStepsByGroup.has(groupKey)) firstStepsByGroup.set(groupKey, firstStepZone.id);
+    }
+    const firstSteps = Array.from(firstStepsByGroup.values());
+    if (firstSteps.length === 0) return;
 
     const splitIndex =
       Array.from(zombieId).reduce((total, character) => total + character.charCodeAt(0), 0) %
       firstSteps.length;
     const targetZoneId = firstSteps[splitIndex];
+    if (
+      !targetZoneId ||
+      this.boardService.areSameLogicalZone(zombie.zoneId, targetZoneId, zones)
+    ) return;
 
     this.state.moveZombie(zombie.id, targetZoneId);
     this.state.addCombatLog(

@@ -50,6 +50,7 @@ export const makeMissionDraft = (
     description: source?.description ?? '',
     objective: source?.objective ?? 'Objetivo + salida',
     difficulty: source?.difficulty ?? 'YELLOW',
+    boardBackgroundImage: source?.boardBackgroundImage,
     isPredefined: false,
     survivorCount,
     gridSize: source?.gridSize ?? 6,

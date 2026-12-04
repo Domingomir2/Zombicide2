@@ -15,6 +15,7 @@ export interface MissionDefinition {
   ownerEmail?: string;
   survivorCount: number;
   gridSize: number;
+  boardBackgroundImage?: string;
   zones: Zone[];
   initialSurvivors: Survivor[];
   startingZoneId?: string;
@@ -39,6 +40,7 @@ export interface UserMissionRow {
     initialSurvivors: Survivor[];
     startingZoneId?: string;
     initialSurvivorPositions?: string[];
+    boardBackgroundImage?: string;
   };
   created_at: string;
   updated_at: string;
@@ -82,6 +84,7 @@ export interface PersistedGameState {
     description: string;
     objective: string;
     difficulty: DangerLevel;
+    boardBackgroundImage?: string;
     survivorCount?: number;
     startingZoneId?: string;
   } | null;
