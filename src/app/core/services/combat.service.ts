@@ -24,7 +24,7 @@ export class CombatService {
 
   getValidTargetZones(weapon: Weapon, survivor: Survivor): Zone[] {
     return this.boardService
-      .getZonesInRange(this.state.zones(), survivor.zoneId, weapon.range)
+      .getValidAttackZones(survivor.zoneId, weapon, this.state.zones())
       .filter((zone) =>
         this.state.zombies().some((zombie) =>
           this.boardService.areSameLogicalZone(zombie.zoneId, zone.id, this.state.zones()),
@@ -199,18 +199,15 @@ export class CombatService {
   ): { targetId: string | null; targetNames: string[]; killedTargets: string[]; damageDealt: number } {
     const targetNames: string[] = [];
     const killedTargets: string[] = [];
+    const targetZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(targetZoneId, this.state.zones()),
+    );
     let targetId: string | null = null;
     let damageDealt = 0;
 
     for (let hit = 0; hit < successfulHits; hit += 1) {
       const survivor = this.state.survivors().find(
-        (candidate) =>
-          candidate.hp > 0 &&
-          this.boardService.areSameLogicalZone(
-            candidate.zoneId,
-            targetZoneId,
-            this.state.zones(),
-          ),
+        (candidate) => candidate.hp > 0 && targetZoneIds.has(candidate.zoneId),
       );
       if (survivor) {
         targetId ??= survivor.id;
@@ -220,7 +217,7 @@ export class CombatService {
         continue;
       }
 
-      const target = this.findRangedZombieTarget(targetZoneId);
+      const target = this.findRangedZombieTarget(targetZoneIds);
       if (!target) break;
 
       const stats = ZOMBIE_CATALOG[target.type];
@@ -241,10 +238,7 @@ export class CombatService {
     return { targetId, targetNames, killedTargets, damageDealt };
   }
 
-  private findRangedZombieTarget(targetZoneId: string): Zombie | undefined {
-    const logicalZoneIds = new Set(
-      this.boardService.getLogicalZoneIds(targetZoneId, this.state.zones()),
-    );
+  private findRangedZombieTarget(logicalZoneIds: ReadonlySet<string>): Zombie | undefined {
     const zombies = this.state.zombies().filter(
       (zombie) => logicalZoneIds.has(zombie.zoneId),
     );

@@ -4,7 +4,7 @@ import type { Survivor } from '../models/entity.models';
 import type { DangerLevel } from '../models/game.models';
 import type { MissionDefinition, UserMissionRow, UserMissionWrite } from '../models/multiplayer.models';
 import type { Mission } from '../models/game.models';
-import { MissionGeneratorService } from './mission-generator.service';
+import { MissionGeneratorService, type MissionGridSize } from './mission-generator.service';
 import { SupabaseSyncService } from './supabase-sync.service';
 
 interface PortableMission {
@@ -18,6 +18,7 @@ interface PortableMission {
   difficulty?: DangerLevel;
   startingZoneId?: string;
   initialSurvivorPositions?: string[];
+  boardBackgroundImage?: string;
 }
 
 const DANGER_LEVELS: DangerLevel[] = ['BLUE', 'YELLOW', 'ORANGE', 'RED'];
@@ -149,6 +150,7 @@ export class MissionService {
       description: definition.description,
       objective: definition.objective ?? 'Objetivo + salida',
       difficulty: definition.difficulty ?? 'YELLOW',
+      boardBackgroundImage: definition.boardBackgroundImage,
       survivorCount: definition.survivorCount,
       zones: definition.zones.length > 0 ? structuredClone(definition.zones) : undefined,
       startingZoneId: definition.startingZoneId,
@@ -166,6 +168,7 @@ export class MissionService {
       initialSurvivors: structuredClone(mission.initialSurvivors),
       objective: mission.objective,
       difficulty: mission.difficulty,
+      boardBackgroundImage: mission.boardBackgroundImage,
       startingZoneId: mission.startingZoneId,
       initialSurvivorPositions: mission.initialSurvivorPositions,
     };
@@ -199,8 +202,8 @@ export class MissionService {
     if (!Number.isInteger(parsed['survivorCount']) || (parsed['survivorCount'] as number) < 2 || (parsed['survivorCount'] as number) > 6) {
       throw new Error('El número de supervivientes debe estar entre 2 y 6.');
     }
-    if (parsed['gridSize'] !== 6 && parsed['gridSize'] !== 8) {
-      throw new Error('El tamaño de cuadrícula debe ser 6 u 8.');
+    if (parsed['gridSize'] !== 3 && parsed['gridSize'] !== 6 && parsed['gridSize'] !== 8) {
+      throw new Error('El tamaño de cuadrícula debe ser 3, 6 u 8.');
     }
     if (!Array.isArray(parsed['zones'])) throw new Error('El archivo debe incluir una lista de zonas.');
     if (!Array.isArray(parsed['initialSurvivors'])) {
@@ -208,7 +211,7 @@ export class MissionService {
     }
 
     const survivorCount = parsed['survivorCount'] as number;
-    const gridSize = parsed['gridSize'] as 6 | 8;
+    const gridSize = parsed['gridSize'] as MissionGridSize;
     const zones = this.parsePortableZones(parsed['zones'], gridSize);
     const zoneIds = new Set(zones.map((zone) => zone.id));
     if (!parsed['initialSurvivors'].every(isSurvivor)) {
@@ -236,6 +239,12 @@ export class MissionService {
     if (parsed['difficulty'] !== undefined && !isDangerLevel(parsed['difficulty'])) {
       throw new Error('La dificultad de la misión no es válida.');
     }
+    if (
+      parsed['boardBackgroundImage'] !== undefined &&
+      typeof parsed['boardBackgroundImage'] !== 'string'
+    ) {
+      throw new Error('La imagen de fondo de la misión no es válida.');
+    }
 
     return {
       id: '',
@@ -246,6 +255,7 @@ export class MissionService {
         ? parsed['objective']
         : this.objectiveForZones(zones),
       difficulty: isDangerLevel(parsed['difficulty']) ? parsed['difficulty'] : 'YELLOW',
+      boardBackgroundImage: parsed['boardBackgroundImage'] as string | undefined,
       isPredefined: false,
       survivorCount,
       gridSize,
@@ -335,8 +345,8 @@ export class MissionService {
     if (!Number.isInteger(mission.survivorCount) || mission.survivorCount < 2 || mission.survivorCount > 6) {
       throw new Error('Elige entre 2 y 6 supervivientes.');
     }
-    if (mission.gridSize !== 6 && mission.gridSize !== 8) {
-      throw new Error('El tamaño del mapa debe ser 6×6 u 8×8.');
+    if (mission.gridSize !== 3 && mission.gridSize !== 6 && mission.gridSize !== 8) {
+      throw new Error('El tamaño del mapa debe ser 3×3, 6×6 u 8×8.');
     }
     if (mission.initialSurvivorPositions?.length !== mission.survivorCount) {
       throw new Error('Define una posición inicial para cada superviviente.');
@@ -382,7 +392,7 @@ export class MissionService {
     };
   }
 
-  private parsePortableZones(values: unknown[], gridSize: 6 | 8): Zone[] {
+  private parsePortableZones(values: unknown[], gridSize: MissionGridSize): Zone[] {
     if (values.length !== gridSize ** 2) {
       throw new Error(`El mapa debe contener exactamente ${gridSize * gridSize} casillas.`);
     }
@@ -530,6 +540,7 @@ export class MissionService {
         initialSurvivors: mission.initialSurvivors,
         startingZoneId: mission.startingZoneId,
         initialSurvivorPositions: mission.initialSurvivorPositions,
+        boardBackgroundImage: mission.boardBackgroundImage,
       },
     };
   }
@@ -550,6 +561,7 @@ export class MissionService {
       initialSurvivors: row.mission_data.initialSurvivors ?? [],
       startingZoneId: row.mission_data.startingZoneId,
       initialSurvivorPositions: row.mission_data.initialSurvivorPositions,
+      boardBackgroundImage: row.mission_data.boardBackgroundImage,
       updatedAt: row.updated_at,
     };
   }

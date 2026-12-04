@@ -75,10 +75,19 @@ Estructura recomendada dentro de `src/app/`:
   * Dos o más casillas ortogonales adyacentes pueden compartir el mismo identificador **`roomGroupId`** (definido desde el Editor de Misiones).
   * **Comportamiento Unificado en Todas las Mecánicas:** Todas las casillas que comparten el mismo `roomGroupId` funcionan a efectos de reglas como **una única zona lógica**:
     1. **Movimiento y Coste de Escape (`BoardService`):** Moverse desde cualquier casilla exterior hacia cualquiera de las celdas del grupo cuesta **1 única acción** (entrando en la celda clicada), y moverse entre celdas del mismo `roomGroupId` es gratuito o innecesario. Para salir de un grupo con zombis, el coste adicional (`+1 acción por zombi`) cuenta **todos los zombis presentes en cualquiera de las celdas del grupo**.
-    2. **Combate y Prioridad de Blancos (`CombatService`):** Al apuntar o atacar cualquier celda del grupo (cuerpo a cuerpo `range: [0, 0]` o a distancia), los objetivos válidos y la prioridad de blancos evalúan conjuntamente a **todos los zombis y supervivientes situados en cualquier celda de ese `roomGroupId`**. La Línea de Visión (LoS) interior alcanza a todo el grupo como una sola habitación.
+    2. **Combate, Alcance y Línea de Visión (`BoardService` y `CombatService`):**
+       * **Cálculo de Rango y LoS entre Grupos Lógicos:** Para determinar si un ataque a distancia puede alcanzar una celda objetivo, `BoardService.getValidAttackZones()` debe evaluar **todas las combinaciones `(celdaOrigen ∈ grupoAtacante) × (celdaDestino ∈ grupoObjetivo)`**. Si al menos un par de celdas cumple el rango ortogonal `[min, max]` y la Línea de Visión (LoS) (por ejemplo, una puerta abierta conecta cualquier celda del grupo origen con cualquier celda del grupo destino), **todas las celdas de ese `roomGroupId` destino se marcan como válidas y atacables** sin obligar al jugador a mover su ficha a la sub-celda exacta del borde.
+       * **Prioridad de Blancos Unificada:** Al hacer clic en cualquier celda de un grupo válido, los objetivos y la prioridad de blancos evalúan conjuntamente a **todos los zombis y supervivientes situados en cualquier celda de ese `roomGroupId`**.
     3. **Búsqueda y Cofres (`GameStateService`):** La acción **Buscar** verifica que no haya zombis en **ninguna celda del `roomGroupId`** y puede abrir cualquier cofre cerrado (`hasSearchChest && !isChestSearched`) perteneciente al grupo.
-    4. **Intercambio, Ruido y Spawn de Edificios:** Los supervivientes situados en distintas celdas del mismo `roomGroupId` se consideran en la misma zona para **Intercambiar** objetos y **Repartir Daño**; el ruido total suma las fichas y supervivientes de todo el grupo; y al abrir una puerta hacia cualquier celda del grupo, todo el `roomGroupId` se revela y genera **una única tirada de aparición de zombis** para toda la sala combinada (no una por celda).
+    4. **Movimiento de Zombis (Pathfinding por Zona Lógica), Intercambio, Ruido y Spawn:**
+       * **Movimiento de Zombis (`AiDirectorService`):** Un paso de movimiento de cualquier zombi debe cambiar siempre de **zona lógica** (`!areSameLogicalZone(fromZoneId, toZoneId)`). En el grafo BFS de navegación de la IA, todas las celdas que comparten un mismo `roomGroupId` actúan como **un único nodo lógico** (con coste `0` entre ellas y adyacentes a todas las salidas válidas de cualquiera de sus celdas), de modo que un Caminante nunca gasta su turno desplazándose de una celda a otra dentro de la misma habitación agrupada, sino que avanza directamente a una celda del siguiente grupo lógico en su ruta (y ataca inmediatamente si comparte `roomGroupId` con algún superviviente vivo).
+       * **Intercambio, Ruido y Spawn:** Los supervivientes situados en distintas celdas del mismo `roomGroupId` se consideran en la misma zona para **Intercambiar** objetos y **Repartir Daño**; el ruido total suma las fichas y supervivientes de todo el grupo; y al abrir una puerta hacia cualquier celda del grupo, todo el `roomGroupId` se revela y genera **una única tirada de aparición de zombis** para toda la sala combinada (no una por celda).
     5. **Renderizado Visual:** En el tablero (`BoardComponent`) y en el editor, las aristas compartidas entre celdas con el mismo `roomGroupId` eliminan el muro divisorio mostrando un contorno continuo de sala unificada.
+    * **Imagen de Fondo Personalizada del Tablero (`boardBackgroundImage`):**
+  * Desde el **Editor de Misiones**, el creador puede seleccionar una imagen de su ordenador local (`<input type="file" accept="image/*">`, como losetas reales de Zombicide) para usarla como **fondo visual del tablero completo**.
+  * **Optimización y Sincronización Multijugador:** Al cargar la imagen local en el navegador, se redimensiona y comprime automáticamente mediante `<canvas>` (máximo `1200×1200 px`, formato `image/webp` o `image/jpeg` calidad `0.78`, asegurando un peso ligero `< 250 KB`) generando un `Data URL` portable (o subiéndola a Supabase Storage si está configurado).
+  * **Transparencia Táctica de Zonas:** Cuando `boardBackgroundImage` está presente, `BoardComponent` renderiza esa imagen ajustada a la cuadrícula (`background-size: 100% 100%`) y vuelve semitransparentes los fondos base de las casillas `STREET` y `BUILDING` reveladas para que se vea el arte del mapa debajo, manteniendo nítidos los muros, puertas, niebla de guerra (en edificios aún cerrados), marcadores SVG, supervivientes y zombis. Al viajar dentro de `MissionDefinition` y `PersistedGameState`, **todos los clientes conectados a la sala ven el mismo fondo automáticamente**.
+
 
 ### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
 * El jugador controla de **2 a 4 supervivientes**.
@@ -649,6 +658,7 @@ export interface MissionDefinition {
   ownerEmail?: string;
   survivorCount: number;
   gridSize: number;
+  boardBackgroundImage?: string; // Data URL comprimido (WebP/JPEG) o URL pública del fondo del tablero
   zones: Zone[];
   initialSurvivors: Survivor[];
   updatedAt?: string;
@@ -707,6 +717,7 @@ export interface GameSnapshot {
   equipmentDeck: Weapon[];
   combatLog: string[];
   actionDescription: string;
+  boardBackgroundImage?: string; // Se sincroniza con todos los jugadores de la sala
 }
 
 export interface PlayerAssignment {
@@ -847,6 +858,13 @@ export interface SupabaseGameRow {
         4. **Exportar e Importar Misiones en JSON (`MissionService` & `MissionEditorComponent`):**
            * **Exportar JSON:** Botón **"Exportar JSON"** en la barra superior del editor que serializa la misión actual (`name`, `description`, `survivorCount`, `gridSize`, `zones`, `initialSurvivors`) limpiando datos privados de cuenta (`user_id`, `owner_email`, `id`) y descarga un archivo `.json` (ej. `mision-sector-personalizado.json`).
            * **Importar JSON:** Botón **"Importar JSON"** (`<input type="file" accept=".json">`) que lee y valida estrictamente la estructura del archivo subido (tipos de zona, conexiones ortogonales, número de supervivientes y validación BFS mediante `MissionGeneratorService`), fuerza `isPredefined = false` con un nuevo `missionKey` único y carga el mapa directamente en el editor listo para jugar o guardar en la cuenta del usuario.
+      * **Imagen de Fondo del Tablero en el Editor y Partida (`boardBackgroundImage`):**
+          * Añadir en `MissionEditorComponent` un selector de archivo local (**"Subir Fondo de Mapa"**) y botón **"Quitar Fondo"**, junto con un control deslizante de opacidad de superposición de cuadrícula (`gridOverlayOpacity`) para alinear fácilmente las casillas, muros y puertas sobre la imagen cargada (ej. una loseta 3×3).
+          * Comprimir la imagen en cliente con `<canvas>` antes de guardarla en `MissionDefinition.boardBackgroundImage` para que pueda guardarse en `user_missions`, exportarse/importarse en JSON y sincronizarse en `games.state` para todos los navegadores conectados.
+      * **Plantillas Rápidas de Losetas 3×3 / 6×6 y Calco de Mapas (`MissionEditorComponent` & `MissionGeneratorService`):**
+          * Añadir soporte para tamaño de cuadrícula **`3×3` (1 loseta individual)** además de `6×6` (2×2 losetas) y `8×8`.
+          * Incluir un botón **"Plantilla Base (3×3 / 6×6)"** que inicialice el tablero limpio con calles perimetrales conectadas y bloques interiores listos para calcar sobre una imagen de fondo (`boardBackgroundImage`), dibujando líneas guía sutiles cada **3 casillas** para marcar visualmente los límites entre módulos de loseta.
+          * Añadir un slider de **"Opacidad de celdas sobre fondo"** (`0.15` a `0.85`) en el editor para transparentar las casillas mientras se calcan muros, puertas y habitaciones sobre la foto de una loseta física.
 
 
 

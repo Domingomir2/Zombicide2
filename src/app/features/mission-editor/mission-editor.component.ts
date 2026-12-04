@@ -1,10 +1,11 @@
 import { Component, computed, inject, input, OnInit, output, signal } from '@angular/core';
 import type { Zone, ZoneType } from '../../core/models/board.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
-import { MissionGeneratorService } from '../../core/services/mission-generator.service';
+import { MissionGeneratorService, type MissionGridSize } from '../../core/services/mission-generator.service';
 import { MissionService } from '../../core/services/mission.service';
 import { ZoneMarkerComponent } from '../board/zone-marker/zone-marker.component';
 import { cycleConnectionState, edgeDelta, makeMissionDraft, type MissionDraft, type MissionEditorEdge } from './mission-editor-map';
+import { compressBoardBackgroundImage } from './mission-editor-image.util';
 import { MissionEditorJsonControlsComponent } from './mission-editor-json-controls.component';
 
 type EditorTool = ZoneType | 'SPAWN' | 'CHEST' | 'OBJECTIVE' | 'START' | 'GROUP' | 'UNGROUP';
@@ -29,6 +30,8 @@ export class MissionEditorComponent implements OnInit {
   protected readonly activeSurvivor = signal(0);
   protected readonly selectedGroupZoneIds = signal<string[]>([]);
   protected readonly busy = signal(false);
+  protected readonly backgroundBusy = signal(false);
+  protected readonly gridOverlayOpacity = signal(0.7);
   protected readonly error = signal('');
   protected readonly statusMessage = signal('');
   private readonly generator = inject(MissionGeneratorService);
@@ -50,9 +53,61 @@ export class MissionEditorComponent implements OnInit {
     this.draft.set(makeMissionDraft(source, generated?.zones ?? []));
   }
 
+  protected updateGridOverlayOpacity(event: Event): void {
+    const opacity = Number((event.target as HTMLInputElement).value);
+    if (Number.isFinite(opacity)) {
+      this.gridOverlayOpacity.set(Math.min(0.85, Math.max(0.15, opacity)));
+    }
+  }
+
+  protected clearMapForTracing(): void {
+    const draft = this.draft();
+    if (!draft) return;
+    const zones = this.generator.createBlankZones(draft.gridSize as MissionGridSize);
+    const startingZoneId = zones[0]?.id ?? '';
+    this.activeTool.set('STREET');
+    this.selectedGroupZoneIds.set([]);
+    this.updateDraft({
+      zones,
+      startingZoneId,
+      initialSurvivorPositions: Array.from(
+        { length: draft.survivorCount },
+        () => startingZoneId,
+      ),
+    });
+    this.error.set('');
+    this.statusMessage.set('Plantilla de calco lista. Pinta la salida y los elementos de la misión.');
+  }
+
   protected updateText(event: Event, field: 'name' | 'description'): void {
     const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
     this.updateDraft(field === 'name' ? { name: value } : { description: value });
+  }
+
+  protected async loadBackgroundImage(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    this.error.set('');
+    this.statusMessage.set('');
+    this.backgroundBusy.set(true);
+    try {
+      const boardBackgroundImage = await compressBoardBackgroundImage(file);
+      this.updateDraft({ boardBackgroundImage });
+      this.statusMessage.set('Imagen de fondo cargada y comprimida.');
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : 'No se pudo cargar la imagen de fondo.');
+    } finally {
+      input.value = '';
+      this.backgroundBusy.set(false);
+    }
+  }
+
+  protected removeBackgroundImage(): void {
+    this.updateDraft({ boardBackgroundImage: undefined });
+    this.statusMessage.set('Imagen de fondo quitada.');
+    this.error.set('');
   }
 
   protected updateSurvivorCount(event: Event): void {
@@ -66,7 +121,7 @@ export class MissionEditorComponent implements OnInit {
   }
 
   protected updateGridSize(event: Event): void {
-    const gridSize = Number((event.target as HTMLSelectElement).value) as 6 | 8;
+    const gridSize = Number((event.target as HTMLSelectElement).value) as MissionGridSize;
     const generated = this.randomMission(gridSize, this.draft()?.survivorCount ?? 2);
     this.selectedGroupZoneIds.set([]);
     this.updateDraft({
@@ -227,7 +282,7 @@ export class MissionEditorComponent implements OnInit {
   protected generateBase(): void {
     const draft = this.draft();
     if (!draft) return;
-    const generated = this.randomMission(draft.gridSize as 6 | 8, draft.survivorCount);
+    const generated = this.randomMission(draft.gridSize as MissionGridSize, draft.survivorCount);
     this.selectedGroupZoneIds.set([]);
     this.updateDraft({
       zones: generated.zones ?? [],
@@ -239,8 +294,13 @@ export class MissionEditorComponent implements OnInit {
     });
   }
 
-  private randomMission(gridSize: 6 | 8, survivorCount: number) {
-    return this.generator.generateMission({ gridSize, spawnCount: 4, objectiveCount: 3, survivorCount });
+  private randomMission(gridSize: MissionGridSize, survivorCount: number) {
+    return this.generator.generateMission({
+      gridSize,
+      spawnCount: 4,
+      objectiveCount: Math.min(3, (gridSize - 2) ** 2),
+      survivorCount,
+    });
   }
 
   private selectRoomGroupZone(zoneId: string, zones: Zone[]): void {

@@ -7,7 +7,7 @@ create table if not exists public.user_missions (
   description text not null default '',
   is_predefined boolean not null default false,
   survivor_count integer not null default 4 check (survivor_count between 2 and 6),
-  grid_size integer not null default 6 check (grid_size in (6, 8)),
+  grid_size integer not null default 6 check (grid_size in (3, 6, 8)),
   mission_data jsonb not null check (jsonb_typeof(mission_data) = 'object'),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
