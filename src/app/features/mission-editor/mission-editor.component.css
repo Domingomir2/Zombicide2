@@ -59,6 +59,7 @@
 .connection-legend small { color: #788477; }
 .map-frame { overflow: auto; padding: 8px; border: 1px solid #364036; background: #0e120f; }
 .map-grid { position: relative; display: grid; min-width: 440px; width: min(100%, 790px); margin: auto; gap: 0; background-position: center; background-repeat: no-repeat; background-size: 100% 100%; }
+.map-grid.grid-size-9 { min-width: 0; }
 .cell-wrap { position: relative; min-width: 0; aspect-ratio: 1; }
 .map-cell {
   position: absolute; inset: 1.5px; display: flex; align-items: center; justify-content: center;
@@ -90,6 +91,13 @@
     repeating-linear-gradient(to right, rgba(213,239,99,.55) 0 4px, transparent 4px 8px) 0 66.667% / 100% 1px no-repeat;
 }
 .map-cell.exit { border-color: #c0d45d; background: #26321e; }
+.grid-size-9 .map-cell { gap: 1px; }
+.grid-size-9 .coordinates { top: 2px; left: 3px; font-size: 6px; }
+.grid-size-9 app-zone-marker { transform: scale(.78); }
+.grid-size-9 .connection-toggle { width: 18px; height: 6px; }
+.grid-size-9 .connection-toggle.state-door { width: 16px; height: 10px; }
+.grid-size-9 .edge-right { right: -9px; }
+.grid-size-9 .edge-bottom { bottom: -9px; }
 .map-cell.start-cell { box-shadow: inset 0 0 0 2px #63bcb3; }
 .map-cell.group-selected { box-shadow: inset 0 0 0 2px #d5ef63; }
 .map-cell.group-top { top: 0; border-top-color: transparent; }

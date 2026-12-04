@@ -13,9 +13,10 @@
 
 <div
   class="board"
-  [style.width.px]="680 * zoom() / 100"
-  [style.gridTemplateColumns]="'repeat(' + boardGridSize() + ', 1fr)'"
-  [style.gridTemplateRows]="'repeat(' + boardGridSize() + ', 1fr)'"
+  [class.grid-size-9]="boardGridSize() === 9"
+  [style.--board-zoom]="zoom() / 100"
+  [style.gridTemplateColumns]="'repeat(' + boardGridSize() + ', minmax(0, 1fr))'"
+  [style.gridTemplateRows]="'repeat(' + boardGridSize() + ', minmax(0, 1fr))'"
   [style.backgroundImage]="state.mission()?.boardBackgroundImage ? 'url(' + state.mission()?.boardBackgroundImage + ')' : null"
   [class.has-background]="!!state.mission()?.boardBackgroundImage"
   aria-label="Tablero de juego"

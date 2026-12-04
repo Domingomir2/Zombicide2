@@ -15,6 +15,7 @@
       <label>Cuadrícula
         <select [value]="mission.gridSize" (change)="updateGridSize($event)">
           <option value="3">3 × 3</option><option value="6">6 × 6</option><option value="8">8 × 8</option>
+          <option value="9">9 × 9 (3×3 losetas)</option>
         </select>
       </label>
       <label>Supervivientes
@@ -79,6 +80,7 @@
         <output>{{ gridOverlayOpacity() * 100 }}%</output>
       </label>
       <div class="map-grid" [class.has-background]="!!mission.boardBackgroundImage"
+          [class.grid-size-9]="mission.gridSize === 9"
           [class.tile-guides-6]="mission.gridSize === 6"
           [class.tile-guides-9]="mission.gridSize === 9"
           [style.--cell-opacity]="gridOverlayOpacity()"
