@@ -22,6 +22,7 @@ export class CombatService {
       : [];
   });
 
+  /** Uses BoardService's logical-zone range and line-of-sight rules for attack targets. */
   getValidTargetZones(weapon: Weapon, survivor: Survivor): Zone[] {
     return this.boardService
       .getValidAttackZones(survivor.zoneId, weapon, this.state.zones())
@@ -53,6 +54,11 @@ export class CombatService {
     const freeAttackBonus = mode
       ? this.state.availableFreeAttackBonus(survivor, mode.weapon)
       : null;
+    const validTargetZoneIds = mode
+      ? new Set(
+          this.getValidTargetZones(mode.weapon, survivor).map((zone) => zone.id),
+        )
+      : new Set<string>();
     const stageIsValid = isRanged
       ? mode?.stage === 'RESOLVE'
       : mode?.stage === 'ZOMBIE' && zombieId !== undefined;
@@ -73,7 +79,7 @@ export class CombatService {
           ))) ||
       (survivor.actionsLeft < 1 && freeAttackBonus === null) ||
       !survivor.equipped.some((weapon) => weapon?.id === mode.weapon.id) ||
-      !this.getValidTargetZones(mode.weapon, survivor).some((zone) => zone.id === mode.zoneId)
+      !validTargetZoneIds.has(mode.zoneId)
     ) {
       return null;
     }

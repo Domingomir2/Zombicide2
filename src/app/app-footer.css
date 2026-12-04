@@ -1,0 +1,154 @@
+.combat-log {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  border-top: 1px solid var(--line);
+  background: #121512;
+}
+
+.log-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-right: 1px solid var(--line);
+}
+
+.log-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.log-label span {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.log-label b {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 18px;
+  text-transform: uppercase;
+}
+
+.log-history-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  background: #1a1e1b;
+  color: var(--muted);
+  font-size: 8px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.log-history-button b {
+  color: var(--acid);
+  font-size: 11px;
+}
+
+.log-history-button:hover,
+.log-history-button:focus-visible {
+  border-color: var(--acid);
+  color: var(--acid);
+}
+
+.log-entries {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: center;
+  padding: 12px 22px;
+  gap: 16px;
+}
+
+.log-entries p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.log-entries p span {
+  display: inline-grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  margin-right: 8px;
+  border: 1px solid var(--line);
+  color: var(--acid);
+}
+
+@media (max-width: 1024px) {
+  .game-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow-y: auto;
+  }
+
+  .operation-grid {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+
+  app-active-survivor-panel {
+    display: block;
+  }
+}
+
+@media (max-width: 680px) {
+  .game-shell {
+    height: auto;
+    min-height: 100vh;
+    grid-template-rows: minmax(64px, auto) auto 70px;
+  }
+
+  .operation-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .board-panel {
+    min-height: 520px;
+  }
+
+  .combat-log {
+    grid-template-columns: 112px 1fr;
+  }
+
+  .log-label {
+    gap: 4px;
+    padding: 8px;
+  }
+
+  .log-title {
+    gap: 4px;
+  }
+
+  .log-title b {
+    font-size: 14px;
+  }
+
+  .log-history-button {
+    width: 25px;
+    min-width: 25px;
+    min-height: 25px;
+    padding: 0;
+  }
+
+  .log-history-button span {
+    display: none;
+  }
+
+  .log-entries {
+    grid-template-columns: 1fr;
+  }
+
+  .log-entries p:not(:last-child) {
+    display: none;
+  }
+}

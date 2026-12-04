@@ -21,7 +21,7 @@ import { SupabaseSyncService } from './core/services/supabase-sync.service';
     CombatLogModalComponent,
     GameModalsComponent,
   ],
-  styleUrl: './app.css',
+  styleUrls: ['./app.css', './app-footer.css'],
   templateUrl: './app.html',
 })
 export class App {
@@ -38,12 +38,12 @@ export class App {
   }
 
   setBoardZoom(delta: number): void {
-    this.boardZoom.update((zoom) => Math.min(180, Math.max(60, zoom + delta)));
+    this.boardZoom.update((zoom) => Math.min(200, Math.max(60, zoom + delta)));
   }
 
   onBoardWheel(event: WheelEvent): void {
     event.preventDefault();
-    this.setBoardZoom(event.deltaY < 0 ? 10 : -10);
+    this.setBoardZoom(event.deltaY < 0 ? 15 : -15);
   }
 
   enterBoard(): void {

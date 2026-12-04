@@ -64,12 +64,15 @@ export class BoardService {
     return this.getZonesInRangeFromLogicalZone(zones, originZoneId, range);
   }
 
-  /** Returns reachable target cells, expanding both the attacker and target room groups. */
+  /**
+   * Returns target cells within range, counting each transition between logical zones once
+   * and expanding both the attacker and target room groups.
+   */
   getValidAttackZones(attackerZoneId: string, weapon: Weapon, zones: Zone[]): Zone[] {
     return this.getZonesInRangeFromLogicalZone(zones, attackerZoneId, weapon.range);
   }
 
-  /** Checks visibility between every cell pair in the origin and target logical zones. */
+  /** Checks visibility between every cell pair using the same logical-zone line traversal as attack range. */
   hasLineOfSight(zones: Zone[], originZoneId: string, targetZoneId: string): boolean {
     const originCellIds = new Set(this.getLogicalZoneIds(originZoneId, zones));
     const targetCellIds = new Set(this.getLogicalZoneIds(targetZoneId, zones));
@@ -77,54 +80,69 @@ export class BoardService {
     const targetCells = zones.filter((zone) => targetCellIds.has(zone.id));
     return originCells.some((origin) =>
       targetCells.some((target) =>
-        this.hasCellLineOfSight(zones, origin.id, target.id),
+        this.getLogicalDistanceOnLine(zones, origin.id, target.id) !== null,
       ),
     );
   }
 
-  /** Returns the minimum orthogonal distance between any cells in two logical zones. */
+  /** Returns the minimum visible logical-zone distance between two logical zones. */
   getOrthogonalDistance(zones: Zone[], originZoneId: string, targetZoneId: string): number {
     const originCellIds = new Set(this.getLogicalZoneIds(originZoneId, zones));
     const targetCellIds = new Set(this.getLogicalZoneIds(targetZoneId, zones));
     const originCells = zones.filter((zone) => originCellIds.has(zone.id));
     const targetCells = zones.filter((zone) => targetCellIds.has(zone.id));
-    return Math.min(
-      ...originCells.flatMap((origin) =>
-        targetCells.map((target) =>
-          Math.abs(origin.x - target.x) + Math.abs(origin.y - target.y),
-        ),
-      ),
+    const distances = originCells.flatMap((origin) =>
+      targetCells.flatMap((target) => {
+        const distance = this.getLogicalDistanceOnLine(zones, origin.id, target.id);
+        return distance === null ? [] : [distance];
+      }),
     );
+    return distances.length > 0 ? Math.min(...distances) : Number.POSITIVE_INFINITY;
   }
 
-  private hasCellLineOfSight(zones: Zone[], originZoneId: string, targetZoneId: string): boolean {
+  /** Returns logical-zone distance along an open orthogonal line, or null when blocked. */
+  private getLogicalDistanceOnLine(
+    zones: Zone[],
+    originZoneId: string,
+    targetZoneId: string,
+  ): number | null {
     const origin = zones.find((zone) => zone.id === originZoneId);
     const target = zones.find((zone) => zone.id === targetZoneId);
-    if (!origin || !target || origin.type === 'VOID' || target.type === 'VOID') return false;
-    if (this.areSameLogicalZone(origin.id, target.id, zones)) return true;
+    if (!origin || !target || origin.type === 'VOID' || target.type === 'VOID') return null;
+    if (this.areSameLogicalZone(origin.id, target.id, zones)) return 0;
 
     if (origin.type === 'BUILDING' || target.type === 'BUILDING') {
       return this.areOrthogonallyAdjacent(origin, target) &&
-        this.hasOpenConnection(origin, target);
+        this.hasOpenConnection(origin, target)
+        ? 1
+        : null;
     }
 
     const distance = Math.abs(origin.x - target.x) + Math.abs(origin.y - target.y);
-    if (origin.x !== target.x && origin.y !== target.y) return false;
+    if (origin.x !== target.x && origin.y !== target.y) return null;
     const stepX = Math.sign(target.x - origin.x);
     const stepY = Math.sign(target.y - origin.y);
     let current = origin;
+    let logicalDistance = 0;
 
     for (let step = 0; step < distance; step += 1) {
       const next = zones.find(
         (zone) => zone.x === current.x + stepX && zone.y === current.y + stepY,
       );
-      if (!next || next.type === 'VOID' || !this.areOrthogonallyAdjacent(current, next)) return false;
-      if (!this.hasOpenConnection(current, next)) return false;
-      if (next.type === 'BUILDING' && next.id !== target.id) return false;
+      if (
+        !next ||
+        next.type === 'VOID' ||
+        !this.areOrthogonallyAdjacent(current, next) ||
+        !this.hasOpenConnection(current, next) ||
+        next.type === 'BUILDING'
+      ) return null;
+      if (!this.areSameLogicalZone(current.id, next.id, zones)) {
+        logicalDistance += 1;
+      }
       current = next;
     }
 
-    return true;
+    return logicalDistance;
   }
 
   private getZonesInRangeFromLogicalZone(
@@ -150,13 +168,12 @@ export class BoardService {
       const targetCells = zones.filter((zone) => targetCellIds.includes(zone.id));
       const isReachable = originCells.some((origin) =>
         targetCells.some((targetCell) => {
-          const distance =
-            Math.abs(origin.x - targetCell.x) + Math.abs(origin.y - targetCell.y);
-          return (
-            distance >= range[0] &&
-            distance <= range[1] &&
-            this.hasCellLineOfSight(zones, origin.id, targetCell.id)
+          const distance = this.getLogicalDistanceOnLine(
+            zones,
+            origin.id,
+            targetCell.id,
           );
+          return distance !== null && distance >= range[0] && distance <= range[1];
         }),
       );
       if (!isReachable) continue;

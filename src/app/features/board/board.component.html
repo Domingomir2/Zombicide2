@@ -12,11 +12,9 @@
 </div>
 
 <div
-  class="board"
-  [class.grid-size-9]="boardGridSize() === 9"
-  [style.--board-zoom]="zoom() / 100"
-  [style.gridTemplateColumns]="'repeat(' + boardGridSize() + ', minmax(0, 1fr))'"
-  [style.gridTemplateRows]="'repeat(' + boardGridSize() + ', minmax(0, 1fr))'"
+  class="board-grid"
+  [style.--board-zoom]="zoom()"
+  [style.--grid-size]="boardGridSize()"
   [style.backgroundImage]="state.mission()?.boardBackgroundImage ? 'url(' + state.mission()?.boardBackgroundImage + ')' : null"
   [class.has-background]="!!state.mission()?.boardBackgroundImage"
   aria-label="Tablero de juego"

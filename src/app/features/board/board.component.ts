@@ -38,7 +38,13 @@ const ZOMBIE_TYPE_ORDER: ZombieType[] = [
   standalone: true,
   imports: [ZoneMarkerComponent],
   templateUrl: './board.component.html',
-  styleUrl: './board.component.css',
+  styleUrls: [
+    './board.component.css',
+    './board-zones.component.css',
+    './board-zone-details.component.css',
+    './board-survivors.component.css',
+    './board-zombies.component.css',
+  ],
 })
 export class BoardComponent {
   protected readonly state = inject(GameStateService);
@@ -46,7 +52,7 @@ export class BoardComponent {
   private readonly aiDirector = inject(AiDirectorService);
   protected readonly combat = inject(CombatService);
   protected readonly inspectedZombieGroupKey = signal<InspectedZombieGroup | null>(null);
-  readonly zoom = input(100);
+  readonly zoom = input(1);
   readonly survivorSelected = output<string>();
 
   protected survivorsInZone(zoneId: string): Survivor[] {
