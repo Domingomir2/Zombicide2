@@ -70,6 +70,12 @@ export const cycleConnectionState = (
 ): Zone[] => {
   const firstZone = zones.find((zone) => zone.id === zoneId);
   const secondZone = zones.find((zone) => zone.id === targetId);
+  if (
+    !firstZone ||
+    !secondZone ||
+    firstZone.type === 'VOID' ||
+    secondZone.type === 'VOID'
+  ) return zones;
   const existing = firstZone?.connections.find(
     (connection) => connection.targetZoneId === targetId,
   ) ?? secondZone?.connections.find(

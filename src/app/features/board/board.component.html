@@ -25,24 +25,30 @@
     <div
       class="zone"
       [class.building]="zone.type === 'BUILDING'"
+      [class.void]="zone.type === 'VOID'"
       [class.image-background-zone]="!!state.mission()?.boardBackgroundImage && !isZoneUnrevealed(zone) && (zone.type === 'STREET' || zone.type === 'BUILDING')"
       [class.room-group]="isInRoomGroup(zone)"
       [class.group-top]="hasSameRoomOnSide(zone, 'TOP')"
       [class.group-right]="hasSameRoomOnSide(zone, 'RIGHT')"
       [class.group-bottom]="hasSameRoomOnSide(zone, 'BOTTOM')"
       [class.group-left]="hasSameRoomOnSide(zone, 'LEFT')"
+      [class.wall-top]="isVoidOnSide(zone, 'TOP')"
+      [class.wall-right]="isVoidOnSide(zone, 'RIGHT')"
+      [class.wall-bottom]="isVoidOnSide(zone, 'BOTTOM')"
+      [class.wall-left]="isVoidOnSide(zone, 'LEFT')"
       [class.exit]="zone.type === 'EXIT'"
       [class.spawn]="zone.isSpawnZone"
       [class.objective]="zone.hasObjective"
-      [class.active-zone]="zone.id === state.activeSurvivor().zoneId"
-      [class.valid-zone]="isValidMovementZone(zone.id)"
-      [class.unaffordable-zone]="isUnaffordableMovementZone(zone.id)"
-      [class.closed-door-zone]="isClosedDoorZone(zone.id)"
-      [class.attack-zone]="isAttackZone(zone.id)"
-      [class.selected-target-zone]="isSelectedTargetZone(zone.id)"
+      [class.active-zone]="zone.type !== 'VOID' && zone.id === state.activeSurvivor().zoneId"
+      [class.valid-zone]="zone.type !== 'VOID' && isValidMovementZone(zone.id)"
+      [class.unaffordable-zone]="zone.type !== 'VOID' && isUnaffordableMovementZone(zone.id)"
+      [class.closed-door-zone]="zone.type !== 'VOID' && isClosedDoorZone(zone.id)"
+      [class.attack-zone]="zone.type !== 'VOID' && isAttackZone(zone.id)"
+      [class.selected-target-zone]="zone.type !== 'VOID' && isSelectedTargetZone(zone.id)"
       [attr.aria-label]="zoneLabel(zone)"
       (click)="onZoneClick(zone)"
     >
+      @if (zone.type !== 'VOID') {
       @if (!isZoneUnrevealed(zone)) {
         <span class="zone-number">{{ zone.id.replace('z-', '') }}</span>
         <span class="zone-label">{{ zoneLabel(zone) }}</span>
@@ -154,6 +160,7 @@
           [type]="door.isOpen ? 'DOOR_OPEN' : 'DOOR_CLOSED'"
           [edge]="door.edge"
         />
+      }
       }
     </div>
   }

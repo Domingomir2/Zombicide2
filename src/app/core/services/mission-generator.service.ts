@@ -138,17 +138,46 @@ export class MissionGeneratorService {
   }
 
   hydrateMapMarkers(zones: Zone[]): Zone[] {
+    const voidZoneIds = new Set(
+      zones.filter((zone) => zone.type === 'VOID').map((zone) => zone.id),
+    );
+    const invalidRoomGroupIds = new Set(
+      zones.flatMap((zone) =>
+        zone.type === 'VOID' && zone.roomGroupId ? [zone.roomGroupId] : [],
+      ),
+    );
     const spawnOrders = new Map(
       zones
-        .filter((zone) => zone.isSpawnZone)
+        .filter((zone) => zone.isSpawnZone && zone.type !== 'VOID')
         .sort((first, second) => first.y - second.y || first.x - second.x)
         .map((zone, index) => [zone.id, index + 1]),
     );
 
     return zones.map((zone) => {
       const { spawnOrder: _spawnOrder, ...zoneWithoutSpawnOrder } = zone;
+      if (zone.type === 'VOID') {
+        return {
+          ...zoneWithoutSpawnOrder,
+          roomGroupId: undefined,
+          noiseTokens: 0,
+          hasObjective: false,
+          isSpawnZone: false,
+          hasSearchChest: false,
+          isChestSearched: false,
+          isRevealed: false,
+          hasSpawned: false,
+          connections: [],
+        };
+      }
+
       return {
         ...zoneWithoutSpawnOrder,
+        ...(zone.roomGroupId && invalidRoomGroupIds.has(zone.roomGroupId)
+          ? { roomGroupId: undefined }
+          : {}),
+        connections: zone.connections.filter(
+          (connection) => !voidZoneIds.has(connection.targetZoneId),
+        ),
         ...(zone.isSpawnZone ? { spawnOrder: spawnOrders.get(zone.id) } : {}),
         ...(zone.type === 'BUILDING' && zone.hasSearchChest
           ? { hasSearchChest: true, isChestSearched: false }
@@ -184,6 +213,34 @@ export class MissionGeneratorService {
     if (zoneById.size !== zones.length) {
       throw new Error('El mapa contiene identificadores de zona duplicados.');
     }
+    const voidZoneIds = new Set(
+      zones.filter((zone) => zone.type === 'VOID').map((zone) => zone.id),
+    );
+    if (
+      zones.some((zone) =>
+        zone.type === 'VOID' &&
+        (zone.hasObjective ||
+          zone.isSpawnZone ||
+          zone.hasSearchChest ||
+          Boolean(zone.roomGroupId) ||
+          zone.noiseTokens > 0 ||
+          zone.connections.length > 0),
+      ) ||
+      zones.some((zone) =>
+        zone.connections.some((connection) => voidZoneIds.has(connection.targetZoneId)),
+      )
+    ) {
+      throw new Error('Las casillas inaccesibles no pueden tener marcadores, grupos ni conexiones.');
+    }
+
+    if (
+      [startingZoneId, ...initialSurvivorPositions].some(
+        (zoneId) => zoneById.get(zoneId)?.type === 'VOID',
+      )
+    ) {
+      throw new Error('Los supervivientes no pueden iniciar en una casilla inaccesible.');
+    }
+
     for (const zone of zones) {
       for (const connection of zone.connections) {
         const target = zoneById.get(connection.targetZoneId);
@@ -271,12 +328,13 @@ export class MissionGeneratorService {
     while (queue.length > 0) {
       const currentId = queue.shift();
       const current = currentId ? zoneById.get(currentId) : undefined;
-      if (!current) continue;
+      if (!current || current.type === 'VOID') continue;
 
       for (const connection of current.connections) {
         const target = zoneById.get(connection.targetZoneId);
         if (
           !target ||
+          target.type === 'VOID' ||
           visited.has(target.id) ||
           !this.areOrthogonallyAdjacent(current, target)
         ) continue;

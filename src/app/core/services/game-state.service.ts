@@ -630,28 +630,57 @@ export class GameStateService {
 
   startMission(mission: Mission, includePlayableRoster = false): void {
     this.resetGame();
-    this.mission.set(mission);
     this.zones.set(
       this.missionGenerator.hydrateMapMarkers(mission.zones ?? this.zones()),
     );
+    const playableZoneIds = new Set(
+      this.zones()
+        .filter((zone) => zone.type !== 'VOID')
+        .map((zone) => zone.id),
+    );
+    const fallbackZoneId = this.zones().find((zone) => zone.type !== 'VOID')?.id;
+    if ((mission.zones || mission.startingZoneId) && !fallbackZoneId) {
+      throw new Error('La misión debe incluir al menos una casilla accesible.');
+    }
+    if (
+      mission.initialSurvivorPositions?.some((zoneId) => !playableZoneIds.has(zoneId)) &&
+      !fallbackZoneId
+    ) {
+      throw new Error('No se puede ubicar a los supervivientes: el mapa no tiene casillas accesibles.');
+    }
+    const initialSurvivorPositions = mission.initialSurvivorPositions?.map((zoneId) =>
+      playableZoneIds.has(zoneId) ? zoneId : fallbackZoneId ?? '',
+    );
+    const startingZoneId =
+      mission.startingZoneId && playableZoneIds.has(mission.startingZoneId)
+        ? mission.startingZoneId
+        : initialSurvivorPositions?.[0] ??
+          (mission.zones || mission.startingZoneId ? fallbackZoneId : undefined);
+    this.mission.set({
+      ...mission,
+      startingZoneId,
+      ...(initialSurvivorPositions ? { initialSurvivorPositions } : {}),
+    });
     if (mission.zones) {
       const safeStreetZoneIds = this.zones()
         .filter(
           (zone) =>
             zone.type === 'STREET' &&
-            zone.id !== mission.startingZoneId &&
+            zone.id !== startingZoneId &&
             !zone.isSpawnZone,
         )
         .map((zone) => zone.id);
+      const zombieZoneIds = safeStreetZoneIds.length > 0
+        ? safeStreetZoneIds
+        : [...playableZoneIds];
       this.zombies.update((zombies) =>
         zombies.map((zombie, index) => ({
           ...zombie,
-          zoneId: safeStreetZoneIds[index % safeStreetZoneIds.length],
+          zoneId: zombieZoneIds[index % zombieZoneIds.length],
         })),
       );
     }
-    if (mission.startingZoneId) {
-      const startingZoneId = mission.startingZoneId;
+    if (startingZoneId) {
       this.survivors.update((survivors) =>
         survivors.map((survivor) => ({ ...survivor, zoneId: startingZoneId })),
       );
@@ -660,8 +689,7 @@ export class GameStateService {
       this.survivors.set(
         createStartingSurvivors(SURVIVOR_CATALOG.map((survivor) => survivor.id)),
       );
-      if (mission.startingZoneId) {
-        const startingZoneId = mission.startingZoneId;
+      if (startingZoneId) {
         this.survivors.update((survivors) =>
           survivors.map((survivor) => ({ ...survivor, zoneId: startingZoneId })),
         );
@@ -673,12 +701,11 @@ export class GameStateService {
         ),
       );
     }
-    if (mission.initialSurvivorPositions?.length) {
-      const positions = mission.initialSurvivorPositions;
+    if (initialSurvivorPositions?.length) {
       this.survivors.update((survivors) =>
         survivors.map((survivor, index) => ({
           ...survivor,
-          zoneId: positions[index % positions.length],
+          zoneId: initialSurvivorPositions[index % initialSurvivorPositions.length],
         })),
       );
     }
@@ -1928,13 +1955,55 @@ export class GameStateService {
       this.turn.set(saved.turn);
       this.phase.set(saved.phase);
       this.status.set(saved.status);
-      this.mission.set(saved.mission);
       this.objectiveCollected.set(saved.objectiveCollected);
       this.zombieStock.set(saved.zombieStock);
-      const survivors = saved.survivors.map((survivor) => this.normalizeSurvivor(survivor));
-      this.zones.set(normalizeZoneDiscovery(saved.zones, survivors));
+      const restoredZones = this.missionGenerator.hydrateMapMarkers(saved.zones);
+      const playableZoneIds = new Set(
+        restoredZones
+          .filter((zone) => zone.type !== 'VOID')
+          .map((zone) => zone.id),
+      );
+      const fallbackZoneId =
+        restoredZones.find((zone) => zone.type === 'STREET')?.id ??
+        restoredZones.find((zone) => zone.type !== 'VOID')?.id;
+      if (!fallbackZoneId) {
+        throw new Error('La partida guardada no contiene casillas accesibles.');
+      }
+      const survivors = saved.survivors
+        .map((survivor) => this.normalizeSurvivor(survivor))
+        .map((survivor) =>
+          playableZoneIds.has(survivor.zoneId)
+            ? survivor
+            : { ...survivor, zoneId: fallbackZoneId },
+        );
+      const zombies = normalizeZombieIds(saved.zombies).map((zombie) =>
+        playableZoneIds.has(zombie.zoneId)
+          ? zombie
+          : { ...zombie, zoneId: fallbackZoneId },
+      );
+      const mission = saved.mission
+        ? {
+            ...saved.mission,
+            ...(saved.mission.startingZoneId &&
+            playableZoneIds.has(saved.mission.startingZoneId)
+              ? {}
+              : fallbackZoneId
+                ? { startingZoneId: fallbackZoneId }
+                : {}),
+            ...(saved.mission.initialSurvivorPositions
+              ? {
+                  initialSurvivorPositions:
+                    saved.mission.initialSurvivorPositions.map((zoneId) =>
+                      playableZoneIds.has(zoneId) ? zoneId : fallbackZoneId ?? '',
+                    ),
+                }
+              : {}),
+          }
+        : null;
+      this.mission.set(mission);
+      this.zones.set(normalizeZoneDiscovery(restoredZones, survivors));
       this.survivors.set(survivors);
-      this.zombies.set(normalizeZombieIds(saved.zombies));
+      this.zombies.set(zombies);
       this.equipmentDeck.set(saved.equipmentDeck);
       this.activeSurvivorId.set(saved.activeSurvivorId);
       this.combatLog.set(saved.combatLog);

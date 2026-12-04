@@ -215,6 +215,23 @@
 .zone.group-right { margin-right: 0; border-right-color: transparent; }
 .zone.group-bottom { margin-bottom: 0; border-bottom-color: transparent; }
 .zone.group-left { margin-left: 0; border-left-color: transparent; }
+.zone.wall-top { border-top: 3px solid #879083; }
+.zone.wall-right { border-right: 3px solid #879083; }
+.zone.wall-bottom { border-bottom: 3px solid #879083; }
+.zone.wall-left { border-left: 3px solid #879083; }
+
+.zone.void {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: #050505;
+  color: #050505;
+  cursor: default;
+  pointer-events: none;
+  box-shadow: none;
+  transition: none;
+}
+.zone.void::before { display: none; }
 
 .zone-number {
   position: absolute;

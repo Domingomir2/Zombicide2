@@ -1,4 +1,4 @@
-export type ZoneType = 'STREET' | 'BUILDING' | 'EXIT';
+export type ZoneType = 'STREET' | 'BUILDING' | 'EXIT' | 'VOID';
 
 export interface Zone {
   id: string;

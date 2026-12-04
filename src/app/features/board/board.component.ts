@@ -128,6 +128,26 @@ export class BoardComponent {
     );
   }
 
+  protected isVoidOnSide(
+    zone: Zone,
+    side: 'TOP' | 'RIGHT' | 'BOTTOM' | 'LEFT',
+  ): boolean {
+    if (zone.type === 'VOID') return false;
+    const offsets = {
+      TOP: [0, -1],
+      RIGHT: [1, 0],
+      BOTTOM: [0, 1],
+      LEFT: [-1, 0],
+    } as const;
+    const [dx, dy] = offsets[side];
+    return this.state.zones().some(
+      (candidate) =>
+        candidate.x === zone.x + dx &&
+        candidate.y === zone.y + dy &&
+        candidate.type === 'VOID',
+    );
+  }
+
   protected isInRoomGroup(zone: Zone): boolean {
     return Boolean(zone.roomGroupId);
   }
@@ -215,6 +235,7 @@ export class BoardComponent {
   }
 
   protected zoneLabel(zone: Zone): string {
+    if (zone.type === 'VOID') return 'ZONA INACCESIBLE';
     if (this.isZoneUnrevealed(zone)) return 'EDIFICIO SIN EXPLORAR';
     if (zone.isSpawnZone) return 'APARICIÓN';
     if (zone.type === 'EXIT') return 'SALIDA';
@@ -232,7 +253,7 @@ export class BoardComponent {
       const target = this.state.zones().find(
         (candidate) => candidate.id === connection.targetZoneId,
       );
-      if (!target) return [];
+      if (!target || target.type === 'VOID' || zone.type === 'VOID') return [];
 
       const dx = target.x - zone.x;
       const dy = target.y - zone.y;
@@ -291,6 +312,7 @@ export class BoardComponent {
   }
 
   protected onZoneClick(zone: Zone): void {
+    if (zone.type === 'VOID') return;
     if (!this.state.canControlActiveSurvivor()) return;
     const targeting = this.state.targetingMode();
     if (targeting?.stage === 'ZONE') {

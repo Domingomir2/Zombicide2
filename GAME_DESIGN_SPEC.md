@@ -49,7 +49,12 @@ Estructura recomendada dentro de `src/app/`:
 
 ### 3.1. El Tablero (Zonas) y Restricciones Espaciales
 * Tablero basado en una cuadrícula de **Zonas** (ej. 6x6 o 9x9 dividido en módulos de 3x3).
-* **Tipos de Zona:** Calle (`STREET`), Edificio (`BUILDING`), Puerta (`DOOR` - cerrada/abierta), Punto de Aparición (`SPAWN_ZONE`), Objetivo (`OBJECTIVE`), Salida (`EXIT`).
+* **Tipos de Zona:** Calle (`STREET`), Edificio (`BUILDING`), Salida (`EXIT`), Inaccesible / Vacío (`VOID`).
+* **Zonas Inaccesibles (`VOID`):**
+  * Representan huecos estructurales fuera del área jugable (útil para tableros en L, T o pasillos irregulares en cuadrículas `6×6` o `9×9`).
+  * **Renderizado Visual:** Se muestran con **fondo negro sólido** (`#050505`), sin cuadrícula interior, sin marcadores de cofre/spawn/objetivo ni niebla de guerra, y no son seleccionables ni clicables durante la partida.
+  * **Muro Perimetral Automático:** Toda arista compartida entre una zona jugable (`STREET`, `BUILDING`, `EXIT`) y una casilla `VOID` actúa automáticamente como un **muro infranqueable** (no puede tener puertas, bloquea por completo el movimiento, la Línea de Visión y el pathfinding BFS de supervivientes y zombis).
+  * **Sin Generación ni Entidades:** Nunca se generan zombis (`Spawn`), cofres, objetivos ni supervivientes dentro de una zona `VOID`.
 * **Movimiento y Ataque Ortogonal Estricto:** Todas las adyacencias, cálculos de distancia, movimientos y ataques (tanto cuerpo a cuerpo como a distancia) son **estrictamente ortogonales** (Norte, Sur, Este, Oeste). **Está prohibido moverse o atacar en diagonal.**
 * **Línea de Visión (LoS):** En calles es infinita en línea recta ortogonal; dentro de edificios solo alcanza a la zona adyacente ortogonal si hay una puerta abierta.
 * **Niebla de Guerra y Revelación de Edificios / Habitaciones (`Fog of War`):**
@@ -513,7 +518,7 @@ Copilot debe usar estas interfaces como base estricta:
 ```typescript
 export type DangerLevel = 'BLUE' | 'YELLOW' | 'ORANGE' | 'RED';
 export type ZombieType = 'WALKER' | 'RUNNER' | 'FATTY' | 'ABOMINATION';
-export type ZoneType = 'STREET' | 'BUILDING' | 'EXIT';
+export type ZoneType = 'STREET' | 'BUILDING' | 'EXIT' | 'VOID';
 
 export interface Weapon {
   id: string;
@@ -854,7 +859,7 @@ export interface SupabaseGameRow {
       * **Herramienta Editora de Misiones (`features/mission-editor/`):** Reutilizar el grid visual del tablero y `MissionGeneratorService` para permitir:
         1. Configurar nombre, descripción, tamaño de cuadrícula (**`3×3`, `6×6`, `8×8` o `9×9`**) y número de supervivientes (`2–6`).
         2. **Edición de Casillas, Conexiones y Puertas (`MissionEditorComponent`):**
-           * Pintar/alternar el tipo de cada casilla (`STREET`, `BUILDING`, `EXIT`), marcar **Zonas de Aparición** (auto-numeradas), colocar **Cofres de Búsqueda**, **Objetivos** y **Puntos de Inicio de Supervivientes**.
+          * Pintar/alternar el tipo de cada casilla (`STREET`, `BUILDING`, `EXIT` y **`VOID` — Zona Inaccesible**). Al marcar una casilla como `VOID`, eliminar automáticamente cualquier conexión (`connections`), puerta, cofre, objetivo, spawn o superviviente que tuviera asignado, y bloquear la creación de puertas/pasos hacia sus casillas vecinas. Marcar **Zonas de Aparición** (auto-numeradas), colocar **Cofres de Búsqueda**, **Objetivos** y **Puntos de Inicio de Supervivientes**.    
            * **Gestión de Aristas (Unir Zonas / Puertas / Muros):** Permitir hacer clic directamente sobre la **arista/borde compartida** entre dos casillas ortogonales adyacentes (Norte, Sur, Este, Oeste) para ciclar o elegir su estado de conexión bidireccional (`connections` en ambas zonas):
              * **Paso Abierto (`Conectar / Unir zonas`):** Añade la conexión mutua sin puerta (`hasDoor: false, isDoorOpen: true`), permitiendo unir dos habitaciones contiguas en una sala más grande o abrir paso entre calles.
              * **Puerta Cerrada (`Colocar puerta`):** Añade la conexión con puerta cerrada (`hasDoor: true, isDoorOpen: false`).

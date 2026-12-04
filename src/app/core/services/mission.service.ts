@@ -234,7 +234,10 @@ export class MissionService {
       structuredClone(survivor as Survivor),
     );
     if (initialSurvivors.length > survivorCount ||
-      initialSurvivors.some((survivor) => !zoneIds.has(survivor.zoneId))) {
+      initialSurvivors.some((survivor) =>
+        !zoneIds.has(survivor.zoneId) ||
+        zones.find((zone) => zone.id === survivor.zoneId)?.type === 'VOID',
+      )) {
       throw new Error('Los supervivientes iniciales deben corresponder a casillas del mapa.');
     }
 
@@ -379,6 +382,13 @@ export class MissionService {
     if (zones.length !== mission.gridSize ** 2) {
       throw new Error('El tamaño declarado no coincide con la cuadrícula.');
     }
+    if (
+      mission.initialSurvivors.some((survivor) =>
+        zones.some((zone) => zone.id === survivor.zoneId && zone.type === 'VOID'),
+      )
+    ) {
+      throw new Error('Los supervivientes no pueden iniciar en una casilla inaccesible.');
+    }
     const startingZoneId = mission.initialSurvivorPositions?.[0] || mission.startingZoneId || '';
     this.generator.validateMissionMap(zones, startingZoneId, mission.initialSurvivorPositions);
     return {
@@ -415,6 +425,7 @@ export class MissionService {
       ...(zone.isChestSearched !== undefined ? { isChestSearched: zone.isChestSearched } : {}),
       ...(zone.isRevealed !== undefined ? { isRevealed: zone.isRevealed } : {}),
       ...(zone.hasSpawned !== undefined ? { hasSpawned: zone.hasSpawned } : {}),
+      ...(zone.roomGroupId ? { roomGroupId: zone.roomGroupId } : {}),
       connections: zone.connections.map((connection) => ({
         targetZoneId: connection.targetZoneId,
         hasDoor: connection.hasDoor,
@@ -427,7 +438,7 @@ export class MissionService {
     if (values.length !== gridSize ** 2) {
       throw new Error(`El mapa debe contener exactamente ${gridSize * gridSize} casillas.`);
     }
-    const zoneTypes: ZoneType[] = ['STREET', 'BUILDING', 'EXIT'];
+    const zoneTypes: ZoneType[] = ['STREET', 'BUILDING', 'EXIT', 'VOID'];
     const optionalFlags = ['hasSearchChest', 'isChestSearched', 'isRevealed', 'hasSpawned'];
     const zones = values.map((value, index): Zone => {
       if (!isRecord(value)) throw new Error(`La casilla ${index + 1} no es válida.`);
@@ -456,6 +467,12 @@ export class MissionService {
       }
       if (value['isChestSearched'] === true && value['hasSearchChest'] !== true) {
         throw new Error(`La casilla ${id} no puede tener un cofre buscado si no contiene cofre.`);
+      }
+      if (
+        value['roomGroupId'] !== undefined &&
+        (typeof value['roomGroupId'] !== 'string' || !value['roomGroupId'].trim())
+      ) {
+        throw new Error(`El grupo de sala de ${id} no es válido.`);
       }
 
       const parsedConnections = connections.map((connection, connectionIndex) => {
@@ -488,6 +505,7 @@ export class MissionService {
         ...(typeof value['isChestSearched'] === 'boolean' ? { isChestSearched: value['isChestSearched'] } : {}),
         ...(typeof value['isRevealed'] === 'boolean' ? { isRevealed: value['isRevealed'] } : {}),
         ...(typeof value['hasSpawned'] === 'boolean' ? { hasSpawned: value['hasSpawned'] } : {}),
+        ...(typeof value['roomGroupId'] === 'string' ? { roomGroupId: value['roomGroupId'] } : {}),
         connections: parsedConnections,
       };
     });

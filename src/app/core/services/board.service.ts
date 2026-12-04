@@ -7,12 +7,13 @@ import type { Survivor, Zombie } from '../models/entity.models';
 export class BoardService {
   getAdjacentValidZones(zones: Zone[], survivor: Survivor): Zone[] {
     const currentZone = zones.find((zone) => zone.id === survivor.zoneId);
-    if (!currentZone) return [];
+    if (!currentZone || currentZone.type === 'VOID') return [];
 
     const connectedZones = currentZone.connections
       .filter((connection) => !connection.hasDoor || connection.isDoorOpen)
       .map((connection) => zones.find((zone) => zone.id === connection.targetZoneId))
       .filter((zone): zone is Zone => zone !== undefined)
+      .filter((zone) => zone.type !== 'VOID')
       .filter((zone) => this.areOrthogonallyAdjacent(currentZone, zone));
     const logicalZones = zones.filter(
       (zone) =>
@@ -28,9 +29,12 @@ export class BoardService {
 
   getLogicalZoneIds(zoneId: string, zones: Zone[]): string[] {
     const zone = zones.find((candidate) => candidate.id === zoneId);
+    if (zone?.type === 'VOID') return [];
     if (!zone?.roomGroupId) return [zoneId];
     return zones
-      .filter((candidate) => candidate.roomGroupId === zone.roomGroupId)
+      .filter((candidate) =>
+        candidate.type !== 'VOID' && candidate.roomGroupId === zone.roomGroupId,
+      )
       .map((candidate) => candidate.id);
   }
 
@@ -40,9 +44,10 @@ export class BoardService {
   }
 
   areSameLogicalZone(zoneIdA: string, zoneIdB: string, zones: Zone[]): boolean {
-    if (zoneIdA === zoneIdB) return true;
     const first = zones.find((zone) => zone.id === zoneIdA);
     const second = zones.find((zone) => zone.id === zoneIdB);
+    if (!first || !second || first.type === 'VOID' || second.type === 'VOID') return false;
+    if (zoneIdA === zoneIdB) return true;
     return Boolean(
       first?.roomGroupId &&
       second?.roomGroupId &&
@@ -95,7 +100,7 @@ export class BoardService {
   private hasCellLineOfSight(zones: Zone[], originZoneId: string, targetZoneId: string): boolean {
     const origin = zones.find((zone) => zone.id === originZoneId);
     const target = zones.find((zone) => zone.id === targetZoneId);
-    if (!origin || !target) return false;
+    if (!origin || !target || origin.type === 'VOID' || target.type === 'VOID') return false;
     if (this.areSameLogicalZone(origin.id, target.id, zones)) return true;
 
     if (origin.type === 'BUILDING' || target.type === 'BUILDING') {
@@ -113,7 +118,7 @@ export class BoardService {
       const next = zones.find(
         (zone) => zone.x === current.x + stepX && zone.y === current.y + stepY,
       );
-      if (!next || !this.areOrthogonallyAdjacent(current, next)) return false;
+      if (!next || next.type === 'VOID' || !this.areOrthogonallyAdjacent(current, next)) return false;
       if (!this.hasOpenConnection(current, next)) return false;
       if (next.type === 'BUILDING' && next.id !== target.id) return false;
       current = next;
@@ -134,6 +139,7 @@ export class BoardService {
     const reachedZoneIds = new Set<string>();
     const visitedTargetGroups = new Set<string>();
     for (const target of zones) {
+      if (target.type === 'VOID') continue;
       const targetGroupKey = target.roomGroupId
         ? `room:${target.roomGroupId}`
         : `zone:${target.id}`;
@@ -178,7 +184,9 @@ export class BoardService {
         .filter((connection) => connection.hasDoor && !connection.isDoorOpen)
         .flatMap((connection) => {
           const target = zones.find((zone) => zone.id === connection.targetZoneId);
-          return target && this.areOrthogonallyAdjacent(sourceZone, target)
+          return target &&
+            target.type !== 'VOID' &&
+            this.areOrthogonallyAdjacent(sourceZone, target)
             ? [{ ...connection, sourceZoneId: sourceZone.id }]
             : [];
         });
@@ -236,6 +244,7 @@ export class BoardService {
   }
 
   private hasOpenConnection(first: Zone, second: Zone): boolean {
+    if (first.type === 'VOID' || second.type === 'VOID') return false;
     const connection = first.connections.find(
       (candidate) => candidate.targetZoneId === second.id,
     ) ?? second.connections.find((candidate) => candidate.targetZoneId === first.id);
@@ -248,7 +257,7 @@ export class BoardService {
     const zoneById = new Map(zones.map((zone) => [zone.id, zone]));
     const start = zoneById.get(startZoneId);
     const target = zoneById.get(targetZoneId);
-    if (!start || !target) return [];
+    if (!start || !target || start.type === 'VOID' || target.type === 'VOID') return [];
 
     const startKey = this.getLogicalZoneKey(start);
     const targetKey = this.getLogicalZoneKey(target);
@@ -256,8 +265,10 @@ export class BoardService {
 
     const logicalNeighbors = new Map<string, Map<string, string>>();
     for (const source of zones) {
+      if (source.type === 'VOID') continue;
       const sourceKey = this.getLogicalZoneKey(source);
       for (const neighbor of zones) {
+        if (neighbor.type === 'VOID') continue;
         const neighborKey = this.getLogicalZoneKey(neighbor);
         if (
           sourceKey === neighborKey ||
@@ -317,6 +328,8 @@ export class BoardService {
     if (
       !source ||
       !target ||
+      source.type === 'VOID' ||
+      target.type === 'VOID' ||
       !this.areOrthogonallyAdjacent(source, target) ||
       !source.connections.some(
         (connection) => connection.targetZoneId === targetZoneId && connection.hasDoor,
@@ -347,6 +360,7 @@ export class BoardService {
   }
 
   private getTraversableNeighbors(zone: Zone, zones: Zone[]): Zone[] {
+    if (zone.type === 'VOID') return [];
     const openConnections = zone.connections
       .filter(
         (connection) =>
@@ -356,9 +370,11 @@ export class BoardService {
       )
       .map((connection) => zones.find((candidate) => candidate.id === connection.targetZoneId))
       .filter((candidate): candidate is Zone => candidate !== undefined)
+      .filter((candidate) => candidate.type !== 'VOID')
       .filter((candidate) => this.areOrthogonallyAdjacent(zone, candidate));
     const sameRoom = zones.filter(
       (candidate) =>
+        candidate.type !== 'VOID' &&
         candidate.id !== zone.id &&
         this.areSameLogicalZone(zone.id, candidate.id, zones) &&
         this.areOrthogonallyAdjacent(zone, candidate),
