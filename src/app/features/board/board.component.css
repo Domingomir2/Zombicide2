@@ -4,6 +4,9 @@
   overflow: visible;
   display: grid;
   grid-template-rows: 44px auto auto;
+  width: 100%;
+  max-width: 724px;
+  margin: 0 auto;
   padding: 18px 22px 24px;
   background:
     linear-gradient(135deg, rgba(213,239,99,.025), transparent 38%),
@@ -23,7 +26,7 @@
 }
 
 .board {
-  width: 680px;
+  width: min(680px, 100%);
   aspect-ratio: 1;
   justify-self: center;
   align-self: center;
@@ -38,7 +41,18 @@
   background-repeat: no-repeat;
   background-size: 100% 100%;
   box-shadow: 0 24px 70px rgba(0, 0, 0, .28);
+  transform: scale(var(--board-zoom, 1));
+  transform-origin: center;
 }
+
+.board.grid-size-9 .zone-number { left: 5px; bottom: 5px; font-size: 7px; }
+.board.grid-size-9 .zone-label { right: 5px; top: 5px; font-size: 6px; }
+.board.grid-size-9 app-zone-marker:not(.door-marker-host) { transform: scale(.78); }
+.board.grid-size-9 .unit { width: 34px; height: 34px; }
+.board.grid-size-9 .survivor-unit.compact { width: 29px; height: 29px; font-size: 10px; }
+.board.grid-size-9 .survivor-unit.crowded { width: 25px; height: 25px; font-size: 9px; }
+.board.grid-size-9 .zombie-unit { width: 24px; height: 24px; font-size: 11px; }
+.board.grid-size-9 .zombie-stack { right: 4px; bottom: 4px; gap: 2px; }
 
 .zone {
   position: relative;

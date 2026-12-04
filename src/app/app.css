@@ -115,6 +115,7 @@
 .board-viewport app-board {
   display: block;
   flex: none;
+  width: min(724px, 100%);
 }
 
 .combat-log {

@@ -42,8 +42,6 @@
           <app-board
             [zoom]="boardZoom()"
             (survivorSelected)="modals.inspectSurvivor($event)"
-            [style.width.px]="724 * boardZoom() / 100"
-            [style.height.px]="768 * boardZoom() / 100"
           />
         </div>
       </section>

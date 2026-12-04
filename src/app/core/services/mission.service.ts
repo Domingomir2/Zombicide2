@@ -202,8 +202,13 @@ export class MissionService {
     if (!Number.isInteger(parsed['survivorCount']) || (parsed['survivorCount'] as number) < 2 || (parsed['survivorCount'] as number) > 6) {
       throw new Error('El número de supervivientes debe estar entre 2 y 6.');
     }
-    if (parsed['gridSize'] !== 3 && parsed['gridSize'] !== 6 && parsed['gridSize'] !== 8) {
-      throw new Error('El tamaño de cuadrícula debe ser 3, 6 u 8.');
+    if (
+      parsed['gridSize'] !== 3 &&
+      parsed['gridSize'] !== 6 &&
+      parsed['gridSize'] !== 8 &&
+      parsed['gridSize'] !== 9
+    ) {
+      throw new Error('El tamaño de cuadrícula debe ser 3, 6, 8 o 9.');
     }
     if (!Array.isArray(parsed['zones'])) throw new Error('El archivo debe incluir una lista de zonas.');
     if (!Array.isArray(parsed['initialSurvivors'])) {
@@ -345,8 +350,13 @@ export class MissionService {
     if (!Number.isInteger(mission.survivorCount) || mission.survivorCount < 2 || mission.survivorCount > 6) {
       throw new Error('Elige entre 2 y 6 supervivientes.');
     }
-    if (mission.gridSize !== 3 && mission.gridSize !== 6 && mission.gridSize !== 8) {
-      throw new Error('El tamaño del mapa debe ser 3×3, 6×6 u 8×8.');
+    if (
+      mission.gridSize !== 3 &&
+      mission.gridSize !== 6 &&
+      mission.gridSize !== 8 &&
+      mission.gridSize !== 9
+    ) {
+      throw new Error('El tamaño del mapa debe ser 3×3, 6×6, 8×8 o 9×9.');
     }
     if (mission.initialSurvivorPositions?.length !== mission.survivorCount) {
       throw new Error('Define una posición inicial para cada superviviente.');
