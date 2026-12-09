@@ -70,6 +70,21 @@
     @if (state.activeLogicalZoneHasObjective()) {
       <button class="action-button" type="button" [disabled]="!state.canInteractObjective()" (click)="state.interactObjective()">Recoger objetivo</button>
     }
+    @for (consumable of consumables(); track $index) {
+      <button
+        class="action-button"
+        type="button"
+        [disabled]="!state.canUseConsumable(state.activeSurvivorId(), consumable.id)"
+        (click)="useConsumable(consumable)"
+      >
+        Consumir {{ consumable.name }} (+{{ consumable.xpOnConsume }} XP)
+      </button>
+    }
+    @if (state.canCraftMolotov(state.activeSurvivorId())) {
+      <button class="action-button" type="button" (click)="craftMolotov()">
+        Fabricar Molotov (Gratis)
+      </button>
+    }
     @if (state.activeSwitchColor(); as switchColor) {
       <button class="action-button" type="button" [disabled]="!state.canActivateSwitch()" (click)="state.activateSwitch()">
         Activar Interruptor {{ switchColor === 'BLUE' ? 'Azul' : 'Verde' }}

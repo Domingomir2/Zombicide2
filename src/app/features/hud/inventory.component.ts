@@ -11,6 +11,7 @@ import { GameStateService } from '../../core/services/game-state.service';
 export class InventoryComponent {
   readonly open = input(false);
   readonly pendingWeapon = input<Weapon | null>(null);
+  readonly pendingChoices = input<Weapon[]>([]);
   readonly closed = output<void>();
   protected readonly state = inject(GameStateService);
   protected readonly draft = signal<(Weapon | null)[]>([]);
@@ -43,6 +44,18 @@ export class InventoryComponent {
     this.errorMessage.set('');
   }
 
+  protected selectPendingChoice(weapon: Weapon): void {
+    this.state.choosePendingFoundChoice(weapon.id);
+    this.draft.update((slots) => {
+      if (slots.length < 6) return [...slots, weapon];
+      const next = [...slots];
+      next[5] = weapon;
+      return next;
+    });
+    this.selectedSlot.set(null);
+    this.errorMessage.set('');
+  }
+
   protected requestClose(): void {
     if (this.pendingWeapon()) {
       this.errorMessage.set('Asigna o descarta el objeto encontrado, o deshaz la acción.');
@@ -68,7 +81,8 @@ export class InventoryComponent {
 
   protected weaponTooltip(weapon: Weapon | null): string {
     if (!weapon) return 'Espacio vacío';
-    return `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
+    const stats = `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
+    return weapon.specialRule ? `${stats} · ${weapon.specialRule}` : stats;
   }
 
   protected canConfirm(): boolean {

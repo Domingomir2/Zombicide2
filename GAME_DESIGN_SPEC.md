@@ -183,6 +183,43 @@ Estructura recomendada dentro de `src/app/`:
   * **Límite por Superviviente y Turno (1 vez por turno):** Cada superviviente puede realizar la acción **Buscar** **una única vez por turno** (`survivor.hasSearchedThisTurn === false`), sin importar si después se mueve a otra habitación diferente (el consumo de `FREE_SEARCH` cubre el coste de `0 acciones`, pero cuenta igualmente como su única búsqueda del turno, salvo habilidades explícitas que permitan buscar más de una vez).
   * **Sin límite por Habitación (Búsquedas repetibles):** No existe límite de búsquedas por habitación. Tanto el mismo superviviente en turnos posteriores como otros compañeros en sus respectivos turnos pueden volver a buscar en una habitación donde ya se haya buscado antes, siempre que siga libre de zombis.
   * **Auto-equipamiento y Reorganización Gratuita Inmediata:** Al robar una carta del mazo (`Weapon`), si hay hueco libre en manos (`equipped`) o mochila (`backpack`) se coloca ahí y se abre el modal de inventario en modo **Reorganización Gratuita (`0 acciones`)** para redistribuir o descartar objetos; si los 5 huecos están llenos, se abre el modal de **"Carta Encontrada (Inventario Lleno)"**.
+* **Mazo Completo de Equipo y Armas Macarras (Zombicide 2.ª Edición):**
+  * **Reciclaje Automático del Mazo (`discardPile`):** Cuando se agotan las cartas de `equipmentDeck` al robar en una búsqueda, el sistema baraja automáticamente las cartas descartadas (`discardPile`) para regenerar el mazo sin interrumpir la partida.
+  * **Mazo de Equipo Estándar (Búsquedas en Edificios):**
+    * **Armas Cuerpo a Cuerpo (`range: [0, 0]`):**
+      * *Sartén (Frying Pan):* `0–0`, `1 dado`, `6+`, `Daño 1`, silenciosa (`isNoisy: false`), no abre puertas.
+      * *Palanca (Crowbar):* `0–0`, `1 dado`, `4+`, `Daño 1`, silenciosa (`isNoisy: false`), abre puertas sin ruido (`canOpenDoors: true`).
+      * *Bate de Béisbol (Baseball Bat):* `0–0`, `2 dados`, `3+`, `Daño 1`, silenciosa, no abre puertas.
+      * *Machete:* `0–0`, `2 dados`, `4+`, `Daño 2`, silenciosa, no abre puertas (emparejable).
+      * *Hacha de Bombero (Fire Axe):* `0–0`, `1 dado`, `4+`, `Daño 2`, silenciosa (`isNoisy: false`), abre puertas haciendo ruido (`canOpenDoors: true`).
+      * *Katana:* `0–0`, `2 dados`, `4+`, `Daño 1`, silenciosa, no abre puertas.
+      * *Kukri:* `0–0`, `1 dado`, `3+`, `Daño 1`, silenciosa, no abre puertas (emparejable).
+      * *Motosierra (Chainsaw):* `0–0`, `5 dados`, `5+`, `Daño 2`, ruidosa (`isNoisy: true`), abre puertas haciendo ruido (`canOpenDoors: true`).
+    * **Armas a Distancia (`maxRange >= 1`):**
+      * *Pistola (Pistol):* `0–1`, `1 dado`, `4+`, `Daño 1`, ruidosa (`isNoisy: true`), emparejable.
+      * *Pistola Silenciada (Silenced Pistol):* `0–1`, `1 dado`, `4+`, `Daño 1`, silenciosa (`isNoisy: false`), emparejable.
+      * *Revólver (Revolver):* `0–1`, `2 dados`, `4+`, `Daño 1`, ruidosa (`isNoisy: true`).
+      * *Subfusil (Sub-MG):* `0–1`, `3 dados`, `5+`, `Daño 1`, ruidosa (`isNoisy: true`), emparejable.
+      * *Escopeta (Shotgun):* `0–1`, `2 dados`, `4+`, `Daño 2`, ruidosa (`isNoisy: true`).
+      * *Escopeta Recortada (Sawed-off):* `0–1`, `2 dados`, `3+`, `Daño 1`, ruidosa (`isNoisy: true`), emparejable.
+      * *Rifle (Rifle):* `1–3`, `1 dado`, `3+`, `Daño 1`, ruidosa (`isNoisy: true`).
+      * *Rifle de Francotirador (Sniper Rifle):* `1–3`, `1 dado`, `3+`, `Daño 2`, ruidosa (`isNoisy: true`), permite elegir blanco ignorando prioridad de blancos a distancia (`ignoreTargetPriority: true`).
+      * *Ballesta (Crossbow):* `0–2`, `1 dado`, `3+`, `Daño 2`, silenciosa (`isNoisy: false`).
+    * **Objetos Especiales / Consumibles y Combinables:**
+      * *Cóctel Molotov (Molotov):* `0–1`, consumible de 1 uso (`isConsumable: true`), elimina **todas** las entidades (zombis y supervivientes) en la zona objetivo, incluida la Abominación.
+      * *Botella de Cristal (Glass Bottle) + Gasolina (Gasoline):* Cartas combinables; si un superviviente tiene ambas en su inventario, puede combinarlas gratis en un **Cóctel Molotov**.
+      * *Agua / Comida Enlatada / Bolsa de Arroz (Water / Canned Food / Bag of Rice):* Consumibles que otorgan `+3 XP` al descartarlos (`xpOnConsume: 3`).
+      * *Linterna (Flashlight):* Pasiva en mano/mochila que permite robar `+1 carta adicional` al realizar la acción Buscar.
+      * *Munición Abundante (Plenty of Ammo) / Cartuchos (Plenty of Shells):* Pasiva que permite repetir 1 vez las tiradas fallidas con armas de balas (`Pistola`, `Revólver`, `Subfusil`, `Rifle`, `Francotirador`) o escopetas (`Escopeta`, `Recortada`).
+  * **Mazo de Armas Macarras (`PIMP_WEAPONS` — Cajas de Arma Macarra / Recompensas Especiales):**
+    * *Golden AK-47:* `0–2`, `3 dados`, `3+`, `Daño 2`, ruidosa.
+    * *Pa's Gun (Rifle del Abuelo):* `1–3`, `2 dados`, `3+`, `Daño 2`, ruidosa, ignora prioridad de blancos.
+    * *Ma's Shotgun (Escopeta de Mamá):* `0–1`, `3 dados`, `3+`, `Daño 2`, ruidosa.
+    * *Evil Twins (Pistolas Gemelas):* `0–1`, `4 dados`, `4+`, `Daño 1`, ruidosa.
+    * *Nico's Special (Subfusil Especial):* `0–1`, `4 dados`, `4+`, `Daño 1`, ruidosa.
+    * *Zantetsuken (Katana Macarra):* `0–0`, `3 dados`, `3+`, `Daño 2`, silenciosa.
+    * *Nailbat (Bate con Clavos):* `0–0`, `3 dados`, `3+`, `Daño 2`, silenciosa.
+    * *Concrete Saw (Sierra de Hormigón):* `0–0`, `4 dados`, `4+`, `Daño 3`, ruidosa, abre puertas haciendo ruido.
 * **Intercambiar Objetos entre Supervivientes (1 Acción):** Si el superviviente activo comparte la **misma zona** (`zoneId`) con otro superviviente, se habilita el botón **"Intercambiar"** en el HUD. Al pulsarlo, se abre una vista dual con los inventarios (`equipped` y `backpack`) de ambos supervivientes, permitiendo mover y reorganizar libremente objetos entre los dos por el coste de **1 única acción** para el superviviente activo al confirmar.
 * **Deshacer Acciones (Undo paso a paso):** Durante la **Fase de Jugadores**, el jugador dispone de un botón **"Deshacer Acción"** en el HUD que revierte las acciones realizadas **una a una en orden inverso** (LIFO) dentro del turno actual (movimientos, apertura de puertas, ataques, reorganización de inventario, búsquedas, ruido). El historial de deshacer se limpia automáticamente al finalizar la Fase de Jugadores e iniciar la Fase de Zombis.
 * **Coste de Movimiento y Escape:** Moverse a una zona adyacente ortogonal cuesta **1 acción base**, más **1 acción adicional por cada zombi presente en la zona de origen** (ej. salir de una casilla con 2 zombis cuesta `1 + 2 = 3 acciones`). Si el superviviente no tiene `actionsLeft` suficientes para cubrir el coste total, no puede abandonar la zona.
@@ -570,15 +607,27 @@ export type DangerLevel = 'BLUE' | 'YELLOW' | 'ORANGE' | 'RED';
 export type ZombieType = 'WALKER' | 'RUNNER' | 'FATTY' | 'ABOMINATION';
 export type ZoneType = 'STREET' | 'BUILDING' | 'EXIT' | 'VOID';
 
+export type WeaponCategory = 'MELEE' | 'RANGED' | 'CONSUMABLE' | 'UTILITY';
+export type AmmoType = 'BULLETS' | 'SHELLS' | 'NONE';
+
 export interface Weapon {
   id: string;
   name: string;
-  range: [number, number]; // [min, max] ej. [0, 0] melee, [1, 2] distancia
+  category?: WeaponCategory;
+  range: [number, number]; // [min, max] ej. [0, 0] melee, [1, 3] rifle
   dice: number;
-  accuracy: number; // Valor mínimo en d6 (ej. 4 significa 4+)
+  accuracy: number;        // Valor mínimo en d6 (ej. 4 significa 4+)
   damage: number;
   isNoisy: boolean;
   canOpenDoors: boolean;
+  isPimpWeapon?: boolean;         // true para armas del mazo Macarra (Cajas de Arma Macarra)
+  dualWieldable?: boolean;        // Permite llevar dos iguales en ambas manos
+  ignoreTargetPriority?: boolean; // Rifle de Francotirador / Pa's Gun (elige blanco a distancia)
+  isConsumable?: boolean;         // Molotov, Comida, Agua, Arroz
+  isMolotov?: boolean;            // Elimina todo en la zona objetivo (incl. Abominación)
+  xpOnConsume?: number;           // +3 XP para Agua / Comida / Arroz
+  ammoType?: AmmoType;            // Para sinergia con Munición Abundante / Cartuchos
+  utilityEffect?: 'EXTRA_SEARCH_CARD' | 'REROLL_BULLETS' | 'REROLL_SHELLS' | 'COMBINE_GASOLINE' | 'COMBINE_BOTTLE';
 }
 
 export type SkillId =
@@ -814,6 +863,8 @@ export interface GameSnapshot {
     BLUE: boolean;
     GREEN: boolean;
   };
+  equipmentDeck: Weapon[];
+  discardPile?: Weapon[];
 }
 
 export interface PlayerAssignment {

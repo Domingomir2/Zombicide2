@@ -5,10 +5,14 @@ import {
   CROWBAR,
   FIRE_AXE,
   MACHETE,
+  MOLOTOV,
   PAN,
   PISTOL,
+  PIMP_WEAPONS,
   SHOTGUN,
   SHORT_SHOTGUN,
+  STANDARD_EQUIPMENT_CARDS,
+  STANDARD_EQUIPMENT_DECK,
   WEAPON_CATALOG,
 } from '../models/card.models';
 import type { Weapon } from '../models/card.models';
@@ -40,6 +44,18 @@ const createTurnBonuses = (): SurvivorTurnBonuses => ({
   freeMoveUsed: false,
   sprintUsed: false,
 });
+
+const shuffleWeapons = (weapons: Weapon[]): Weapon[] => {
+  const shuffled = [...weapons];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+  return shuffled;
+};
+const standardWeaponIds = new Set(
+  STANDARD_EQUIPMENT_CARDS.map(({ weapon }) => weapon.id),
+);
 
 const calculateMaxActions = (xp: number, skills: Skill[]): number =>
   3 + skills.filter((skill) =>
@@ -303,11 +319,13 @@ export class GameStateService {
   readonly zones = signal<Zone[]>(this.createMap());
   readonly survivors = signal<Survivor[]>(createStartingSurvivors());
   readonly zombies = signal<Zombie[]>(createStartingZombies());
-  readonly equipmentDeck = signal<Weapon[]>([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
+  readonly equipmentDeck = signal<Weapon[]>([...STANDARD_EQUIPMENT_DECK]);
+  readonly discardPile = signal<Weapon[]>([]);
   readonly activeSurvivorId = signal('survivor-1');
   readonly turnOrder = signal<string[]>(this.survivors().map((survivor) => survivor.id));
   readonly targetingMode = signal<TargetingMode | null>(null);
   readonly pendingFoundItem = signal<Weapon | null>(null);
+  readonly pendingFoundChoices = signal<Weapon[]>([]);
   readonly isFreeInventoryReorg = signal(false);
   readonly pendingDamage = signal<PendingDamageAssignment | null>(null);
   readonly actionHistory = signal<GameSnapshot[]>([]);
@@ -340,10 +358,12 @@ export class GameStateService {
         survivors: this.survivors(),
         zombies: this.zombies(),
         equipmentDeck: this.equipmentDeck(),
+        discardPile: this.discardPile(),
         activeSurvivorId: this.activeSurvivorId(),
         turnOrder: this.turnOrder(),
         combatLog: this.combatLog(),
         pendingFoundItem: this.pendingFoundItem(),
+        pendingFoundChoices: this.pendingFoundChoices(),
         isFreeInventoryReorg: this.isFreeInventoryReorg(),
       };
 
@@ -1141,7 +1161,9 @@ export class GameStateService {
     if (mode?.stage !== 'ZONE' || !validZoneIds.includes(zoneId)) return;
     this.targetingMode.set({
       ...mode,
-      stage: mode.weapon.range[1] === 0 ? 'ZOMBIE' : 'RESOLVE',
+      stage: mode.weapon.range[1] === 0 || mode.weapon.ignoreTargetPriority
+        ? 'ZOMBIE'
+        : 'RESOLVE',
       zoneId,
     });
   }
@@ -1172,6 +1194,28 @@ export class GameStateService {
     }
 
     if (!resolvesFreeReorganization) this.recordActionSnapshot('reorganizar el inventario');
+    const remainingCounts = new Map<string, number>();
+    for (const weapon of [...equipped, ...backpack].filter(
+      (item): item is Weapon => item !== null,
+    )) {
+      remainingCounts.set(weapon.id, (remainingCounts.get(weapon.id) ?? 0) + 1);
+    }
+    const discarded: Weapon[] = [];
+    const pendingCards = this.pendingFoundChoices().length
+      ? this.pendingFoundChoices()
+      : this.pendingFoundItem()
+        ? [this.pendingFoundItem()!]
+        : [];
+    for (const weapon of [
+      ...survivor.equipped,
+      ...survivor.backpack,
+      ...pendingCards,
+    ].filter((item): item is Weapon => item !== null)) {
+      const count = remainingCounts.get(weapon.id) ?? 0;
+      if (count > 0) remainingCounts.set(weapon.id, count - 1);
+      else discarded.push(weapon);
+    }
+
     this.survivors.update((survivors) =>
       survivors.map((candidate) =>
         candidate.id === survivorId
@@ -1186,13 +1230,148 @@ export class GameStateService {
           : candidate,
       ),
     );
+    if (discarded.length > 0) {
+      this.discardPile.update((pile) => [...pile, ...discarded]);
+    }
     if (resolvesFreeReorganization) {
       this.pendingFoundItem.set(null);
+      this.pendingFoundChoices.set([]);
       this.isFreeInventoryReorg.set(false);
     }
     this.addCombatLog(`${survivor.name} reorganiza su inventario.`);
     if (resolvesFreeReorganization) this.markLocalMutation();
     this.advanceIfNoActionsRemain(survivorId);
+    return true;
+  }
+
+  choosePendingFoundChoice(weaponId: string): void {
+    const choice = this.pendingFoundChoices().find((weapon) => weapon.id === weaponId);
+    if (!choice) return;
+    this.pendingFoundItem.set(choice);
+    this.markLocalMutation();
+  }
+
+  discardInventoryItem(survivorId: string, weaponId: string): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (!survivor) return false;
+    const handIndex = survivor.equipped.findIndex((weapon) => weapon?.id === weaponId);
+    const backpackIndex = handIndex < 0
+      ? survivor.backpack.findIndex((weapon) => weapon?.id === weaponId)
+      : -1;
+    const discarded = handIndex >= 0
+      ? survivor.equipped[handIndex]
+      : backpackIndex >= 0
+        ? survivor.backpack[backpackIndex]
+        : null;
+    if (!discarded) return false;
+
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) => {
+        if (candidate.id !== survivorId) return candidate;
+        if (handIndex >= 0) {
+          const equipped: [Weapon | null, Weapon | null] = [...candidate.equipped];
+          equipped[handIndex] = null;
+          return { ...candidate, equipped };
+        }
+        const backpack = [...candidate.backpack];
+        backpack[backpackIndex] = null;
+        return { ...candidate, backpack };
+      }),
+    );
+    this.discardPile.update((pile) => [...pile, discarded]);
+    this.markLocalMutation();
+    return true;
+  }
+
+  canUseConsumable(survivorId: string, weaponId: string): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    const item = survivor
+      ? [...survivor.equipped, ...survivor.backpack].find((weapon) => weapon?.id === weaponId)
+      : null;
+    return Boolean(
+      survivor &&
+      item?.isConsumable === true &&
+      (item.xpOnConsume ?? 0) > 0 &&
+      survivor.hp > 0 &&
+      !survivor.hasEndedTurn &&
+      this.canControlSurvivor(survivorId) &&
+      survivorId === this.activeSurvivorId() &&
+      this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING' &&
+      !this.hasPendingInventoryReorganization() &&
+      this.survivorNeedingLevelUp() === null &&
+      this.pendingDamage() === null &&
+      this.targetingMode() === null,
+    );
+  }
+
+  useConsumable(survivorId: string, weaponId: string): boolean {
+    if (!this.canUseConsumable(survivorId, weaponId)) return false;
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    const item = survivor
+      ? [...survivor.equipped, ...survivor.backpack].find((weapon) => weapon?.id === weaponId)
+      : null;
+    if (!survivor || !item?.xpOnConsume) return false;
+
+    this.recordActionSnapshot(`consumir ${item.name}`);
+    if (!this.discardInventoryItem(survivorId, weaponId)) return false;
+    this.addExperience(survivorId, item.xpOnConsume);
+    this.addCombatLog(`${survivor.name} consume ${item.name} y gana ${item.xpOnConsume} XP.`);
+    return true;
+  }
+
+  canCraftMolotov(survivorId: string): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    const items = survivor
+      ? [...survivor.equipped, ...survivor.backpack].filter(
+          (weapon): weapon is Weapon => weapon !== null,
+        )
+      : [];
+    return Boolean(
+      survivor &&
+      items.some((weapon) => weapon.utilityEffect === 'COMBINE_BOTTLE') &&
+      items.some((weapon) => weapon.utilityEffect === 'COMBINE_GASOLINE') &&
+      survivor.hp > 0 &&
+      !survivor.hasEndedTurn &&
+      this.canControlSurvivor(survivorId) &&
+      survivorId === this.activeSurvivorId() &&
+      this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING' &&
+      !this.hasPendingInventoryReorganization() &&
+      this.survivorNeedingLevelUp() === null &&
+      this.pendingDamage() === null &&
+      this.targetingMode() === null,
+    );
+  }
+
+  craftMolotov(survivorId: string): boolean {
+    if (!this.canCraftMolotov(survivorId)) return false;
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (!survivor) return false;
+    const inventory = [...survivor.equipped, ...survivor.backpack];
+    const bottle = inventory.find((weapon) => weapon?.utilityEffect === 'COMBINE_BOTTLE');
+    const gasoline = inventory.find((weapon) => weapon?.utilityEffect === 'COMBINE_GASOLINE');
+    if (!bottle || !gasoline) return false;
+
+    this.recordActionSnapshot('fabricar un Cóctel Molotov');
+    const nextInventory = inventory.map((weapon) =>
+      weapon === bottle || weapon === gasoline ? null : weapon,
+    );
+    const freeSlot = nextInventory.findIndex((weapon) => weapon === null);
+    if (freeSlot < 0) return false;
+    nextInventory[freeSlot] = MOLOTOV;
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) => candidate.id === survivorId
+        ? {
+            ...candidate,
+            equipped: [nextInventory[0], nextInventory[1]],
+            backpack: nextInventory.slice(2, 5),
+          }
+        : candidate),
+    );
+    this.discardPile.update((pile) => [...pile, bottle, gasoline]);
+    this.addCombatLog(`${survivor.name} fabrica un Cóctel Molotov sin gastar acciones.`);
+    this.markLocalMutation();
     return true;
   }
 
@@ -1571,74 +1750,83 @@ export class GameStateService {
     const freeSearch = this.hasAvailableFreeSearch(survivor);
     if (!this.canSearchActiveSurvivor()) return;
 
-    const deck = this.equipmentDeck();
-    if (deck.length === 0) {
-      this.recordActionSnapshot('buscar equipo');
-      this.survivors.update((survivors) =>
-        survivors.map((candidate) =>
-          candidate.id === survivor.id
-            ? {
-                ...candidate,
-                actionsLeft: freeSearch ? candidate.actionsLeft : candidate.actionsLeft - 1,
-                hasSearchedThisTurn: true,
-                turnBonuses: {
-                  ...candidate.turnBonuses,
-                  freeSearchUsed: candidate.turnBonuses.freeSearchUsed || freeSearch,
-                },
-              }
-            : candidate,
-        ),
-      );
+    let remainingDeck = [...this.equipmentDeck()];
+    let remainingDiscard = [...this.discardPile()];
+    const hasFlashlight = [...survivor.equipped, ...survivor.backpack].some(
+      (item) => item?.utilityEffect === 'EXTRA_SEARCH_CARD',
+    );
+    const cardsToDraw = hasFlashlight ? 2 : 1;
+    const foundWeapons: Weapon[] = [];
+
+    for (let draw = 0; draw < cardsToDraw; draw += 1) {
+      if (remainingDeck.length === 0 && remainingDiscard.length > 0) {
+        const recyclableCards = remainingDiscard.filter((weapon) =>
+          standardWeaponIds.has(weapon.id),
+        );
+        remainingDiscard = remainingDiscard.filter((weapon) =>
+          !standardWeaponIds.has(weapon.id),
+        );
+        remainingDeck = shuffleWeapons(recyclableCards);
+      }
+      if (remainingDeck.length === 0) break;
+      const cardIndex = Math.floor(Math.random() * remainingDeck.length);
+      foundWeapons.push(remainingDeck[cardIndex]);
+      remainingDeck.splice(cardIndex, 1);
+    }
+
+    this.recordActionSnapshot('buscar equipo');
+    this.equipmentDeck.set(remainingDeck);
+    this.discardPile.set(remainingDiscard);
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivor.id
+          ? {
+              ...candidate,
+              actionsLeft: freeSearch ? candidate.actionsLeft : candidate.actionsLeft - 1,
+              hasSearchedThisTurn: true,
+              turnBonuses: {
+                ...candidate.turnBonuses,
+                freeSearchUsed: candidate.turnBonuses.freeSearchUsed || freeSearch,
+              },
+            }
+          : candidate,
+      ),
+    );
+
+    if (foundWeapons.length === 0) {
       this.addCombatLog(`${survivor.name} busca, pero el mazo está agotado.`);
       this.advanceIfNoActionsRemain(survivor.id);
       return;
     }
 
-    const deckIndex = Math.floor(Math.random() * deck.length);
-    const foundWeapon = deck[deckIndex];
-    const equippedIndex = survivor.equipped.findIndex((weapon) => weapon === null);
-    const backpackIndex = survivor.backpack.findIndex((weapon) => weapon === null);
-    const destination = equippedIndex >= 0
-      ? 'hand'
-      : backpackIndex >= 0
-        ? 'backpack'
-        : 'pending';
-    this.recordActionSnapshot('buscar equipo');
+    const availableSlots = [
+      ...survivor.equipped.flatMap((weapon, index) => weapon === null ? [{ area: 'hand' as const, index }] : []),
+      ...survivor.backpack.flatMap((weapon, index) => weapon === null ? [{ area: 'backpack' as const, index }] : []),
+    ];
+    const canKeepAllCards = foundWeapons.length <= availableSlots.length;
+    if (canKeepAllCards) {
+      this.survivors.update((survivors) =>
+        survivors.map((candidate) => {
+          if (candidate.id !== survivor.id) return candidate;
+          const equipped: [Weapon | null, Weapon | null] = [...candidate.equipped];
+          const backpack = [...candidate.backpack];
+          foundWeapons.forEach((weapon, index) => {
+            const slot = availableSlots[index];
+            if (slot.area === 'hand') equipped[slot.index] = weapon;
+            else backpack[slot.index] = weapon;
+          });
+          return { ...candidate, equipped, backpack };
+        }),
+      );
+    } else {
+      this.pendingFoundItem.set(foundWeapons[0]);
+      this.pendingFoundChoices.set(foundWeapons);
+    }
 
-    const nextDeck = [...deck.slice(0, deckIndex), ...deck.slice(deckIndex + 1)];
-    this.equipmentDeck.set(nextDeck);
-
-    this.survivors.update((survivors) =>
-      survivors.map((candidate) => {
-        if (candidate.id !== survivor.id) return candidate;
-        const equipped: [Weapon | null, Weapon | null] = [...candidate.equipped];
-        const backpack = [...candidate.backpack];
-        if (destination === 'hand') equipped[equippedIndex] = foundWeapon;
-        if (destination === 'backpack') backpack[backpackIndex] = foundWeapon;
-
-        return {
-          ...candidate,
-          equipped,
-          backpack,
-          actionsLeft: freeSearch ? candidate.actionsLeft : candidate.actionsLeft - 1,
-          hasSearchedThisTurn: true,
-          turnBonuses: {
-            ...candidate.turnBonuses,
-            freeSearchUsed: candidate.turnBonuses.freeSearchUsed || freeSearch,
-          },
-        };
-      }),
-    );
-
-    if (destination === 'pending') this.pendingFoundItem.set(foundWeapon);
     this.isFreeInventoryReorg.set(true);
-    const resultText = destination === 'hand'
-      ? `la equipa en la mano ${equippedIndex + 1}`
-      : destination === 'backpack'
-        ? 'la guarda en la mochila'
-        : 'no tiene espacio y debe reorganizar el inventario';
+    const foundText = foundWeapons.map((weapon) => weapon.name).join(' y ');
     this.addCombatLog(
-      `${survivor.name} busca${freeSearch ? ' sin gastar acción' : ''}, encuentra ${foundWeapon.name} y ${resultText}.`,
+      `${survivor.name} busca${freeSearch ? ' sin gastar acción' : ''} y encuentra ${foundText}${canKeepAllCards ? '.' : '; elige qué carta conservar.'}`,
     );
   }
 
@@ -1670,9 +1858,7 @@ export class GameStateService {
     );
     if (!chestZone) return false;
 
-    const chestRewards = WEAPON_CATALOG.filter((weapon) =>
-      weapon.id.startsWith('ultrared_'),
-    );
+    const chestRewards = PIMP_WEAPONS;
     if (chestRewards.length === 0) {
       this.addCombatLog('No hay armas especiales disponibles.');
       return false;
@@ -1902,6 +2088,7 @@ export class GameStateService {
       ),
     );
     this.equipmentDeck.set(structuredClone(snapshot.equipmentDeck));
+    this.discardPile.set(structuredClone(snapshot.discardPile ?? []));
     this.combatLog.set(structuredClone(snapshot.combatLogEntries));
     this.zombieStock.set(structuredClone(snapshot.zombieStock));
     this.objectiveCollected.set(snapshot.objectiveCollected);
@@ -1913,6 +2100,7 @@ export class GameStateService {
     this.activeSurvivorId.set(snapshot.activeSurvivorId);
     this.turnOrder.set(this.normalizedTurnOrder(snapshot.turnOrder ?? []));
     this.pendingFoundItem.set(structuredClone(snapshot.pendingFoundItem));
+    this.pendingFoundChoices.set(structuredClone(snapshot.pendingFoundChoices ?? []));
     this.mission.update((mission) => mission
       ? { ...mission, boardBackgroundImage: snapshot.boardBackgroundImage }
       : mission);
@@ -2197,6 +2385,7 @@ export class GameStateService {
       zombies: this.zombies(),
       zones: this.zones(),
       equipmentDeck: this.equipmentDeck(),
+      discardPile: this.discardPile(),
       combatLog: this.combatLog(),
       zombieStock: this.zombieStock(),
       objectiveCollected: this.objectiveCollected(),
@@ -2219,6 +2408,7 @@ export class GameStateService {
           }
         : null,
       pendingFoundItem: this.pendingFoundItem(),
+      pendingFoundChoices: this.pendingFoundChoices(),
       isFreeInventoryReorg: this.isFreeInventoryReorg(),
       currentPhase: phase,
       turnNumber: this.turn(),
@@ -2233,6 +2423,7 @@ export class GameStateService {
     this.zombies.set(normalizeZombieIds(saved.zombies));
     this.zones.set(normalizeZoneDiscovery(saved.zones, survivors));
     this.equipmentDeck.set(saved.equipmentDeck);
+    this.discardPile.set(saved.discardPile ?? []);
     this.combatLog.set(saved.combatLog);
     this.zombieStock.set(saved.zombieStock);
     this.objectiveCollected.set(saved.objectiveCollected);
@@ -2244,6 +2435,10 @@ export class GameStateService {
     this.missionMeta.set(saved.missionMeta ?? this.missionMetaFrom(saved.mission));
     this.status.set(this.restoreOutcome(saved.status, survivors, saved.defeatReason));
     this.pendingFoundItem.set(saved.pendingFoundItem ?? null);
+    this.pendingFoundChoices.set(
+      saved.pendingFoundChoices ??
+      (saved.pendingFoundItem ? [saved.pendingFoundItem] : []),
+    );
     this.isFreeInventoryReorg.set(
       saved.isFreeInventoryReorg ?? saved.pendingFoundItem !== null,
     );
@@ -2366,6 +2561,7 @@ export class GameStateService {
 
     if (destination === 'pending') {
       this.pendingFoundItem.set(weapon);
+      this.pendingFoundChoices.set([weapon]);
       this.isFreeInventoryReorg.set(true);
       this.addCombatLog(
         `Inventario lleno: ${weapon.name} queda pendiente de una reorganización gratuita.`,
@@ -2393,6 +2589,7 @@ export class GameStateService {
       zombies: this.zombies(),
       zones: this.zones(),
       equipmentDeck: this.equipmentDeck(),
+      discardPile: this.discardPile(),
       combatLog: this.combatLog().map((entry) => entry.message),
       combatLogEntries: this.combatLog(),
       actionDescription,
@@ -2405,6 +2602,7 @@ export class GameStateService {
       activeSurvivorId: this.activeSurvivorId(),
       turnOrder: this.normalizedTurnOrder(this.turnOrder()),
       pendingFoundItem: this.pendingFoundItem(),
+      pendingFoundChoices: this.pendingFoundChoices(),
       boardBackgroundImage: this.mission()?.boardBackgroundImage,
     });
     this.actionHistory.update((history) => [...history, snapshot]);
@@ -2416,6 +2614,7 @@ export class GameStateService {
     this.cancelTargeting();
     this.actionHistory.set([]);
     this.pendingFoundItem.set(null);
+    this.pendingFoundChoices.set([]);
     this.isFreeInventoryReorg.set(false);
     this.turn.set(1);
     this.phase.set('PLAYERS');
@@ -2433,7 +2632,8 @@ export class GameStateService {
     });
     this.zones.set(this.createMap());
     this.zombies.set(createStartingZombies());
-    this.equipmentDeck.set([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
+    this.equipmentDeck.set([...STANDARD_EQUIPMENT_DECK]);
+    this.discardPile.set([]);
     this.activeSurvivorId.set('survivor-1');
     this.combatLog.set([
       { id: 1, turn: 1, message: 'El equipo ha entrado en el Sector 4.' },
@@ -2540,10 +2740,12 @@ export class GameStateService {
         survivors: Survivor[];
         zombies: Zombie[];
         equipmentDeck: Weapon[];
+        discardPile?: Weapon[];
         activeSurvivorId: string;
         turnOrder?: string[];
         combatLog: CombatLogEntry[];
         pendingFoundItem?: Weapon | null;
+        pendingFoundChoices?: Weapon[];
         pendingSearchWeapon?: Weapon | null;
         isFreeInventoryReorg?: boolean;
       };
@@ -2606,6 +2808,7 @@ export class GameStateService {
       this.turnOrder.set(this.normalizedTurnOrder(saved.turnOrder ?? []));
       this.zombies.set(zombies);
       this.equipmentDeck.set(saved.equipmentDeck);
+      this.discardPile.set(saved.discardPile ?? []);
       const activeSurvivor = survivors.find(
         (survivor) => survivor.id === saved.activeSurvivorId &&
           survivor.hp > 0 &&
@@ -2628,6 +2831,9 @@ export class GameStateService {
       );
       const pendingFoundItem = saved.pendingFoundItem ?? saved.pendingSearchWeapon ?? null;
       this.pendingFoundItem.set(pendingFoundItem);
+      this.pendingFoundChoices.set(
+        saved.pendingFoundChoices ?? (pendingFoundItem ? [pendingFoundItem] : []),
+      );
       this.isFreeInventoryReorg.set(
         saved.isFreeInventoryReorg ?? pendingFoundItem !== null,
       );

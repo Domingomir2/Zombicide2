@@ -1,6 +1,7 @@
 <app-inventory
   [open]="inventoryOpen() && state.canControlActiveSurvivor()"
   [pendingWeapon]="state.pendingFoundItem()"
+  [pendingChoices]="state.pendingFoundChoices()"
   (closed)="inventoryOpen.set(false)"
 />
 

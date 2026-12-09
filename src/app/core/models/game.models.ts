@@ -71,6 +71,7 @@ export interface GameSnapshot {
   zombies: Zombie[];
   zones: Zone[];
   equipmentDeck: Weapon[];
+  discardPile?: Weapon[];
   combatLog: string[];
   combatLogEntries: CombatLogEntry[];
   actionDescription: string;
@@ -83,5 +84,6 @@ export interface GameSnapshot {
   activeSurvivorId: string;
   turnOrder?: string[];
   pendingFoundItem: Weapon | null;
+  pendingFoundChoices?: Weapon[];
   boardBackgroundImage?: string;
 }

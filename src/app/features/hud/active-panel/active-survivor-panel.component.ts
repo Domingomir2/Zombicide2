@@ -45,7 +45,8 @@ export class ActiveSurvivorPanelComponent {
   }
 
   protected weaponTooltip(weapon: Weapon): string {
-    return `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
+    const stats = `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
+    return weapon.specialRule ? `${stats} · ${weapon.specialRule}` : stats;
   }
 
   protected selectWeapon(weapon: Weapon): void {
@@ -60,6 +61,21 @@ export class ActiveSurvivorPanelComponent {
 
   protected searchIsFree(): boolean {
     return this.state.hasAvailableFreeSearch(this.state.activeSurvivor());
+  }
+
+  protected consumables(): Weapon[] {
+    const survivor = this.state.activeSurvivor();
+    return [...survivor.equipped, ...survivor.backpack].filter(
+      (weapon): weapon is Weapon => weapon?.xpOnConsume !== undefined,
+    );
+  }
+
+  protected useConsumable(weapon: Weapon): void {
+    this.state.useConsumable(this.state.activeSurvivorId(), weapon.id);
+  }
+
+  protected craftMolotov(): void {
+    this.state.craftMolotov(this.state.activeSurvivorId());
   }
 
   protected attack(): void {

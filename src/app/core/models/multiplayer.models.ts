@@ -78,6 +78,7 @@ export interface PersistedGameState {
   zombies: Zombie[];
   zones: Zone[];
   equipmentDeck: Weapon[];
+  discardPile?: Weapon[];
   combatLog: CombatLogEntry[];
   zombieStock: Record<ZombieType, number>;
   objectiveCollected: boolean;
@@ -97,6 +98,7 @@ export interface PersistedGameState {
     victoryRules?: MissionVictoryRules;
   } | null;
   pendingFoundItem: Weapon | null;
+  pendingFoundChoices?: Weapon[];
   isFreeInventoryReorg?: boolean;
   defeatReason?: string;
   currentPhase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';
