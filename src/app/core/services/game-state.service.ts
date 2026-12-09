@@ -288,6 +288,7 @@ export class GameStateService {
   readonly turn = signal(1);
   readonly phase = signal<GamePhase>('PLAYERS');
   readonly status = signal<GameStatus>('START');
+  readonly defeatReason = signal<string | null>(null);
   readonly mission = signal<Mission | null>(null);
   readonly missionMeta = signal<MissionMeta | null>(null);
   readonly objectiveCollected = signal(false);
@@ -327,6 +328,7 @@ export class GameStateService {
         turn: this.turn(),
         phase: this.phase(),
         status: this.status(),
+        defeatReason: this.defeatReason(),
         mission: this.mission(),
         missionMeta: this.missionMeta(),
         objectiveCollected: this.objectiveCollected(),
@@ -720,6 +722,7 @@ export class GameStateService {
         })),
       );
     }
+    this.defeatReason.set(null);
     this.status.set('PLAYING');
     this.objectiveCollected.set(
       !this.zones().some((zone) => zone.hasObjective),
@@ -1670,7 +1673,9 @@ export class GameStateService {
     this.objectiveCollected.set(snapshot.objectiveCollected);
     this.unlockedColors.set(structuredClone(snapshot.unlockedColors));
     this.missionMeta.set(structuredClone(snapshot.missionMeta));
-    this.status.set(snapshot.status);
+    this.status.set(
+      this.restoreOutcome(snapshot.status, this.survivors(), snapshot.defeatReason),
+    );
     this.activeSurvivorId.set(snapshot.activeSurvivorId);
     this.pendingFoundItem.set(structuredClone(snapshot.pendingFoundItem));
     this.mission.update((mission) => mission
@@ -1721,7 +1726,11 @@ export class GameStateService {
     return removed;
   }
 
-  damageSurvivor(survivorId: string, damage = 1): void {
+  damageSurvivor(
+    survivorId: string,
+    damage = 1,
+    cause = 'daño recibido durante la partida',
+  ): void {
     this.survivors.update((survivors) =>
       survivors.map((survivor) =>
         survivor.id === survivorId
@@ -1738,8 +1747,7 @@ export class GameStateService {
     );
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
     if (survivor && survivor.hp <= 0) {
-      this.status.set('DEFEAT');
-      this.addCombatLog(`${survivor.name} ha muerto. La misión ha terminado.`);
+      this.declareDefeat(survivor, cause);
     } else {
       this.evaluateVictory();
     }
@@ -1864,7 +1872,7 @@ export class GameStateService {
         (candidate) => candidate.id === survivorId,
       );
       if (!survivor) return false;
-      this.damageSurvivor(survivorId, amount);
+      this.damageSurvivor(survivorId, amount, pending.sourceDescription);
       damageLog.push(`${survivor.name} recibe ${amount} ${amount === 1 ? 'herida' : 'heridas'}`);
     }
 
@@ -1881,11 +1889,7 @@ export class GameStateService {
 
   consumeZombieMiniature(type: ZombieType): boolean {
     const remaining = this.zombieStock()[type];
-    if (remaining <= 0) {
-      this.status.set('DEFEAT');
-      this.addCombatLog(`Se han agotado las miniaturas de ${type}. La misión ha terminado.`);
-      return false;
-    }
+    if (remaining <= 0) return false;
 
     this.zombieStock.update((stock) => ({
       ...stock,
@@ -1952,6 +1956,7 @@ export class GameStateService {
       zombieStock: this.zombieStock(),
       objectiveCollected: this.objectiveCollected(),
       missionMeta: this.missionMeta(),
+      defeatReason: this.defeatReason() ?? undefined,
       unlockedColors: this.unlockedColors(),
       status: this.status(),
       mission: mission
@@ -1989,9 +1994,9 @@ export class GameStateService {
       BLUE: saved.unlockedColors?.BLUE === true,
       GREEN: saved.unlockedColors?.GREEN === true,
     });
-    this.status.set(saved.status);
     this.mission.set(saved.mission);
     this.missionMeta.set(saved.missionMeta ?? this.missionMetaFrom(saved.mission));
+    this.status.set(this.restoreOutcome(saved.status, survivors, saved.defeatReason));
     this.pendingFoundItem.set(saved.pendingFoundItem ?? null);
     this.isFreeInventoryReorg.set(
       saved.isFreeInventoryReorg ?? saved.pendingFoundItem !== null,
@@ -2013,6 +2018,54 @@ export class GameStateService {
         message,
       },
     ]);
+  }
+
+  private declareDefeat(survivor: Survivor, cause: string): void {
+    if (
+      this.status() !== 'PLAYING' ||
+      survivor.hp > 0 ||
+      !this.survivors().some((candidate) => candidate.hp <= 0)
+    ) return;
+
+    const detail = cause.trim() || 'daño recibido durante la partida';
+    const reason =
+      `Derrota: ${survivor.name} ha caído tras ${detail.charAt(0).toLowerCase()}${detail.slice(1)}.`;
+    this.defeatReason.set(reason);
+    this.status.set('DEFEAT');
+    this.addCombatLog(reason);
+  }
+
+  private restoreOutcome(
+    status: GameStatus,
+    survivors: Survivor[],
+    savedReason?: string,
+  ): GameStatus {
+    const fallenSurvivor = survivors.find((survivor) => survivor.hp <= 0);
+    if (status === 'DEFEAT' && !fallenSurvivor) {
+      this.defeatReason.set(null);
+      this.combatLog.update((entries) =>
+        entries.filter(
+          (entry) => !entry.message.startsWith('Se han agotado las miniaturas de '),
+        ),
+      );
+      this.addCombatLog(
+        'Derrota descartada al restaurar la partida: ningún superviviente había caído.',
+      );
+      return 'PLAYING';
+    }
+
+    if (fallenSurvivor && status !== 'START') {
+      const reason = savedReason?.trim() ||
+        `Derrota: ${fallenSurvivor.name} ha caído antes de restaurar la partida.`;
+      this.defeatReason.set(reason);
+      if (!this.combatLog().some((entry) => entry.message === reason)) {
+        this.addCombatLog(reason);
+      }
+      return 'DEFEAT';
+    }
+
+    this.defeatReason.set(null);
+    return status;
   }
 
   private tacticalColorName(color: TacticalColor): string {
@@ -2086,6 +2139,7 @@ export class GameStateService {
       zombieStock: this.zombieStock(),
       objectiveCollected: this.objectiveCollected(),
       missionMeta: this.missionMeta(),
+      defeatReason: this.defeatReason() ?? undefined,
       unlockedColors: this.unlockedColors(),
       status: this.status(),
       activeSurvivorId: this.activeSurvivorId(),
@@ -2104,6 +2158,7 @@ export class GameStateService {
     this.isFreeInventoryReorg.set(false);
     this.turn.set(1);
     this.phase.set('PLAYERS');
+    this.defeatReason.set(null);
     this.status.set('PLAYING');
     this.objectiveCollected.set(false);
     this.unlockedColors.set({ BLUE: false, GREEN: false });
@@ -2146,6 +2201,7 @@ export class GameStateService {
         turn: number;
         phase: GamePhase;
         status: GameStatus;
+        defeatReason?: string;
         mission: Mission | null;
         missionMeta?: MissionMeta | null;
         objectiveCollected: boolean;
@@ -2164,7 +2220,6 @@ export class GameStateService {
 
       this.turn.set(saved.turn);
       this.phase.set(saved.phase);
-      this.status.set(saved.status);
       this.objectiveCollected.set(saved.objectiveCollected);
       this.unlockedColors.set({
         BLUE: saved.unlockedColors?.BLUE === true,
@@ -2222,6 +2277,9 @@ export class GameStateService {
       this.equipmentDeck.set(saved.equipmentDeck);
       this.activeSurvivorId.set(saved.activeSurvivorId);
       this.combatLog.set(saved.combatLog);
+      this.status.set(
+        this.restoreOutcome(saved.status, survivors, saved.defeatReason),
+      );
       const pendingFoundItem = saved.pendingFoundItem ?? saved.pendingSearchWeapon ?? null;
       this.pendingFoundItem.set(pendingFoundItem);
       this.isFreeInventoryReorg.set(

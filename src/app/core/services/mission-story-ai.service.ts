@@ -1,9 +1,24 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { catchError, map, of, timeout, type Observable } from 'rxjs';
+import { environment } from '../../../environments/environment';
 import type { MissionDefinition } from '../models/multiplayer.models';
 
 export type MissionStoryTone = 'TENSE' | 'MILITARY' | 'HORROR';
+export type MissionStoryProvider = 'GEMINI' | 'LOCAL';
+
+export interface MissionStoryGenerationStatus {
+  provider: MissionStoryProvider;
+  message: string;
+}
+
+interface GeminiResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string }>;
+    };
+  }>;
+}
 
 interface MissionStoryContext {
   name: string;
@@ -16,32 +31,126 @@ const TONE_LABELS: Record<MissionStoryTone, string> = {
   MILITARY: 'Militar',
   HORROR: 'Horror',
 };
+const GEMINI_API_KEY_STORAGE = 'dead_sector_gemini_api_key';
+const GEMINI_GENERATE_URL =
+  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
 @Injectable({ providedIn: 'root' })
 export class MissionStoryAiService {
   private readonly http = inject(HttpClient);
-  readonly usedLocalFallback = signal(false);
+  readonly lastGenerationStatus = signal<MissionStoryGenerationStatus | null>(null);
+
+  getStoredApiKey(): string {
+    return localStorage.getItem(GEMINI_API_KEY_STORAGE) ?? '';
+  }
+
+  saveApiKey(apiKey: string): void {
+    const trimmedKey = apiKey.trim();
+    if (!trimmedKey) throw new Error('Introduce una API Key de Gemini válida.');
+    localStorage.setItem(GEMINI_API_KEY_STORAGE, trimmedKey);
+  }
 
   generateMissionStory(
     mission: MissionDefinition,
     tone: MissionStoryTone,
   ): Observable<string> {
     const prompt = this.buildStoryPrompt(mission, tone);
-    const url = `https://text.pollinations.ai/${encodeURIComponent(prompt)}`;
-    this.usedLocalFallback.set(false);
+    this.lastGenerationStatus.set(null);
 
-    return this.http.get(url, { responseType: 'text' }).pipe(
+    let apiKey: string;
+    try {
+      apiKey = this.getConfiguredApiKey();
+    } catch (error) {
+      return this.useLocalFallback(
+        mission,
+        tone,
+        `No se pudo leer la API Key del navegador (${this.describeError(error)}).`,
+      );
+    }
+    if (!apiKey) {
+      return this.useLocalFallback(
+        mission,
+        tone,
+        'No hay una API Key de Gemini configurada.',
+      );
+    }
+
+    return this.http.post<GeminiResponse>(
+      GEMINI_GENERATE_URL,
+      {
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.9 },
+      },
+      { headers: { 'x-goog-api-key': apiKey } },
+    ).pipe(
       timeout(45_000),
-      map((story) => {
-        const cleanedStory = story.trim();
-        if (!cleanedStory) throw new Error('La IA no devolvió una historia.');
-        return cleanedStory;
+      map((response) => {
+        const story = response.candidates?.[0]?.content?.parts
+          ?.map((part) => part.text ?? '')
+          .join('')
+          .trim();
+        if (!story) throw new Error('Gemini devolvió una respuesta vacía.');
+        this.lastGenerationStatus.set({
+          provider: 'GEMINI',
+          message: 'Historia generada por IA Gemini.',
+        });
+        return story;
       }),
-      catchError(() => {
-        this.usedLocalFallback.set(true);
-        return of(this.generateLocalStory(mission, tone));
-      }),
+      catchError((error: unknown) =>
+        this.useLocalFallback(
+          mission,
+          tone,
+          `Gemini falló (${this.describeHttpError(error, apiKey)}).`,
+        ),
+      ),
     );
+  }
+
+  private getConfiguredApiKey(): string {
+    const storedKey = this.getStoredApiKey().trim();
+    if (storedKey) return storedKey;
+    const environmentKey = 'geminiApiKey' in environment
+      ? environment.geminiApiKey
+      : undefined;
+    return typeof environmentKey === 'string' ? environmentKey.trim() : '';
+  }
+
+  private useLocalFallback(
+    mission: MissionDefinition,
+    tone: MissionStoryTone,
+    reason: string,
+  ): Observable<string> {
+    this.lastGenerationStatus.set({
+      provider: 'LOCAL',
+      message: `${reason} Se usó el Generador Local.`,
+    });
+    return of(this.generateLocalStory(mission, tone));
+  }
+
+  private describeHttpError(error: unknown, apiKey: string): string {
+    let message: string;
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 0) return 'error de red o CORS (HTTP 0)';
+      const body = this.recordFrom(error.error);
+      const details = body ? this.recordFrom(body['error']) : null;
+      const apiMessage = typeof details?.['message'] === 'string'
+        ? details['message']
+        : '';
+      message = `HTTP ${error.status}${error.statusText ? ` ${error.statusText}` : ''}${apiMessage ? `: ${apiMessage}` : ''}`;
+    } else {
+      message = error instanceof Error ? error.message : 'error inesperado';
+    }
+    return apiKey ? message.replaceAll(apiKey, '[clave oculta]') : message;
+  }
+
+  private describeError(error: unknown): string {
+    return error instanceof Error ? error.message : 'error inesperado';
+  }
+
+  private recordFrom(value: unknown): Record<string, unknown> | null {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : null;
   }
 
   private buildStoryPrompt(mission: MissionDefinition, tone: MissionStoryTone): string {
@@ -78,25 +187,34 @@ export class MissionStoryAiService {
     const objectives = context.objectiveNames.length
       ? this.joinObjectiveNames(context.objectiveNames)
       : 'los recursos que aún puedan rescatarse';
-    const paragraphs = {
-      TENSE: [
-        `La primera llamada desde «${context.name}» llegó quebrada por la estática. ${context.description} Desde entonces, nadie ha confirmado que la zona siga siendo segura. El brote avanzó más deprisa de lo previsto y dejó tras de sí calles vacías, señales interrumpidas y una comunidad que espera una oportunidad para resistir. El equipo conoce el riesgo: entrar significa exponerse, pero marcharse ahora también condenaría a quienes aún dependen de esa misión.`,
-        `La prioridad es recuperar exactamente ${objectives}. No son hallazgos intercambiables: representan la posibilidad concreta de mantener con vida al grupo y de que el sacrificio de quienes permanecieron allí no haya sido en vano. Cada nombre señala algo que todavía puede cambiar el desenlace. Si vuelven con las manos vacías, la zona habrá caído sin dejar nada que permita reconstruir una salida.`,
-        `A lo lejos, el rumor de la horda deja de ser un eco y se convierte en una marea. El equipo tendrá que confiar en su criterio, proteger lo recuperado y abandonar el sector antes de que los infectados cierren toda retirada. No habrá tiempo para una segunda búsqueda ni para rescates improvisados. La señal se debilita, el cerco se estrecha y cada minuto acerca la misión a un punto sin retorno.`,
-      ],
-      MILITARY: [
-        `Equipo, atención: «${context.name}» es el objetivo de la operación. ${context.description} La zona perdió contacto durante el avance del brote y no hay garantías de que los civiles o suministros sigan intactos. Entrarán con información incompleta, mantendrán la calma y evaluarán cada riesgo sin perder de vista el propósito: completar la misión y regresar juntos.`,
-        `La recuperación de ${objectives} es prioritaria. Esos objetivos pueden sostener la supervivencia del grupo y dar sentido a una evacuación que aún no se ha podido organizar. No los sustituyan por hallazgos casuales ni confundan actividad con progreso. La misión requiere volver con aquello que se pidió, protegerlo y conservar suficientes fuerzas para alcanzar un lugar seguro.`,
-        `La horda se está concentrando alrededor del sector. Cuando el ruido los alcance, la ventana de salida se cerrará rápidamente; por eso, no prolonguen la operación después de cumplir el objetivo. Mantengan la coordinación, cubran la retirada y escapen antes de quedar rodeados. La prioridad final es clara: cumplir el encargo y sacar a todo el equipo del área con vida.`,
-      ],
-      HORROR: [
-        `«${context.name}» sigue apareciendo en la radio, aunque nadie responde desde allí. ${context.description} El brote convirtió los últimos mensajes en fragmentos: una voz que pide ayuda, una respiración demasiado cerca del micrófono y, después, un silencio que parece escuchar. La zona conserva una promesa de salvación, pero también algo que nadie ha podido explicar.`,
-        `El equipo debe recuperar exactamente ${objectives}. Cada objetivo es una esperanza tangible en medio de una ciudad que ya no distingue a los vivos de los muertos. Sin ellos, la supervivencia será más difícil y quienes esperan una respuesta seguirán atrapados en la incertidumbre. No basta con encontrar cualquier cosa: hay que volver con lo que todavía puede cambiar el destino del grupo.`,
-        `Entonces llega el sonido: cientos de pasos desordenados, cada vez más próximos. La horda está rodeando el sector y hasta el silencio parece atraerla. El equipo tendrá que reunir lo necesario y escapar antes de que el cerco se cierre. Cuando la última señal desaparezca, nadie sabrá si lograron salir; solo quedará la radio abierta y una ciudad esperando la siguiente llamada.`,
-      ],
-    }[tone];
+    const toneDetails: Record<MissionStoryTone, string> = {
+      TENSE: 'La tensión se instala en cada pausa: todavía hay tiempo, pero cada minuto pesa más que el anterior.',
+      MILITARY: 'La disciplina será tan importante como el valor; una decisión precipitada puede comprometer a todo el equipo.',
+      HORROR: 'Algo en el silencio parece seguir cada movimiento, como si la ciudad aguardara a que alguien baje la guardia.',
+    };
+    const paragraphs = [
+      this.chooseTemplate([
+        `La primera llamada desde «${context.name}» llegó quebrada por la estática. ${context.description} Desde entonces, nadie ha confirmado que la zona siga siendo segura. El brote avanzó más deprisa de lo previsto y dejó tras de sí calles vacías, señales interrumpidas y una comunidad que aún espera una oportunidad para resistir. ${toneDetails[tone]} Entrar significa exponerse, pero marcharse también condenaría a quienes todavía dependen de esta misión.`,
+        `El último informe sobre «${context.name}» quedó sin terminar. ${context.description} Después, solo hubo mensajes incompletos y nombres que dejaron de responder. El equipo conoce el precio de cruzar una ciudad tomada, pero también sabe que abandonar a quienes aún esperan ayuda no es una opción. ${toneDetails[tone]} La misión comienza con información escasa y una certeza incómoda: el brote no se detendrá por nadie.`,
+        `En «${context.name}», la normalidad se quebró mucho antes de que llegaran los supervivientes. ${context.description} Las noticias describen una comunidad aislada y una retirada que nunca llegó a completarse. Ahora el equipo debe averiguar qué queda en pie y qué puede salvarse. ${toneDetails[tone]} Cada paso hacia la zona acerca también el momento en que la horda advertirá su presencia.`,
+      ]),
+      this.chooseTemplate([
+        `La prioridad es recuperar exactamente ${objectives}. No son hallazgos intercambiables: representan la posibilidad concreta de mantener con vida al grupo y de que el sacrificio de quienes permanecieron allí no haya sido en vano. Cada nombre señala algo que todavía puede cambiar el desenlace. Volver con las manos vacías dejaría a todos sin la única oportunidad que aún queda.`,
+        `El encargo exige traer ${objectives}. Cada uno tiene un propósito que no puede reemplazarse con cualquier objeto encontrado en el camino: de ellos depende que el grupo conserve una oportunidad real de resistir y que la misión tenga sentido para quienes siguen esperando. El equipo tendrá que mantener el rumbo incluso cuando el miedo invite a abandonar la búsqueda.`,
+        `El equipo no ha venido a buscar cualquier cosa: debe recuperar ${objectives}. Son la razón por la que alguien arriesgó su última transmisión y la diferencia entre escapar sin futuro o conservar una posibilidad de reconstruirlo. Cuando empiecen los problemas, recordar el propósito será lo único que impida que la misión se convierta en una huida a ciegas.`,
+      ]),
+      this.chooseTemplate([
+        `A lo lejos, el rumor de la horda deja de ser un eco y se convierte en una marea. El equipo tendrá que proteger lo recuperado y abandonar el sector antes de que los infectados cierren toda retirada. No habrá tiempo para una segunda búsqueda ni para rescates improvisados. La señal se debilita, el cerco se estrecha y cada minuto acerca la misión a un punto sin retorno.`,
+        `Entonces llega el sonido de cientos de pasos desordenados. La horda está convergiendo y la ventana de salida se cierra con rapidez. El equipo deberá reunir lo necesario, cubrirse mutuamente y escapar antes de quedar rodeado. Una vez que el cerco se cierre, no habrá refuerzos ni una ruta segura: solo quedará la posibilidad de avanzar juntos y no mirar atrás.`,
+        `La horda ya se mueve hacia el sector. El tiempo para completar la búsqueda se reduce con cada ruido y cada señal de vida. Cuando llegue el momento, habrá que dejar atrás todo lo que no sea esencial y escapar antes de que los infectados bloqueen el paso. La misión solo terminará cuando el equipo logre salir; hasta entonces, la ciudad seguirá reclamando a los vivos.`,
+      ]),
+    ];
 
     return paragraphs.join('\n\n');
+  }
+
+  private chooseTemplate(templates: string[]): string {
+    return templates[Math.floor(Math.random() * templates.length)] ?? '';
   }
 
   private joinObjectiveNames(objectiveNames: string[]): string {

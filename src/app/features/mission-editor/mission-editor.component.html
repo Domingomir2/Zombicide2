@@ -38,11 +38,59 @@
           >
             {{ isGeneratingStory() ? 'Redactando briefing…' : '✨ Generar Historia con IA' }}
           </button>
+          <button
+            type="button"
+            class="generate-story-button"
+            [attr.aria-expanded]="apiKeySettingsOpen()"
+            (click)="toggleApiKeySettings()"
+          >
+            🔑 API Key IA
+          </button>
           <button type="button" class="generate-story-button" (click)="showBriefingPreview()">
             👁️ Vista Previa de Briefing
           </button>
         </div>
+        @if (apiKeySettingsOpen()) {
+          <div class="api-key-settings">
+            <label>Clave API de Gemini
+              <input
+                type="password"
+                autocomplete="new-password"
+                [value]="geminiApiKeyInput()"
+                (input)="updateGeminiApiKey($event)"
+                placeholder="Pega aquí tu clave de Google AI Studio"
+              />
+            </label>
+            <div class="api-key-actions">
+              <button
+                type="button"
+                class="generate-story-button"
+                [disabled]="!geminiApiKeyInput().trim()"
+                (click)="saveGeminiApiKey()"
+              >
+                Guardar clave
+              </button>
+              <button type="button" class="generate-story-button" (click)="closeApiKeySettings()">
+                Cancelar
+              </button>
+            </div>
+            <p class="api-key-help">
+              Se guarda en este navegador y se envía directamente desde el cliente; no puede mantenerse secreta en una app web.
+              Usa una clave dedicada con restricciones de API y sitio. No se guarda en el repositorio.
+            </p>
+          </div>
+        }
         <textarea aria-labelledby="mission-story-label" maxlength="4000" [value]="mission.story ?? ''" (input)="updateText($event, 'story')" placeholder="Contexto narrativo y briefing táctico"></textarea>
+        @if (storyGenerationNotice()) {
+          <p
+            class="story-generation-notice"
+            [class.local-generation]="storyGenerationSource() === 'LOCAL'"
+            role="status"
+            aria-live="polite"
+          >
+            {{ storyGenerationNotice() }}
+          </p>
+        }
       </div>
       <label>Cuadrícula
         <select [value]="mission.gridSize" (change)="updateGridSize($event)">

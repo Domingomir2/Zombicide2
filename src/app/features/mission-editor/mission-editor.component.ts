@@ -48,6 +48,10 @@ export class MissionEditorComponent implements OnInit {
   protected readonly isGeneratingStory = signal(false);
   protected readonly briefingPreviewOpen = signal(false);
   protected readonly storyTone = signal<MissionStoryTone>('TENSE');
+  protected readonly storyGenerationNotice = signal('');
+  protected readonly storyGenerationSource = signal<'GEMINI' | 'LOCAL' | null>(null);
+  protected readonly apiKeySettingsOpen = signal(false);
+  protected readonly geminiApiKeyInput = signal('');
   protected readonly gridOverlayOpacity = signal(0.7);
   protected readonly doorColor = signal<TacticalColor>('RED');
   protected readonly spawnColor = signal<TacticalColor>('RED');
@@ -240,16 +244,18 @@ export class MissionEditorComponent implements OnInit {
     this.isGeneratingStory.set(true);
     this.error.set('');
     this.statusMessage.set('');
+    this.storyGenerationNotice.set('');
+    this.storyGenerationSource.set(null);
     try {
       const story = await firstValueFrom(
         this.storyAi.generateMissionStory(structuredClone(mission), this.storyTone()),
       );
       this.updateDraft({ story });
-      this.statusMessage.set(
-        this.storyAi.usedLocalFallback()
-          ? 'Sin conexión con la IA: se creó una historia de respaldo local. Revísala antes de guardar.'
-          : 'Historia generada con IA. Revísala y edítala antes de guardar.',
+      const generationStatus = this.storyAi.lastGenerationStatus();
+      this.storyGenerationNotice.set(
+        generationStatus?.message ?? 'Historia generada con el Generador Local.',
       );
+      this.storyGenerationSource.set(generationStatus?.provider ?? 'LOCAL');
     } catch (error) {
       this.error.set(
         error instanceof Error ? error.message : 'No se pudo generar la historia de la misión.',
@@ -257,6 +263,47 @@ export class MissionEditorComponent implements OnInit {
     } finally {
       this.isGeneratingStory.set(false);
     }
+  }
+
+  protected toggleApiKeySettings(): void {
+    if (this.apiKeySettingsOpen()) {
+      this.closeApiKeySettings();
+      return;
+    }
+    try {
+      this.geminiApiKeyInput.set(this.storyAi.getStoredApiKey());
+      this.apiKeySettingsOpen.set(true);
+      this.error.set('');
+    } catch (error) {
+      this.error.set(
+        error instanceof Error
+          ? `No se pudo acceder al almacenamiento local: ${error.message}`
+          : 'No se pudo acceder al almacenamiento local.',
+      );
+    }
+  }
+
+  protected saveGeminiApiKey(): void {
+    try {
+      this.storyAi.saveApiKey(this.geminiApiKeyInput());
+      this.closeApiKeySettings();
+      this.storyGenerationNotice.set('API Key guardada en el almacenamiento local de este navegador.');
+      this.storyGenerationSource.set(null);
+      this.error.set('');
+    } catch (error) {
+      this.error.set(
+        error instanceof Error ? error.message : 'No se pudo guardar la API Key.',
+      );
+    }
+  }
+
+  protected updateGeminiApiKey(event: Event): void {
+    this.geminiApiKeyInput.set((event.target as HTMLInputElement).value);
+  }
+
+  protected closeApiKeySettings(): void {
+    this.geminiApiKeyInput.set('');
+    this.apiKeySettingsOpen.set(false);
   }
 
   protected showBriefingPreview(): void {

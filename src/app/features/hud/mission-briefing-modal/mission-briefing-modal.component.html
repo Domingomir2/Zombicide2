@@ -22,7 +22,7 @@
         </section>
 
         <section class="briefing-section survivor-summary" aria-label="Supervivientes">
-          <div><span>Requeridos</span><strong>{{ briefing.survivorCount }}</strong></div>
+          <div><span>Supervivientes Requeridos</span><strong>{{ briefing.survivorCount }}</strong></div>
           @if (briefing.activeSurvivorCount !== undefined) {
             <div><span>{{ briefing.activeSurvivorLabel ?? 'Activos / vivos' }}</span><strong>{{ briefing.activeSurvivorCount }}</strong></div>
           }

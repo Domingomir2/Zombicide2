@@ -218,8 +218,13 @@ export class CombatService {
       if (survivor) {
         targetId ??= survivor.id;
         targetNames.push(survivor.name);
-        this.state.damageSurvivor(survivor.id);
+        this.state.damageSurvivor(
+          survivor.id,
+          1,
+          `fuego amigo de ${this.state.activeSurvivor().name} en la zona ${targetZoneId.replace('z-', '')}`,
+        );
         damageDealt += 1;
+        if (this.state.status() === 'DEFEAT') break;
         continue;
       }
 

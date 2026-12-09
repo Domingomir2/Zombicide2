@@ -78,6 +78,7 @@ export interface GameSnapshot {
   objectiveCollected: boolean;
   unlockedColors: UnlockedColors;
   missionMeta: MissionMeta | null;
+  defeatReason?: string;
   status: GameStatus;
   activeSurvivorId: string;
   pendingFoundItem: Weapon | null;

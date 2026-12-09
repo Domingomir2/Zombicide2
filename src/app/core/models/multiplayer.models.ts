@@ -98,6 +98,7 @@ export interface PersistedGameState {
   } | null;
   pendingFoundItem: Weapon | null;
   isFreeInventoryReorg?: boolean;
+  defeatReason?: string;
   currentPhase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';
   turnNumber: number;
   activeSurvivorId: string;
