@@ -204,8 +204,14 @@ Estructura recomendada dentro de `src/app/`:
     4. **Corredores (`RUNNER`)**.
   * **Aislamiento de Zona en Combate (Sin desbordamiento entre zonas):** Todos los impactos generados en una acción de ataque se aplican **exclusivamente** a los objetivos situados dentro de la `targetZoneId` seleccionada. Si los impactos superan los objetivos válidos en esa zona, **los impactos sobrantes se pierden** y nunca afectan a otras casillas.
 
-1. **Fase de Jugadores:** Se activan los supervivientes en el orden que el jugador elija.
-   * *Acciones disponibles:* Moverse (coste `1 + zombis en zona`), Buscar (solo en edificios sin zombis, 1 vez por turno), Abrir Puerta (genera ruido y revela zombis dentro del edificio), Combate Cuerpo a Cuerpo, Combate a Distancia, Reorganizar Inventario, Hacer Ruido, Interactuar con Objetivo.
+1. **Fase de Jugadores (Orden Configurable y Avance Automático de Turno):**
+   * **Orden de Activación Configurable (`turnOrder`):** En el panel lateral **01 EQUIPO**, el jugador puede reordenar libremente el orden de activación de los supervivientes mediante botones de subir/bajar (`↑` / `↓`) o arrastrar y soltar (*drag & drop*), tanto al inicio de la ronda como entre turnos individuales (manteniendo fijos a los que ya finalizaron su turno).
+   * **Estado de Turno por Superviviente (`hasEndedTurn`):** Cada superviviente posee un indicador de turno completado en la ronda actual (`hasEndedTurn: boolean`, reiniciado a `false` al comenzar cada nueva Fase de Jugadores).
+   * **Botón "Fin del Turno" del Superviviente:** En el panel **02 ACTIVO**, el jugador dispone del botón **"Fin del Turno"** para dar por finalizada manualmente la activación del superviviente actual aunque aún le queden acciones sobrantes.
+   * **Paso Automático al Siguiente Superviviente:** Cuando el superviviente activo **agota todas sus acciones disponibles y bonificaciones gratuitas utilizables** (o cuando no tiene ninguna acción efectuable restante, o al pulsar **"Fin del Turno"**), se marca `hasEndedTurn = true` y el foco (`activeSurvivorId`) salta automáticamente al **siguiente superviviente vivo en el orden configurado** que aún tenga `!hasEndedTurn`.
+   * **Habilitación de la Fase de Zombis:** El botón **"Activar Fase de Zombis"** permanece **deshabilitado** mientras quede algún superviviente vivo con `!hasEndedTurn` y acciones disponibles. Únicamente cuando **todos los supervivientes vivos hayan completado su turno** (por agotar acciones o pulsar *"Fin del Turno"*), se habilita y destaca el botón **"Activar Fase de Zombis"**.
+   * *Acciones disponibles:* Moverse (coste `1 + zombis en zona`), Buscar (solo en cofres cerrados sin zombis), Abrir Puerta, Combate Cuerpo a Cuerpo, Combate a Distancia, Reorganizar Inventario, Hacer Ruido, Interactuar con Objetivo / Interruptor, Fin del Turno.
+
 2. **Fase de Zombis:**
    * **Cálculo de Ruido Total por Zona:** El nivel de ruido efectivo de cualquier casilla es la suma de sus fichas de ruido acumuladas más **1 punto de ruido por cada superviviente vivo presente en esa casilla** (`totalNoise(zone) = zone.noiseTokens + aliveSurvivorsInZone.length`).
    * **Activación:** Todos los zombis realizan primero su **1.ª Activación** (atacan si comparten zona con un superviviente, o se mueven 1 zona ortogonal hacia el superviviente visible con más ruido o, si no ven a ninguno, hacia la zona del tablero con mayor `totalNoise`). A continuación, **únicamente los zombis de tipo `RUNNER` (Corredor)** realizan una **2.ª Activación individual** (volviendo a evaluar si atacan en su nueva zona o se mueven 1 zona más), sin arrastrar ni reactivar a otros zombis (`WALKER`, `FATTY`, `ABOMINATION`) que compartan casilla con ellos. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
@@ -609,6 +615,7 @@ export interface Survivor {
   unlockedSkills: Skill[];
   pendingLevelUpTier: DangerLevel | null;
   stats: SurvivorMatchStats;
+  hasEndedTurn?: boolean; // true cuando el superviviente ha finalizado su turno en la ronda actual
 }
 
 export interface SurvivorMatchStats {
@@ -811,6 +818,8 @@ export interface PersistedGameState extends GameSnapshot {
   currentPhase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';
   turnNumber: number;
   activeSurvivorId: string;
+  turnOrder?: string[]; // Array ordenado de survivorIds para la secuencia de activación
+  defeatReason?: string;
 }
 
 export interface PendingDamageAssignment {
@@ -972,6 +981,22 @@ export interface SupabaseGameRow {
       * **UI, Configuración de Clave y Vista Previa en `MissionEditorComponent`:**
         * Junto al área de texto **"Historia / Trasfondo"**, añadir selector de tono (*Supervivencia Tensa*, *Rescate Militar*, *Horror Postapocalíptico*), botón **"✨ Generar Historia con IA"**, botón **"🔑 API Key IA"** (popover/modal pequeño para pegar y guardar la clave gratuita de Google AI Studio en `localStorage`) y botón **"👁️ Vista Previa de Briefing"**.
         * Mostrar debajo del campo un indicador transparente indicando si el texto fue redactado por **IA Gemini** o por el **Generador Local** (mostrando el aviso de error HTTP en caso de fallo).
+  16. **Orden de Turnos de Supervivientes, Avance Automático y Control de Fase de Zombis (`GameStateService` & HUD):**
+      * **Reordenación en Panel 01 EQUIPO:** Añadir controles `↑` / `↓` (o drag & drop) en las tarjetas de supervivientes del panel **01 EQUIPO** para cambiar su posición en `turnOrder()` en cualquier momento de la Fase de Jugadores.
+      * **Detección de Fin de Turno Individual (`hasEndedTurn`):**
+        * Añadir botón **"Fin del Turno"** en el panel **02 ACTIVO** (junto a las acciones del superviviente).
+        * Evaluar tras cada acción (`move`, `attack`, `search`, `openDoor`, `trade`, `reorganize`, `makeNoise`, `interactObjective`): si el superviviente activo tiene `actionsLeft === 0` y no posee ninguna acción gratuita utilizable (o ninguna acción posible válida en su posición), marcar automáticamente `hasEndedTurn = true` y activar al siguiente superviviente pendiente según `turnOrder()`.
+      * **Bloqueo/Habilitación de "Activar Fase de Zombis":** Crear un `computed` `allSurvivorsFinished` en `GameStateService` (`survivors().filter(s => s.hp > 0).every(s => s.hasEndedTurn)`). Deshabilitar el botón **"Activar Fase de Zombis"** hasta que `allSurvivorsFinished()` sea `true` (mostrando en su tooltip cuántos supervivientes faltan por actuar).
+      * **Sincronización y Feedback en Multijugador:**
+        * **Reordenación en Sala (`turnOrder`):** Cualquier jugador puede reordenar supervivientes pendientes que controle (o el creador de la sala puede reordenar la secuencia completa), sincronizando `turnOrder` inmediatamente mediante `update_game_state` para que todos los navegadores vean el mismo orden `#1, #2...`.
+        * **Aviso de Cambio de Turno en Tiempo Real:** Cuando el avance automático selecciona como `activeSurvivorId` a un superviviente controlado por otro jugador conectado, mostrar en la cabecera/banner del HUD el nombre del jugador propietario (*"Turno de [NombreJugador] con [NombreSuperviviente]"*) y deshabilitar los controles de acción locales. Si el turno automático pasa a un superviviente controlado por el jugador local, mostrar un destello/aviso breve (*"¡Tu turno con [NombreSuperviviente]!"*) y habilitar sus controles de inmediato.
+        * **Activación de Fase de Zombis en Cooperativo:** Una vez que `allSurvivorsFinished()` sea `true`, cualquier jugador conectado puede pulsar **"Activar Fase de Zombis"** (bloqueando el botón durante la ejecución asíncrona para evitar doble disparo simultáneo).
+      * **Posponer / Ceder Turno Temporalmente (`deferSurvivorTurn`):**
+        * En el **Panel 01 EQUIPO**, añadir un botón compacto **"⏭️ Posponer / Ceder turno"** (visible cuando haya 2 o más supervivientes vivos con `!hasEndedTurn`).
+        * A diferencia de *"Fin del Turno"*, esta acción **no marca `hasEndedTurn = true`** ni gasta acciones: simplemente desplaza al superviviente activo al final de la cola de pendientes en `turnOrder` (o activa directamente el siguiente superviviente pendiente con `!hasEndedTurn`), sincronizando el cambio con Supabase para que el equipo pueda actuar con otros personajes si un compañero se ausenta unos segundos y retomarlo más tarde en esa misma ronda.
+
+
+
 
 
 

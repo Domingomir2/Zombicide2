@@ -1,39 +1,62 @@
 <aside class="survivor-list panel">
-  <div class="panel-heading"><span>01</span><h2>Equipo</h2></div>
+  <div class="panel-heading">
+    <div class="panel-heading-title"><span>01</span><h2>Equipo</h2></div>
+    @if (state.phase() === 'PLAYERS' && state.survivorsRemainingTurnCount() > 1) {
+      <button
+        class="defer-turn-button"
+        type="button"
+        [disabled]="!state.canDeferActiveSurvivorTurn()"
+        (click)="deferActiveTurn()"
+      >
+        Ceder / Posponer turno
+      </button>
+    }
+  </div>
   @for (survivor of state.survivors(); track survivor.id) {
-    <button
+    <div
       class="survivor-card"
       [class.active]="survivor.id === state.activeSurvivorId()"
-      (click)="selectSurvivor(survivor.id)"
-      type="button"
     >
-      <span class="portrait">{{ survivor.name.charAt(0) }}</span>
-      <span class="survivor-info">
-        <strong>{{ survivor.name }}</strong>
-        <span class="health-row">
-          <span class="health-track"><span [style.width.%]="survivor.hp / survivor.maxHp * 100"></span></span>
-          <small>{{ survivor.hp }}/{{ survivor.maxHp }} HP</small>
-        </span>
-        <span class="health-row">
-          <span
-            class="health-track xp-track"
-            style="flex:1"
-            role="progressbar"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            [attr.aria-valuenow]="survivorXpProgress(survivor)"
-            [attr.aria-label]="survivorXpLabel(survivor)"
-          >
-            <span [style.width.%]="survivorXpProgress(survivor)" [style.background-color]="survivorExperienceColor(survivor)"></span>
+      <button class="survivor-select" (click)="selectSurvivor(survivor.id)" type="button">
+        <span class="portrait">{{ survivor.name.charAt(0) }}</span>
+        <span class="survivor-info">
+          <strong>{{ survivor.name }}</strong>
+          <span class="health-row">
+            <span class="health-track"><span [style.width.%]="survivor.hp / survivor.maxHp * 100"></span></span>
+            <small>{{ survivor.hp }}/{{ survivor.maxHp }} HP</small>
           </span>
-          <small>{{ survivorXpLabel(survivor) }}</small>
+          <span class="health-row">
+            <span
+              class="health-track xp-track"
+              style="flex:1"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              [attr.aria-valuenow]="survivorXpProgress(survivor)"
+              [attr.aria-label]="survivorXpLabel(survivor)"
+            >
+              <span [style.width.%]="survivorXpProgress(survivor)" [style.background-color]="survivorExperienceColor(survivor)"></span>
+            </span>
+            <small>{{ survivorXpLabel(survivor) }}</small>
+          </span>
+          @if (supabaseSync.isInSession()) {
+            <small
+              class="controller-badge"
+              [class.active-turn]="survivor.id === state.activeSurvivorId()"
+            >
+              Jugador: {{ state.playerNameForSurvivor(survivor.id) ?? 'Sin asignar' }}
+              @if (state.canControlSurvivor(survivor.id)) { · Tú }
+            </small>
+          }
+          @if (survivor.hasEndedTurn) {
+            <small class="turn-ended-badge">Turno finalizado</small>
+          }
         </span>
-        @if (supabaseSync.isInSession()) {
-          <small class="controller-badge">
-            {{ state.playerNameForSurvivor(survivor.id) ?? 'Sin asignar' }}
-            @if (state.canControlSurvivor(survivor.id)) { · Tú }
-          </small>
-        }
+      </button>
+      <span class="turn-order-controls">
+        <small>#{{ turnOrderPosition(survivor.id) }}</small>
+        <button type="button" aria-label="Subir en el orden de turno" [disabled]="!canMoveTurnOrder(survivor.id, 'UP')" (click)="moveTurnOrder(survivor.id, 'UP')">↑</button>
+        <button type="button" aria-label="Bajar en el orden de turno" [disabled]="!canMoveTurnOrder(survivor.id, 'DOWN')" (click)="moveTurnOrder(survivor.id, 'DOWN')">↓</button>
       </span>
       <span class="action-pips" [attr.aria-label]="actionPipsLabel(survivor)">
         @for (action of actionSlots; track action) {
@@ -43,6 +66,6 @@
           ></i>
         }
       </span>
-    </button>
+    </div>
   }
 </aside>

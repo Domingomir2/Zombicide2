@@ -43,18 +43,6 @@
   background: linear-gradient(135deg, rgba(213,239,99,.025), transparent 38%), #141713;
 }
 
-.board-panel.waiting-for-player {
-  grid-template-rows: auto 38px minmax(0, 1fr);
-}
-
-.control-wait-banner {
-  border-bottom: 1px solid var(--line);
-  padding: 8px 14px;
-  color: var(--acid);
-  font-size: 9px;
-  text-transform: uppercase;
-}
-
 .board-toolbar {
   display: flex;
   align-items: center;

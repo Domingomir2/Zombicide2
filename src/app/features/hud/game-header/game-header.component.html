@@ -29,4 +29,9 @@
     }
   </div>
   <button type="button" class="mission-button" (click)="missionRequested.emit()">Misión</button>
+  @if (isWaitingForPlayer()) {
+    <div class="turn-wait-banner" role="status" aria-live="polite">{{ waitingTurnMessage() }}</div>
+  } @else if (turnNotice()) {
+    <div class="turn-notice" role="status" aria-live="polite">{{ turnNotice() }}</div>
+  }
 </header>

@@ -154,6 +154,7 @@ export class CombatService {
     }
 
     this.state.cancelTargeting();
+    this.state.completeSurvivorAction(survivor.id);
     const uniqueTargetNames = [...new Set(targetNames)];
     return {
       roll,

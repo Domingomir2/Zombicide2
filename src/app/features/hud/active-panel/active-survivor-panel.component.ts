@@ -132,6 +132,16 @@ export class ActiveSurvivorPanelComponent {
     this.state.makeNoise();
   }
 
+  protected endTurn(): void {
+    this.state.endActiveSurvivorTurn();
+  }
+
+  protected zombiePhaseHint(): string {
+    const remaining = this.state.survivorsRemainingTurnCount();
+    if (remaining === 0) return 'Todos los supervivientes han terminado su turno.';
+    return `Falta${remaining === 1 ? '' : 'n'} ${remaining} superviviente${remaining === 1 ? '' : 's'} por actuar.`;
+  }
+
   protected resetToMenu(): void {
     this.state.clearSavedGame();
     this.state.returnToMenu();

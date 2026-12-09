@@ -102,6 +102,7 @@ export interface PersistedGameState {
   currentPhase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';
   turnNumber: number;
   activeSurvivorId: string;
+  turnOrder?: string[];
 }
 
 export interface MatchHistorySurvivorSummary {

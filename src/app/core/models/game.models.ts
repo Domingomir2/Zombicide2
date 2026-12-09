@@ -81,6 +81,7 @@ export interface GameSnapshot {
   defeatReason?: string;
   status: GameStatus;
   activeSurvivorId: string;
+  turnOrder?: string[];
   pendingFoundItem: Weapon | null;
   boardBackgroundImage?: string;
 }

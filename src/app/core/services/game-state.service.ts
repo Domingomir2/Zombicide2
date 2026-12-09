@@ -148,6 +148,7 @@ const createStartingSurvivors = (
     pendingLevelUpTier: null,
     turnBonuses: createTurnBonuses(),
     stats: createSurvivorMatchStats(),
+    hasEndedTurn: false,
   };
 });
 
@@ -304,6 +305,7 @@ export class GameStateService {
   readonly zombies = signal<Zombie[]>(createStartingZombies());
   readonly equipmentDeck = signal<Weapon[]>([AXE, SHOTGUN, PISTOL, PAN, CROWBAR]);
   readonly activeSurvivorId = signal('survivor-1');
+  readonly turnOrder = signal<string[]>(this.survivors().map((survivor) => survivor.id));
   readonly targetingMode = signal<TargetingMode | null>(null);
   readonly pendingFoundItem = signal<Weapon | null>(null);
   readonly isFreeInventoryReorg = signal(false);
@@ -339,6 +341,7 @@ export class GameStateService {
         zombies: this.zombies(),
         equipmentDeck: this.equipmentDeck(),
         activeSurvivorId: this.activeSurvivorId(),
+        turnOrder: this.turnOrder(),
         combatLog: this.combatLog(),
         pendingFoundItem: this.pendingFoundItem(),
         isFreeInventoryReorg: this.isFreeInventoryReorg(),
@@ -384,9 +387,38 @@ export class GameStateService {
   readonly canControlActiveSurvivor = computed(() =>
     this.canControlSurvivor(this.activeSurvivorId()),
   );
+  readonly allSurvivorsFinished = computed(() =>
+    this.survivors()
+      .filter((survivor) => survivor.hp > 0)
+      .every((survivor) => survivor.hasEndedTurn === true),
+  );
+  readonly survivorsRemainingTurnCount = computed(() =>
+    this.survivors().filter(
+      (survivor) => survivor.hp > 0 && survivor.hasEndedTurn !== true,
+    ).length,
+  );
+  readonly canDeferActiveSurvivorTurn = computed(() => {
+    const survivor = this.activeSurvivor();
+    return this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING' &&
+      this.survivorsRemainingTurnCount() > 1 &&
+      survivor.hp > 0 &&
+      survivor.hasEndedTurn !== true &&
+      this.canControlSurvivor(survivor.id) &&
+      this.survivorNeedingLevelUp() === null &&
+      !this.hasPendingInventoryReorganization() &&
+      this.targetingMode() === null &&
+      this.pendingDamage() === null;
+  });
   readonly nextUndoAction = computed(
     () => this.actionHistory().at(-1)?.actionDescription ?? null,
   );
+  readonly canUndoLastAction = computed(() => {
+    const snapshot = this.actionHistory().at(-1);
+    return snapshot !== undefined &&
+      this.canControlSurvivor(snapshot.activeSurvivorId) &&
+      this.canControlActiveSurvivor();
+  });
   readonly survivorNeedingLevelUp = computed(
     () => this.survivors().find((survivor) => survivor.pendingLevelUpTier !== null) ?? null,
   );
@@ -474,6 +506,53 @@ export class GameStateService {
       survivor.unlockedSkills.some((skill) => skill.id === 'FREE_MOVE_ACTION') &&
       !survivor.turnBonuses.freeMoveUsed
     );
+  }
+
+  hasAvailableActions(survivor: Survivor): boolean {
+    if (
+      survivor.hp <= 0 ||
+      survivor.hasEndedTurn === true ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING' ||
+      this.hasPendingInventoryReorganization()
+    ) return false;
+
+    if (survivor.actionsLeft > 0) return true;
+
+    const zones = this.zones();
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, zones),
+    );
+    const hasZombiesInRange = (weapon: Weapon) =>
+      this.boardService
+        .getValidAttackZones(survivor.zoneId, weapon, zones)
+        .some((zone) =>
+          this.zombies().some((zombie) =>
+            this.boardService.areSameLogicalZone(zombie.zoneId, zone.id, zones),
+          ),
+        );
+    const canSearch = this.hasAvailableFreeSearch(survivor) &&
+      zones.some((zone) =>
+        logicalZoneIds.has(zone.id) &&
+        zone.type === 'BUILDING' &&
+        zone.hasSearchChest === true &&
+        !zone.isChestSearched,
+      ) &&
+      !survivor.hasSearchedThisTurn &&
+      !this.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId));
+    const canMove = this.hasAvailableFreeMove(survivor) &&
+      this.boardService
+        .getAdjacentValidZones(zones, survivor)
+        .some((zone) =>
+          !this.boardService.areSameLogicalZone(survivor.zoneId, zone.id, zones),
+        );
+    const canAttack = survivor.equipped.some(
+      (weapon) => weapon !== null &&
+        this.availableFreeAttackBonus(survivor, weapon) !== null &&
+        hasZombiesInRange(weapon),
+    );
+
+    return canSearch || canMove || canAttack;
   }
 
   isSprintDestination(zoneId: string, survivor: Survivor): boolean {
@@ -719,9 +798,15 @@ export class GameStateService {
         survivors.map((survivor, index) => ({
           ...survivor,
           zoneId: initialSurvivorPositions[index % initialSurvivorPositions.length],
+          hasEndedTurn: false,
         })),
       );
     }
+    this.survivors.update((survivors) =>
+      survivors.map((survivor) => ({ ...survivor, hasEndedTurn: false })),
+    );
+    this.turnOrder.set(this.survivors().map((survivor) => survivor.id));
+    this.activeSurvivorId.set(this.turnOrder()[0] ?? this.activeSurvivorId());
     this.defeatReason.set(null);
     this.status.set('PLAYING');
     this.objectiveCollected.set(
@@ -756,11 +841,13 @@ export class GameStateService {
         zoneId: this.mission()?.startingZoneId ??
           STARTING_SURVIVOR_ZONES[index % STARTING_SURVIVOR_ZONES.length],
         hasSearchedThisTurn: false,
+        hasEndedTurn: false,
         pendingLevelUpTier: null,
         turnBonuses: createTurnBonuses(),
         stats: createSurvivorMatchStats(),
       })),
     );
+    this.turnOrder.set(selectedSurvivors.map((survivor) => survivor.id));
     this.activeSurvivorId.set(selectedSurvivors[0].id);
     this.markLocalMutation();
     return true;
@@ -882,14 +969,78 @@ export class GameStateService {
   }
 
   activateSurvivor(survivorId: string): void {
-    if (this.survivorNeedingLevelUp() || this.hasPendingInventoryReorganization()) return;
-    this.cancelTargeting();
     if (
-      this.survivors().some((survivor) => survivor.id === survivorId) &&
+      this.survivorNeedingLevelUp() ||
+      this.hasPendingInventoryReorganization() ||
+      (this.localPlayerId() !== null && survivorId !== this.activeSurvivorId())
+    ) return;
+    this.cancelTargeting();
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (
+      survivor &&
+      survivor.hp > 0 &&
+      survivor.hasEndedTurn !== true &&
       this.canControlSurvivor(survivorId)
     ) {
       this.activeSurvivorId.set(survivorId);
     }
+  }
+
+  moveSurvivorTurnOrder(survivorId: string, direction: 'UP' | 'DOWN'): void {
+    if (this.phase() !== 'PLAYERS') return;
+    const order = this.normalizedTurnOrder(this.turnOrder());
+    const index = order.indexOf(survivorId);
+    const nextIndex = index + (direction === 'UP' ? -1 : 1);
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    const neighbor = this.survivors().find(
+      (candidate) => candidate.id === order[nextIndex],
+    );
+    if (
+      index < 0 ||
+      nextIndex < 0 ||
+      nextIndex >= order.length ||
+      !survivor ||
+      !neighbor ||
+      survivor.hp <= 0 ||
+      neighbor.hp <= 0 ||
+      survivor.hasEndedTurn === true ||
+      neighbor.hasEndedTurn === true
+    ) return;
+
+    [order[index], order[nextIndex]] = [order[nextIndex], order[index]];
+    this.turnOrder.set(order);
+    this.markLocalMutation();
+  }
+
+  endActiveSurvivorTurn(): void {
+    const survivor = this.activeSurvivor();
+    if (
+      !survivor ||
+      survivor.hp <= 0 ||
+      survivor.hasEndedTurn === true ||
+      !this.canControlSurvivor(survivor.id) ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING' ||
+      this.survivorNeedingLevelUp() ||
+      this.hasPendingInventoryReorganization() ||
+      this.targetingMode()
+    ) return;
+
+    this.recordActionSnapshot('finalizar el turno');
+    this.markSurvivorTurnEnded(survivor.id);
+  }
+
+  deferActiveSurvivorTurn(): boolean {
+    if (!this.canDeferActiveSurvivorTurn()) return false;
+    const survivor = this.activeSurvivor();
+    this.recordActionSnapshot('posponer la activación');
+    this.addCombatLog(`${survivor.name} pospone su activación.`);
+    return this.activateNextPendingSurvivor() !== null;
+  }
+
+  completeSurvivorAction(survivorId: string): void {
+    if (survivorId !== this.activeSurvivorId()) return;
+    this.advanceIfNoActionsRemain(survivorId);
   }
 
   canControlSurvivor(survivorId: string): boolean {
@@ -1011,6 +1162,7 @@ export class GameStateService {
     }
     this.addCombatLog(`${survivor.name} reorganiza su inventario.`);
     if (resolvesFreeReorganization) this.markLocalMutation();
+    this.advanceIfNoActionsRemain(survivorId);
     return true;
   }
 
@@ -1018,6 +1170,7 @@ export class GameStateService {
     if (!this.isFreeInventoryReorg() || this.pendingFoundItem() !== null) return;
     this.isFreeInventoryReorg.set(false);
     this.markLocalMutation();
+    this.advanceIfNoActionsRemain(this.activeSurvivorId());
   }
 
   moveSurvivor(survivorId: string, targetZoneId: string): boolean {
@@ -1080,6 +1233,7 @@ export class GameStateService {
       ? `esprinta a la zona ${targetZoneId.replace('z-', '')}${freeMove ? ' gratis' : ''}`
       : `se mueve a la zona ${targetZoneId.replace('z-', '')}${freeMove ? ' gratis' : ''}`;
     this.addCombatLog(`${survivor.name} ${movementDescription}.`);
+    this.advanceIfNoActionsRemain(survivorId);
     return true;
   }
 
@@ -1159,6 +1313,7 @@ export class GameStateService {
       this.addCombatLog('Busca los objetivos restantes.');
     }
     this.evaluateVictory();
+    this.advanceIfNoActionsRemain(survivor.id);
     return true;
   }
 
@@ -1209,6 +1364,7 @@ export class GameStateService {
       ),
     );
     this.evaluateVictory();
+    this.advanceIfNoActionsRemain(survivor.id);
     return true;
   }
 
@@ -1294,6 +1450,7 @@ export class GameStateService {
       ),
     );
     this.addCombatLog(`${survivor.name} abre una puerta y genera ruido.`);
+    this.advanceIfNoActionsRemain(survivor.id);
     return roomsToProcess.map((zone) => zone.id);
   }
 
@@ -1375,6 +1532,7 @@ export class GameStateService {
       ),
     );
     this.addCombatLog(`${survivor.name} hace ruido en su zona.`);
+    this.advanceIfNoActionsRemain(survivor.id);
     return true;
   }
 
@@ -1495,6 +1653,7 @@ export class GameStateService {
     );
     this.addCombatLog(`${survivor.name} desbloquea ${selectedSkill.name}.`);
     this.markLocalMutation();
+    this.advanceIfNoActionsRemain(survivorId);
     return true;
   }
 
@@ -1630,6 +1789,7 @@ export class GameStateService {
       }),
     );
     this.addCombatLog(`${survivor.name} intercambia objetos con ${partner.name}.`);
+    this.advanceIfNoActionsRemain(survivorId);
     return true;
   }
 
@@ -1638,7 +1798,7 @@ export class GameStateService {
       this.survivorNeedingLevelUp() ||
       this.hasPendingInventoryReorganization() ||
       this.pendingDamage() !== null ||
-      !this.canControlSurvivor(this.activeSurvivorId()) ||
+      !this.allSurvivorsFinished() ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
     ) return false;
@@ -1655,7 +1815,8 @@ export class GameStateService {
     if (
       !snapshot ||
       this.phase() !== 'PLAYERS' ||
-      !this.canControlSurvivor(this.activeSurvivorId())
+      !this.canControlActiveSurvivor() ||
+      !this.canControlSurvivor(snapshot.activeSurvivorId)
     ) return false;
 
     this.actionHistory.set(history.slice(0, -1));
@@ -1677,6 +1838,7 @@ export class GameStateService {
       this.restoreOutcome(snapshot.status, this.survivors(), snapshot.defeatReason),
     );
     this.activeSurvivorId.set(snapshot.activeSurvivorId);
+    this.turnOrder.set(this.normalizedTurnOrder(snapshot.turnOrder ?? []));
     this.pendingFoundItem.set(structuredClone(snapshot.pendingFoundItem));
     this.mission.update((mission) => mission
       ? { ...mission, boardBackgroundImage: snapshot.boardBackgroundImage }
@@ -1920,6 +2082,7 @@ export class GameStateService {
         ...survivor,
         actionsLeft: survivor.maxActions,
         hasSearchedThisTurn: false,
+        hasEndedTurn: survivor.hp <= 0,
         turnBonuses: createTurnBonuses(),
         stats: {
           ...survivor.stats,
@@ -1928,6 +2091,15 @@ export class GameStateService {
       })),
     );
 
+    const turnOrder = this.normalizedTurnOrder(this.turnOrder());
+    this.turnOrder.set(turnOrder);
+    this.activeSurvivorId.set(
+      turnOrder.find((survivorId) =>
+        this.survivors().some((survivor) =>
+          survivor.id === survivorId && survivor.hp > 0,
+        ),
+      ) ?? this.activeSurvivorId(),
+    );
     this.phase.set('PLAYERS');
     this.turn.update((turn) => turn + 1);
     this.markLocalMutation();
@@ -1978,6 +2150,7 @@ export class GameStateService {
       currentPhase: phase,
       turnNumber: this.turn(),
       activeSurvivorId: this.activeSurvivorId(),
+      turnOrder: this.normalizedTurnOrder(this.turnOrder()),
     });
   }
 
@@ -2003,7 +2176,21 @@ export class GameStateService {
     );
     this.phase.set(saved.currentPhase === 'ZOMBIE_PHASE' ? 'ZOMBIES' : 'PLAYERS');
     this.turn.set(saved.turnNumber);
-    this.activeSurvivorId.set(saved.activeSurvivorId);
+    this.turnOrder.set(this.normalizedTurnOrder(saved.turnOrder ?? []));
+    const activeSurvivor = survivors.find(
+      (survivor) => survivor.id === saved.activeSurvivorId && survivor.hp > 0 &&
+        survivor.hasEndedTurn !== true,
+    );
+    this.activeSurvivorId.set(
+      activeSurvivor?.id ??
+        this.turnOrder().find((survivorId) =>
+          survivors.some((survivor) =>
+            survivor.id === survivorId && survivor.hp > 0 &&
+              survivor.hasEndedTurn !== true,
+          ),
+        ) ??
+        saved.activeSurvivorId,
+    );
     this.actionHistory.set([]);
     this.cancelTargeting();
   }
@@ -2143,6 +2330,7 @@ export class GameStateService {
       unlockedColors: this.unlockedColors(),
       status: this.status(),
       activeSurvivorId: this.activeSurvivorId(),
+      turnOrder: this.normalizedTurnOrder(this.turnOrder()),
       pendingFoundItem: this.pendingFoundItem(),
       boardBackgroundImage: this.mission()?.boardBackgroundImage,
     });
@@ -2179,6 +2367,7 @@ export class GameStateService {
     ]);
 
     this.survivors.set(createStartingSurvivors());
+    this.turnOrder.set(this.survivors().map((survivor) => survivor.id));
   }
 
   private cancelPendingDamageAllocation(): void {
@@ -2190,6 +2379,73 @@ export class GameStateService {
 
   private hasPendingInventoryReorganization(): boolean {
     return this.pendingFoundItem() !== null || this.isFreeInventoryReorg();
+  }
+
+  private advanceIfNoActionsRemain(survivorId: string): void {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (
+      !survivor ||
+      survivorId !== this.activeSurvivorId() ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING' ||
+      this.survivorNeedingLevelUp() ||
+      this.hasPendingInventoryReorganization() ||
+      this.targetingMode() ||
+      this.hasAvailableActions(survivor)
+    ) return;
+
+    this.markSurvivorTurnEnded(survivorId);
+  }
+
+  private markSurvivorTurnEnded(survivorId: string): void {
+    this.survivors.update((survivors) =>
+      survivors.map((survivor) =>
+        survivor.id === survivorId ? { ...survivor, hasEndedTurn: true } : survivor,
+      ),
+    );
+    const order = this.normalizedTurnOrder(this.turnOrder());
+    this.turnOrder.set(order);
+    if (this.activateNextPendingSurvivor() !== null) return;
+    this.activeSurvivorId.set(survivorId);
+    this.markLocalMutation();
+  }
+
+  activateNextPendingSurvivor(): string | null {
+    if (
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING' ||
+      this.survivorNeedingLevelUp() ||
+      this.hasPendingInventoryReorganization() ||
+      this.targetingMode() ||
+      this.pendingDamage() !== null ||
+      !this.canControlSurvivor(this.activeSurvivorId())
+    ) return null;
+    const order = this.normalizedTurnOrder(this.turnOrder());
+    const currentSurvivorId = this.activeSurvivorId();
+    const currentIndex = order.indexOf(currentSurvivorId);
+    const nextSurvivor = Array.from({ length: order.length }, (_, offset) =>
+      order[(currentIndex + offset + 1 + order.length) % order.length],
+    )
+      .map((id) => this.survivors().find((survivor) => survivor.id === id))
+      .find((survivor) =>
+        survivor !== undefined &&
+        survivor.id !== currentSurvivorId &&
+        survivor.hp > 0 &&
+        survivor.hasEndedTurn !== true,
+      );
+    if (!nextSurvivor) return null;
+    this.activeSurvivorId.set(nextSurvivor.id);
+    this.markLocalMutation();
+    return nextSurvivor.id;
+  }
+
+  private normalizedTurnOrder(order: readonly string[]): string[] {
+    const survivorIds = this.survivors().map((survivor) => survivor.id);
+    const validIds = new Set(survivorIds);
+    return [
+      ...order.filter((id, index) => validIds.has(id) && order.indexOf(id) === index),
+      ...survivorIds.filter((id) => !order.includes(id)),
+    ];
   }
 
   private restore(): void {
@@ -2212,6 +2468,7 @@ export class GameStateService {
         zombies: Zombie[];
         equipmentDeck: Weapon[];
         activeSurvivorId: string;
+        turnOrder?: string[];
         combatLog: CombatLogEntry[];
         pendingFoundItem?: Weapon | null;
         pendingSearchWeapon?: Weapon | null;
@@ -2273,9 +2530,25 @@ export class GameStateService {
       this.missionMeta.set(saved.missionMeta ?? this.missionMetaFrom(mission));
       this.zones.set(normalizeZoneDiscovery(restoredZones, survivors));
       this.survivors.set(survivors);
+      this.turnOrder.set(this.normalizedTurnOrder(saved.turnOrder ?? []));
       this.zombies.set(zombies);
       this.equipmentDeck.set(saved.equipmentDeck);
-      this.activeSurvivorId.set(saved.activeSurvivorId);
+      const activeSurvivor = survivors.find(
+        (survivor) => survivor.id === saved.activeSurvivorId &&
+          survivor.hp > 0 &&
+          survivor.hasEndedTurn !== true,
+      );
+      this.activeSurvivorId.set(
+        activeSurvivor?.id ??
+          this.turnOrder().find((survivorId) =>
+            survivors.some((survivor) =>
+              survivor.id === survivorId &&
+              survivor.hp > 0 &&
+              survivor.hasEndedTurn !== true,
+            ),
+          ) ??
+          saved.activeSurvivorId,
+      );
       this.combatLog.set(saved.combatLog);
       this.status.set(
         this.restoreOutcome(saved.status, survivors, saved.defeatReason),
@@ -2317,6 +2590,7 @@ export class GameStateService {
       ...currentSurvivor,
       actionsLeft: Math.min(maxActions, Math.max(0, actionsLeft)),
       maxActions,
+      hasEndedTurn: survivor.hasEndedTurn === true,
       skillTree,
       unlockedSkills,
       pendingLevelUpTier: survivor.pendingLevelUpTier ?? null,

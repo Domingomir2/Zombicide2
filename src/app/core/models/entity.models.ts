@@ -205,6 +205,7 @@ export interface Survivor {
   pendingLevelUpTier: DangerLevel | null;
   turnBonuses: SurvivorTurnBonuses;
   stats: SurvivorMatchStats;
+  hasEndedTurn?: boolean;
 }
 
 export interface SurvivorCatalogEntry {
