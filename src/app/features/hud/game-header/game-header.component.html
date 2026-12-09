@@ -23,6 +23,11 @@
         <div class="cloud-copy">
           <span>Sala {{ supabaseSync.roomCode() }}</span>
           <b>{{ supabaseSync.syncStatus() === 'SYNCING' ? 'Guardando...' : supabaseSync.syncStatus() === 'ERROR' ? 'Sin conexión' : supabaseSync.syncStatus() === 'CONFLICT' ? 'Conflicto' : 'Sincronizado' }}</b>
+          @if (supabaseSync.presenceError()) {
+            <small class="presence-warning" role="alert" [title]="supabaseSync.presenceError()">
+              Error de presencia
+            </small>
+          }
         </div>
         <button type="button" class="lobby-return" (click)="lobbyRequested.emit()" aria-label="Volver al Lobby y asignar personajes">Lobby</button>
       </div>
@@ -30,7 +35,31 @@
   </div>
   <button type="button" class="mission-button" (click)="missionRequested.emit()">Misión</button>
   @if (isWaitingForPlayer()) {
-    <div class="turn-wait-banner" role="status" aria-live="polite">{{ waitingTurnMessage() }}</div>
+    <div class="turn-wait-banner" role="status" aria-live="polite">
+      @if (supabaseSync.playerForSurvivor(state.activeSurvivorId()); as controller) {
+        @if (supabaseSync.isPlayerInactive(controller.playerId)) {
+          <span>
+            Turno de {{ controller.playerName }} ({{ state.activeSurvivor().name }}) —
+            <strong>Desconectado</strong>
+          </span>
+          <button
+            type="button"
+            class="takeover-button"
+            [disabled]="takingOver()"
+            (click)="takeControl(state.activeSurvivorId())"
+          >
+            {{ takingOver() ? 'Tomando control...' : 'Tomar Control' }}
+          </button>
+          @if (takeoverError()) {
+            <span class="takeover-error" role="alert">{{ takeoverError() }}</span>
+          }
+        } @else {
+          {{ waitingTurnMessage() }}
+        }
+      } @else {
+        {{ waitingTurnMessage() }}
+      }
+    </div>
   } @else if (turnNotice()) {
     <div class="turn-notice" role="status" aria-live="polite">{{ turnNotice() }}</div>
   }

@@ -14,6 +14,8 @@ export class GameHeaderComponent {
   readonly state = inject(GameStateService);
   readonly supabaseSync = inject(SupabaseSyncService);
   readonly turnNotice = signal('');
+  readonly takeoverError = signal('');
+  readonly takingOver = signal(false);
   readonly lobbyRequested = output<void>();
   readonly missionRequested = output<void>();
   private lastActiveSurvivorId = this.state.activeSurvivorId();
@@ -68,6 +70,20 @@ export class GameHeaderComponent {
     const playerName =
       this.state.playerNameForSurvivor(this.state.activeSurvivorId()) ?? 'Jugador sin asignar';
     return `Turno de ${playerName} (${this.state.activeSurvivor().name}) — Esperando...`;
+  }
+
+  protected async takeControl(survivorId: string): Promise<void> {
+    this.takeoverError.set('');
+    this.takingOver.set(true);
+    try {
+      await this.supabaseSync.takeoverInactiveSurvivor(survivorId);
+    } catch (error) {
+      this.takeoverError.set(
+        error instanceof Error ? error.message : 'No se pudo tomar el control del superviviente.',
+      );
+    } finally {
+      this.takingOver.set(false);
+    }
   }
 
   protected dangerLabel(level: DangerLevel): string {

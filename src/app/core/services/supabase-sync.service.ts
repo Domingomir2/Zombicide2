@@ -55,6 +55,8 @@ export class SupabaseSyncService {
     environment.supabasePublishableKey,
   );
   private pollingSubscription: Subscription | null = null;
+  private heartbeatSubscription: Subscription | null = null;
+  private inactivityClockSubscription: Subscription | null = null;
   private realtimeChannel: RealtimeChannel | null = null;
   private updateQueue: Promise<void> = Promise.resolve();
   private latestStateUpdate: Promise<void> = Promise.resolve();
@@ -72,10 +74,13 @@ export class SupabaseSyncService {
   private readonly playerIdState = signal<string | null>(null);
   private readonly localVersionState = signal(0);
   private readonly playersState = signal<PlayerAssignment[]>([]);
+  private readonly onlinePlayerIdsState = signal<ReadonlySet<string>>(new Set());
+  private readonly activityClockState = signal(Date.now());
   private readonly syncStatusState = signal<SyncStatus>('IDLE');
   private readonly connectedOthersCountState = signal(0);
   private readonly presenceReadyState = signal(false);
   private readonly presenceErrorState = signal('');
+  private readonly heartbeatErrorState = signal('');
   private readonly roomClosedRevisionState = signal(0);
   private locallyClosingGameId: string | null = null;
   readonly roomCode = this.roomCodeState.asReadonly();
@@ -85,7 +90,9 @@ export class SupabaseSyncService {
   readonly players = this.playersState.asReadonly();
   readonly connectedOthersCount = this.connectedOthersCountState.asReadonly();
   readonly presenceReady = this.presenceReadyState.asReadonly();
-  readonly presenceError = this.presenceErrorState.asReadonly();
+  readonly presenceError = computed(() =>
+    this.presenceErrorState() || this.heartbeatErrorState(),
+  );
   readonly roomClosedRevision = this.roomClosedRevisionState.asReadonly();
   readonly syncStatus = this.syncStatusState.asReadonly();
   readonly statusMessage = signal('');
@@ -394,6 +401,46 @@ export class SupabaseSyncService {
     await this.refreshSession();
   }
 
+  async takeoverInactiveSurvivor(survivorId: string): Promise<void> {
+    const gameId = this.gameIdState();
+    const controller = this.playerForSurvivor(survivorId);
+    if (!gameId) throw new Error('No hay una sala activa.');
+    if (!controller) throw new Error('El superviviente no tiene un jugador asignado.');
+    if (controller.playerId === this.playerIdState()) {
+      throw new Error('Ya controlas a este superviviente.');
+    }
+    if (!this.isPlayerInactive(controller.playerId)) {
+      throw new Error('El jugador todavía figura como activo; no se puede tomar el control.');
+    }
+
+    const { error } = await this.supabase.rpc('takeover_inactive_survivor', {
+      p_game_id: gameId,
+      p_survivor_id: survivorId,
+    });
+    if (error) {
+      const message = error.message.includes('owner_still_active')
+        ? 'El jugador volvió a estar activo. No se pudo tomar el control.'
+        : this.rpcError(error, 'No se pudo tomar el control del superviviente.');
+      throw new Error(message);
+    }
+    await this.refreshPlayers(gameId);
+  }
+
+  playerForSurvivor(survivorId: string): PlayerAssignment | null {
+    return this.playersState().find((player) =>
+      player.controlledSurvivorIds.includes(survivorId),
+    ) ?? null;
+  }
+
+  isPlayerInactive(playerId: string): boolean {
+    const player = this.playersState().find((candidate) => candidate.playerId === playerId);
+    const lastSeen = player ? Date.parse(player.lastSeenAt) : Number.NaN;
+    return this.presenceReadyState() &&
+      !this.onlinePlayerIdsState().has(playerId) &&
+      Number.isFinite(lastSeen) &&
+      this.activityClockState() - lastSeen > 60_000;
+  }
+
   async claimSurvivors(survivorIds: string[]): Promise<void> {
     for (const survivorId of survivorIds) {
       await this.claimSurvivor(survivorId, true);
@@ -521,14 +568,17 @@ export class SupabaseSyncService {
   private async clearActiveSession(waitForRealtime = false): Promise<void> {
     this.updateEpoch += 1;
     this.stopPolling();
+    this.stopHeartbeat();
     const realtimeCleanup = this.stopRealtime();
     this.roomCodeState.set('');
     this.gameIdState.set(null);
     this.localVersionState.set(0);
     this.playersState.set([]);
+    this.onlinePlayerIdsState.set(new Set());
     this.connectedOthersCountState.set(0);
     this.presenceReadyState.set(false);
     this.presenceErrorState.set('');
+    this.heartbeatErrorState.set('');
     this.syncStatusState.set('IDLE');
     this.statusMessage.set('');
     this.gameState.localPlayerId.set(null);
@@ -665,6 +715,7 @@ export class SupabaseSyncService {
     this.latestStateUpdate = Promise.resolve();
     this.startPolling();
     this.startRealtime(gameId);
+    this.startHeartbeat();
   }
 
   private async refreshSession(): Promise<void> {
@@ -697,6 +748,56 @@ export class SupabaseSyncService {
       controlledSurvivorIds: player.controlled_survivor_ids ?? [],
       lastSeenAt: player.last_seen_at,
     }));
+  }
+
+  private async refreshPlayers(gameId: string): Promise<void> {
+    const players = await this.fetchPlayers(gameId);
+    if (this.gameIdState() !== gameId) return;
+    this.playersState.set(players);
+    this.gameState.playerAssignments.set(players);
+    this.activityClockState.set(Date.now());
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeatErrorState.set('');
+    this.inactivityClockSubscription = interval(5_000).subscribe(() => {
+      this.activityClockState.set(Date.now());
+    });
+    this.heartbeatSubscription = interval(20_000).subscribe(() => {
+      void this.sendHeartbeat().catch((error: unknown) =>
+        this.reportHeartbeatError(error),
+      );
+    });
+    void this.sendHeartbeat().catch((error: unknown) =>
+      this.reportHeartbeatError(error),
+    );
+  }
+
+  private async sendHeartbeat(): Promise<void> {
+    const gameId = this.gameIdState();
+    if (!gameId || !this.playerIdState()) return;
+
+    const { error } = await this.supabase.rpc('heartbeat_game', { p_game_id: gameId });
+    if (error) throw new Error(this.rpcError(error, 'No se pudo actualizar la presencia.'));
+    await this.refreshPlayers(gameId);
+    this.heartbeatErrorState.set('');
+  }
+
+  private reportHeartbeatError(error: unknown): void {
+    if (!this.gameIdState()) return;
+    const message = error instanceof Error
+      ? error.message
+      : 'No se pudo actualizar la presencia de la sala.';
+    this.heartbeatErrorState.set(message);
+    this.statusMessage.set(message);
+  }
+
+  private stopHeartbeat(): void {
+    this.heartbeatSubscription?.unsubscribe();
+    this.heartbeatSubscription = null;
+    this.inactivityClockSubscription?.unsubscribe();
+    this.inactivityClockSubscription = null;
   }
 
   private async applyGame(game: GameRecord): Promise<void> {
@@ -783,6 +884,7 @@ export class SupabaseSyncService {
     this.presenceReadyState.set(false);
     this.presenceErrorState.set('');
     this.connectedOthersCountState.set(0);
+    this.onlinePlayerIdsState.set(new Set());
     const playerId = this.playerIdState();
     const channel = this.supabase
       .channel(`room:${gameId}`, { config: { presence: { key: playerId ?? gameId } } })
@@ -803,8 +905,10 @@ export class SupabaseSyncService {
             }
           });
         });
-        if (playerId) connectedPlayerIds.delete(playerId);
-        this.connectedOthersCountState.set(connectedPlayerIds.size);
+        this.onlinePlayerIdsState.set(connectedPlayerIds);
+        const otherPlayerIds = new Set(connectedPlayerIds);
+        if (playerId) otherPlayerIds.delete(playerId);
+        this.connectedOthersCountState.set(otherPlayerIds.size);
         this.presenceReadyState.set(true);
         this.presenceErrorState.set('');
       })
@@ -814,6 +918,20 @@ export class SupabaseSyncService {
         (payload) => {
           const deletedGame = payload.old as { id?: string };
           if (deletedGame.id === gameId) void this.handleRemoteGameDeletion(gameId);
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'game_players',
+          filter: `game_id=eq.${gameId}`,
+        },
+        () => {
+          void this.refreshPlayers(gameId).catch((error: unknown) =>
+            this.reportHeartbeatError(error),
+          );
         },
       );
     this.realtimeChannel = channel;
@@ -826,6 +944,7 @@ export class SupabaseSyncService {
         });
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         this.presenceReadyState.set(false);
+        this.onlinePlayerIdsState.set(new Set());
         this.presenceErrorState.set('No se pudo comprobar quién sigue conectado.');
       }
     });
