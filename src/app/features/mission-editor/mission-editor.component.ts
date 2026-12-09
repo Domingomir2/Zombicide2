@@ -1,4 +1,5 @@
 import { Component, computed, inject, input, OnInit, output, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 import type { TacticalColor, Zone, ZoneObjectiveConfig, ZoneType } from '../../core/models/board.models';
 import { WEAPON_CATALOG } from '../../core/models/card.models';
 import type { MissionVictoryRules } from '../../core/models/game.models';
@@ -6,10 +7,15 @@ import { DEFAULT_MISSION_VICTORY_RULES } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 import { MissionGeneratorService, type MissionGridSize } from '../../core/services/mission-generator.service';
 import { MissionService } from '../../core/services/mission.service';
+import {
+  MissionStoryAiService,
+  type MissionStoryTone,
+} from '../../core/services/mission-story-ai.service';
 import { ZoneMarkerComponent } from '../board/zone-marker/zone-marker.component';
 import { cycleConnectionState, edgeDelta, makeMissionDraft, type MissionDraft, type MissionEditorEdge } from './mission-editor-map';
 import { compressBoardBackgroundImage } from './mission-editor-image.util';
 import { MissionEditorJsonControlsComponent } from './mission-editor-json-controls.component';
+import { MissionBriefingModalComponent } from '../hud/mission-briefing-modal/mission-briefing-modal.component';
 
 type EditorTool = ZoneType | 'SPAWN' | 'CHEST' | 'OBJECTIVE' | 'SWITCH' | 'START' | 'GROUP' | 'UNGROUP';
 type ObjectiveColorMode = TacticalColor | 'RANDOM';
@@ -22,7 +28,7 @@ const isTacticalColor = (value: string): value is TacticalColor =>
 @Component({
   selector: 'app-mission-editor',
   standalone: true,
-  imports: [ZoneMarkerComponent, MissionEditorJsonControlsComponent],
+  imports: [ZoneMarkerComponent, MissionEditorJsonControlsComponent, MissionBriefingModalComponent],
   templateUrl: './mission-editor.component.html',
   styleUrl: './mission-editor.component.css',
 })
@@ -39,6 +45,9 @@ export class MissionEditorComponent implements OnInit {
   protected readonly selectedGroupZoneIds = signal<string[]>([]);
   protected readonly busy = signal(false);
   protected readonly backgroundBusy = signal(false);
+  protected readonly isGeneratingStory = signal(false);
+  protected readonly briefingPreviewOpen = signal(false);
+  protected readonly storyTone = signal<MissionStoryTone>('TENSE');
   protected readonly gridOverlayOpacity = signal(0.7);
   protected readonly doorColor = signal<TacticalColor>('RED');
   protected readonly spawnColor = signal<TacticalColor>('RED');
@@ -57,10 +66,23 @@ export class MissionEditorComponent implements OnInit {
     const zone = this.selectedObjectiveZone();
     return zone ? this.objectiveConfigFor(zone) : null;
   });
+  protected readonly briefingPreview = computed<MissionDefinition | null>(() => {
+    const mission = this.draft();
+    return mission
+      ? {
+          ...structuredClone(mission),
+          zones: structuredClone(mission.zones),
+          story: mission.story,
+          survivorCount: mission.survivorCount,
+          victoryRules: structuredClone(mission.victoryRules),
+        }
+      : null;
+  });
   protected readonly error = signal('');
   protected readonly statusMessage = signal('');
   private readonly generator = inject(MissionGeneratorService);
   private readonly missions = inject(MissionService);
+  private readonly storyAi = inject(MissionStoryAiService);
   protected readonly validationMessage = computed(() => {
     const draft = this.draft();
     if (!draft) return 'Prepara el mapa antes de guardar.';
@@ -202,6 +224,43 @@ export class MissionEditorComponent implements OnInit {
           ? { description: value }
           : { story: value },
     );
+  }
+
+  protected updateStoryTone(event: Event): void {
+    const tone = (event.target as HTMLSelectElement).value;
+    if (tone === 'TENSE' || tone === 'MILITARY' || tone === 'HORROR') {
+      this.storyTone.set(tone);
+    }
+  }
+
+  protected async generateStory(): Promise<void> {
+    const mission = this.draft();
+    if (!mission || this.isGeneratingStory()) return;
+
+    this.isGeneratingStory.set(true);
+    this.error.set('');
+    this.statusMessage.set('');
+    try {
+      const story = await firstValueFrom(
+        this.storyAi.generateMissionStory(structuredClone(mission), this.storyTone()),
+      );
+      this.updateDraft({ story });
+      this.statusMessage.set(
+        this.storyAi.usedLocalFallback()
+          ? 'Sin conexión con la IA: se creó una historia de respaldo local. Revísala antes de guardar.'
+          : 'Historia generada con IA. Revísala y edítala antes de guardar.',
+      );
+    } catch (error) {
+      this.error.set(
+        error instanceof Error ? error.message : 'No se pudo generar la historia de la misión.',
+      );
+    } finally {
+      this.isGeneratingStory.set(false);
+    }
+  }
+
+  protected showBriefingPreview(): void {
+    this.briefingPreviewOpen.set(true);
   }
 
   protected async loadBackgroundImage(event: Event): Promise<void> {

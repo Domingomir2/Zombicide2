@@ -21,12 +21,14 @@ export interface MissionBriefingData extends MissionMeta {
 export class MissionBriefingModalComponent {
   readonly open = input(false);
   readonly mission = input<MissionBriefingData | null>(null);
+  readonly preview = input(false);
   readonly closed = output<void>();
   protected readonly objectives = computed(() =>
     (this.mission()?.zones ?? [])
       .filter((zone) => zone.hasObjective || zone.objectiveConfig)
       .map((zone) => {
         const config = zone.objectiveConfig;
+        const collected = !this.preview() && !zone.hasObjective;
         const reward = config?.rewardWeaponId
           ? WEAPON_CATALOG.find((weapon) => weapon.id === config.rewardWeaponId)?.name
           : undefined;
@@ -36,11 +38,11 @@ export class MissionBriefingModalComponent {
           xpReward: config?.xpReward ?? 0,
           reward,
           required: config?.countsTowardVictory !== false,
-          collected: !zone.hasObjective,
+          collected,
           color: zone.objectiveColor ?? config?.color ?? 'RED',
           colorHidden:
             this.mission()?.victoryRules?.randomizeBlueAndGreenObjectives === true &&
-            zone.hasObjective,
+            !collected,
         };
       }),
   );
