@@ -110,11 +110,21 @@ export class AiDirectorService {
       ),
     );
 
-    const types = this.getSpawnTypes(this.state.dangerLevel());
+    const exhaustedTypesLogged = new Set<ZombieType>();
     let spawnedCount = 0;
     for (const room of roomsToSpawn.filter((entry) => entry.shouldSpawn)) {
+      const types = this.getSpawnTypes(this.state.dangerLevel());
       const type = types[Math.floor(Math.random() * types.length)];
-      if (!this.spawnZombieInZone(room.room.id, type)) break;
+      if (!type) break;
+      if (!this.spawnZombieInZone(room.room.id, type)) {
+        if (!exhaustedTypesLogged.has(type)) {
+          exhaustedTypesLogged.add(type);
+          this.state.addCombatLog(
+            `Límite de miniaturas alcanzado para ${this.getZombiePluralName(type)}; se omite esta aparición sin declarar derrota.`,
+          );
+        }
+        continue;
+      }
       spawnedCount += 1;
     }
 
@@ -233,7 +243,7 @@ export class AiDirectorService {
       );
       if (survivors.length === 1) {
         const survivor = survivors[0];
-        this.state.damageSurvivor(survivor.id, totalDamage);
+        this.state.damageSurvivor(survivor.id, totalDamage, sourceDescription);
         this.state.addCombatLog(
           `${sourceDescription}: ${survivor.name} recibe ${totalDamage} ${totalDamage === 1 ? 'herida' : 'heridas'}.`,
         );
@@ -245,7 +255,7 @@ export class AiDirectorService {
         );
         if (totalDamage >= combinedHealth) {
           for (const survivor of survivors) {
-            this.state.damageSurvivor(survivor.id, survivor.hp);
+            this.state.damageSurvivor(survivor.id, survivor.hp, sourceDescription);
           }
           this.state.addCombatLog(
             `${sourceDescription}: el daño derriba a todos los supervivientes de la zona.`,
@@ -331,10 +341,20 @@ export class AiDirectorService {
           unlockedColors[zone.spawnColor]),
       )
       .sort((first, second) => (first.spawnOrder ?? 99) - (second.spawnOrder ?? 99));
+    const exhaustedTypesLogged = new Set<ZombieType>();
     for (const spawnZone of spawnZones) {
       const types = this.getSpawnTypes(this.state.dangerLevel());
       const type = types[Math.floor(Math.random() * types.length)];
-      if (!this.spawnZombieInZone(spawnZone.id, type)) break;
+      if (!type) break;
+      if (!this.spawnZombieInZone(spawnZone.id, type)) {
+        if (!exhaustedTypesLogged.has(type)) {
+          exhaustedTypesLogged.add(type);
+          this.state.addCombatLog(
+            `Límite de miniaturas alcanzado para ${this.getZombiePluralName(type)}; se omite esta aparición sin declarar derrota.`,
+          );
+        }
+        continue;
+      }
       this.state.addCombatLog(
         `Aparición en ${spawnZone.id.replace('z-', '')}: ${this.getZombieName(type)}.`,
       );

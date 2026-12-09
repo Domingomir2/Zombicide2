@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { LobbyComponent } from './features/lobby/lobby.component';
 import { BoardComponent } from './features/board/board.component';
 import { GameHeaderComponent } from './features/hud/game-header/game-header.component';
@@ -6,6 +6,10 @@ import { TeamPanelComponent } from './features/hud/team-panel/team-panel.compone
 import { ActiveSurvivorPanelComponent } from './features/hud/active-panel/active-survivor-panel.component';
 import { CombatLogModalComponent } from './features/hud/combat-log-modal/combat-log-modal.component';
 import { GameModalsComponent } from './features/hud/game-modals/game-modals.component';
+import {
+  MissionBriefingModalComponent,
+  type MissionBriefingData,
+} from './features/hud/mission-briefing-modal/mission-briefing-modal.component';
 import { GameStateService } from './core/services/game-state.service';
 import { SupabaseSyncService } from './core/services/supabase-sync.service';
 
@@ -20,6 +24,7 @@ import { SupabaseSyncService } from './core/services/supabase-sync.service';
     ActiveSurvivorPanelComponent,
     CombatLogModalComponent,
     GameModalsComponent,
+    MissionBriefingModalComponent,
   ],
   styleUrls: ['./app.css', './app-footer.css'],
   templateUrl: './app.html',
@@ -31,6 +36,18 @@ export class App {
   readonly boardZoom = signal(100);
   readonly lobbyOpen = signal(true);
   readonly fullLogModalOpen = signal(false);
+  readonly missionBriefingOpen = signal(false);
+  readonly missionBriefing = computed<MissionBriefingData | null>(() => {
+    const meta = this.state.missionMeta();
+    return meta
+      ? {
+          ...meta,
+          zones: this.state.zones(),
+          activeSurvivorCount: this.state.survivors().filter((survivor) => survivor.hp > 0).length,
+          activeSurvivorLabel: 'Vivos / activos',
+        }
+      : null;
+  });
 
   constructor() {
     effect(() => {
@@ -64,5 +81,9 @@ export class App {
 
   openFullLogModal(): void {
     this.fullLogModalOpen.set(true);
+  }
+
+  openMissionBriefing(): void {
+    this.missionBriefingOpen.set(true);
   }
 }

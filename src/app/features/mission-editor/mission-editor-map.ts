@@ -70,6 +70,7 @@ export const makeMissionDraft = (
     missionKey: source?.missionKey ?? '',
     name: source?.name ?? '',
     description: source?.description ?? '',
+    story: source?.story ?? '',
     objective: source?.objective ?? 'Objetivo + salida',
     difficulty: source?.difficulty ?? 'YELLOW',
     victoryRules: source?.victoryRules ?? structuredClone(DEFAULT_MISSION_VICTORY_RULES),

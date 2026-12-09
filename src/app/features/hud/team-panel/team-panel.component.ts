@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import type { DangerLevel } from '../../../core/models/game.models';
 import type { Survivor } from '../../../core/models/entity.models';
 import { GameStateService } from '../../../core/services/game-state.service';
@@ -7,6 +7,7 @@ import { SupabaseSyncService } from '../../../core/services/supabase-sync.servic
 @Component({
   selector: 'app-team-panel',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './team-panel.component.html',
   styleUrl: './team-panel.component.css',
 })
@@ -63,5 +64,32 @@ export class TeamPanelComponent {
   protected selectSurvivor(survivorId: string): void {
     if (this.state.survivorNeedingLevelUp()) return;
     this.state.activateSurvivor(survivorId);
+  }
+
+  protected turnOrderPosition(survivorId: string): number {
+    return this.state.turnOrder().indexOf(survivorId) + 1;
+  }
+
+  protected canMoveTurnOrder(survivorId: string, direction: 'UP' | 'DOWN'): boolean {
+    const order = this.state.turnOrder();
+    const index = order.indexOf(survivorId);
+    const neighborId = order[index + (direction === 'UP' ? -1 : 1)];
+    const survivor = this.state.survivors().find((candidate) => candidate.id === survivorId);
+    const neighbor = this.state.survivors().find((candidate) => candidate.id === neighborId);
+    return this.state.phase() === 'PLAYERS' &&
+      survivor !== undefined &&
+      neighbor !== undefined &&
+      survivor.hp > 0 &&
+      neighbor.hp > 0 &&
+      survivor.hasEndedTurn !== true &&
+      neighbor.hasEndedTurn !== true;
+  }
+
+  protected moveTurnOrder(survivorId: string, direction: 'UP' | 'DOWN'): void {
+    this.state.moveSurvivorTurnOrder(survivorId, direction);
+  }
+
+  protected deferActiveTurn(): void {
+    this.state.deferActiveSurvivorTurn();
   }
 }

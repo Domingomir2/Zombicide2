@@ -35,6 +35,7 @@ Estructura recomendada dentro de `src/app/`:
   * `game-state.service.ts`: Mantiene los Signals locales sincronizados con la nube. Cada vez que el jugador local ejecuta una acción, invoca una función RPC y aumenta `version` de forma atómica.
     * `mission-generator.service.ts`: Generador procedural y normalizador de misiones (`generateRandomMission`, `hydrateMapMarkers`) que construye tableros ortogonales conectados (**`3×3`, `6×6`, `8×8` o `9×9`**), asigna automáticamente el orden secuencial de aparición (`spawnOrder`: `1, 2, 3...`), distribuye cofres de búsqueda (`hasSearchChest: true, isChestSearched: false`) en habitaciones clave y ubica objetivos y zona de salida garantizando siempre un camino válido mediante BFS.
     * `mission.service.ts`: Gestiona el catálogo unificado de misiones combinando las **misiones predefinidas estáticas** (disponibles siempre en modo local y sembradas automáticamente en la nube para usuarios nuevos) con las **misiones personalizadas del usuario** (`user_missions` en Supabase / `localStorage`), validando mapas mediante `MissionGeneratorService`.
+    * `mission-story-ai.service.ts`: Servicio Angular (`HttpClient`) que extrae el contexto narrativo de la misión (título, descripción corta y nombres de los objetivos) y genera una historia de 3–4 párrafos en español conectando directamente desde el navegador con la API gratuita de **Google Gemini (`gemini-3.5-flash-lite`)** mediante una clave opcional guardada en `localStorage` (`dead_sector_gemini_api_key`, nunca expuesta en el repositorio), con respaldo narrativo local variado y notificación visible del proveedor utilizado.
 * `features/mission-editor/`: Herramienta visual (`MissionEditorComponent`) que reutiliza la cuadrícula de tablero y `MissionGeneratorService` para crear, editar, validar y guardar misiones personalizadas (prohibiendo la edición directa de misiones predefinidas, aunque permitiendo clonarlas como base).
   * `supabase-sync.service.ts`: Servicio Angular basado en `@supabase/supabase-js` encargado de:
     1. Crear partidas y unirse por código de sala mediante RPC.
@@ -203,8 +204,14 @@ Estructura recomendada dentro de `src/app/`:
     4. **Corredores (`RUNNER`)**.
   * **Aislamiento de Zona en Combate (Sin desbordamiento entre zonas):** Todos los impactos generados en una acción de ataque se aplican **exclusivamente** a los objetivos situados dentro de la `targetZoneId` seleccionada. Si los impactos superan los objetivos válidos en esa zona, **los impactos sobrantes se pierden** y nunca afectan a otras casillas.
 
-1. **Fase de Jugadores:** Se activan los supervivientes en el orden que el jugador elija.
-   * *Acciones disponibles:* Moverse (coste `1 + zombis en zona`), Buscar (solo en edificios sin zombis, 1 vez por turno), Abrir Puerta (genera ruido y revela zombis dentro del edificio), Combate Cuerpo a Cuerpo, Combate a Distancia, Reorganizar Inventario, Hacer Ruido, Interactuar con Objetivo.
+1. **Fase de Jugadores (Orden Configurable y Avance Automático de Turno):**
+   * **Orden de Activación Configurable (`turnOrder`):** En el panel lateral **01 EQUIPO**, el jugador puede reordenar libremente el orden de activación de los supervivientes mediante botones de subir/bajar (`↑` / `↓`) o arrastrar y soltar (*drag & drop*), tanto al inicio de la ronda como entre turnos individuales (manteniendo fijos a los que ya finalizaron su turno).
+   * **Estado de Turno por Superviviente (`hasEndedTurn`):** Cada superviviente posee un indicador de turno completado en la ronda actual (`hasEndedTurn: boolean`, reiniciado a `false` al comenzar cada nueva Fase de Jugadores).
+   * **Botón "Fin del Turno" del Superviviente:** En el panel **02 ACTIVO**, el jugador dispone del botón **"Fin del Turno"** para dar por finalizada manualmente la activación del superviviente actual aunque aún le queden acciones sobrantes.
+   * **Paso Automático al Siguiente Superviviente:** Cuando el superviviente activo **agota todas sus acciones disponibles y bonificaciones gratuitas utilizables** (o cuando no tiene ninguna acción efectuable restante, o al pulsar **"Fin del Turno"**), se marca `hasEndedTurn = true` y el foco (`activeSurvivorId`) salta automáticamente al **siguiente superviviente vivo en el orden configurado** que aún tenga `!hasEndedTurn`.
+   * **Habilitación de la Fase de Zombis:** El botón **"Activar Fase de Zombis"** permanece **deshabilitado** mientras quede algún superviviente vivo con `!hasEndedTurn` y acciones disponibles. Únicamente cuando **todos los supervivientes vivos hayan completado su turno** (por agotar acciones o pulsar *"Fin del Turno"*), se habilita y destaca el botón **"Activar Fase de Zombis"**.
+   * *Acciones disponibles:* Moverse (coste `1 + zombis en zona`), Buscar (solo en cofres cerrados sin zombis), Abrir Puerta, Combate Cuerpo a Cuerpo, Combate a Distancia, Reorganizar Inventario, Hacer Ruido, Interactuar con Objetivo / Interruptor, Fin del Turno.
+
 2. **Fase de Zombis:**
    * **Cálculo de Ruido Total por Zona:** El nivel de ruido efectivo de cualquier casilla es la suma de sus fichas de ruido acumuladas más **1 punto de ruido por cada superviviente vivo presente en esa casilla** (`totalNoise(zone) = zone.noiseTokens + aliveSurvivorsInZone.length`).
    * **Activación:** Todos los zombis realizan primero su **1.ª Activación** (atacan si comparten zona con un superviviente, o se mueven 1 zona ortogonal hacia el superviviente visible con más ruido o, si no ven a ninguno, hacia la zona del tablero con mayor `totalNoise`). A continuación, **únicamente los zombis de tipo `RUNNER` (Corredor)** realizan una **2.ª Activación individual** (volviendo a evaluar si atacan en su nueva zona o se mueven 1 zona más), sin arrastrar ni reactivar a otros zombis (`WALKER`, `FATTY`, `ABOMINATION`) que compartan casilla con ellos. *Nota: Si un grupo de zombis tiene dos caminos iguales, se dividen.*
@@ -608,6 +615,7 @@ export interface Survivor {
   unlockedSkills: Skill[];
   pendingLevelUpTier: DangerLevel | null;
   stats: SurvivorMatchStats;
+  hasEndedTurn?: boolean; // true cuando el superviviente ha finalizado su turno en la ronda actual
 }
 
 export interface SurvivorMatchStats {
@@ -685,7 +693,8 @@ export interface MissionDefinition {
   id: string;
   missionKey: string;
   name: string;
-  description: string;
+  description: string; // Resumen corto
+  story?: string;      // Historia narrativa completa / briefing táctico de la misión
   isPredefined: boolean;
   ownerEmail?: string;
   survivorCount: number;
@@ -766,7 +775,6 @@ export interface Zone {
   }[];
 }
 
-// Añadir en GameSnapshot:
 export interface GameSnapshot {
   survivors: Survivor[];
   zombies: Zombie[];
@@ -775,6 +783,13 @@ export interface GameSnapshot {
   combatLog: string[];
   actionDescription: string;
   boardBackgroundImage?: string;
+  missionMeta?: {
+    name: string;
+    description: string;
+    story?: string;
+    survivorCount: number;
+    victoryRules?: MissionVictoryRules;
+  };
   unlockedColors: {
     BLUE: boolean;
     GREEN: boolean;
@@ -803,6 +818,8 @@ export interface PersistedGameState extends GameSnapshot {
   currentPhase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';
   turnNumber: number;
   activeSurvivorId: string;
+  turnOrder?: string[]; // Array ordenado de survivorIds para la secuencia de activación
+  defeatReason?: string;
 }
 
 export interface PendingDamageAssignment {
@@ -873,7 +890,10 @@ export interface SupabaseGameRow {
 * **Objetivo:** Añadir pantalla de inicio, selector de misiones (JSON estáticos) y guardado automático en `localStorage`.
 * **Mecánica:**
   * **Victoria:** Recoger todos los objetivos y llevar a todos los supervivientes vivos a la zona `EXIT`.
-  * **Derrota:** Muere cualquier superviviente (regla clásica hardcore) o se agotan las miniaturas de un tipo de zombi (activación extra).
+  * **Derrota y Motivo Explícito (`defeatReason`):**
+    * La derrota (`currentPhase = 'DEFEAT'`) se declara **únicamente** cuando muere cualquier superviviente (`survivors().some(s => s.hp <= 0)`).
+    * **Sin derrota por falta de miniaturas:** Si durante el Spawn se alcanza el límite de figuras de un tipo de zombi, **no se declara derrota**; en su lugar, siguiendo las reglas oficiales de Zombicide, todos los zombis de ese tipo presentes en el tablero reciben una **activación extra inmediata** (y se registra en el `combatLog`).
+    * **Registro Obligatorio de Causa de Derrota:** Siempre que `currentPhase` cambie a `'DEFEAT'`, guardar en el estado (`defeatReason`) y registrar en el `combatLog` el motivo exacto (ej. *"Derrota: [Nombre del Superviviente] ha caído en combate en [Zona]"*), mostrándolo en la pantalla de resumen final.
   * **Pantalla de Resumen Final y Estadísticas por Superviviente:** Al alcanzar `VICTORY` o `DEFEAT`, antes del botón **"Volver al Menú Principal"**, mostrar un panel resumen de la misión con:
   * **Datos globales:** Resultado (*Misión Completada* / *Equipo Caído*), turnos totales jugados y total de zombis eliminados por el equipo.
   * **Tabla / Tarjetas por Superviviente:** Mostrar para cada integrante del equipo su estado final (*Vivo* / *Caído*), nivel alcanzado (*Azul / Amarillo / Naranja / Rojo*), **Zombis Eliminados** (con desglose opcional por tipo), **XP Ganada**, **Turnos Sobrevividos** y **Daño Recibido**, destacando al **MVP de la partida** (mayor número de bajas o XP).
@@ -942,6 +962,45 @@ export interface SupabaseGameRow {
       * **Resolución en `GameStateService`:**
         * Al iniciar partida con `randomizeBlueAndGreenObjectives = true`, asignar aleatoriamente `'BLUE'` a 1 objetivo rojo y `'GREEN'` a otro objetivo rojo (manteniendo todos visualmente como ficha roja boca abajo hasta recogerlos).
         * Al interactuar con un objetivo, sumar su `xpReward` configurable, entregar su `rewardWeaponId` al inventario del superviviente (con reorganización gratuita si está lleno), desbloquear `unlockedColors.BLUE` / `GREEN` si correspondía, mostrar en el `combatLog` el objeto encontrado y evaluar `MissionVictoryRules` para declarar `VICTORY`.
+  14. **Modal de Detalle / Briefing de Misión (`MissionBriefingModalComponent`):**
+      * **Componente Reutilizable (`features/hud/mission-briefing-modal/`):** Crear un componente standalone (< 200 líneas) que reciba la información de la misión actual (`name`, `description`, `story`, `survivorCount`, lista de objetivos del mapa con sus nombres narrativos/recompensas y `victoryRules`) y el progreso actual si está en partida (objetivos recogidos vs. pendientes).
+      * **Contenido del Modal:** Muestra el título de la misión, el trasfondo/historia narrativa (`story` o `description`), el número de supervivientes desplegados (`survivorCount`), el listado detallado de **Objetivos a cumplir** (indicando cuáles son obligatorios y si hay objetivos Azul/Verde ocultos) y las **Condiciones de Victoria** (ej. *"Recoger todos los objetivos obligatorios"* y *"Alcanzar la zona de Salida (EXIT) con todos los supervivientes"*).
+      * **Accesible desde Lobby y Partida:**
+        1. En `LobbyComponent`: Añadir el botón **"📖 Ver Detalle de Misión"** junto al desplegable de selección de misión (y dentro de la sala de espera antes de empezar).
+        2. En `GameHeaderComponent` / HUD: Añadir el botón **"📖 Misión"** en la barra superior para consultar los objetivos e historia en cualquier momento de la partida.
+  15. **Generador de Historia de Misión con IA Gratuita (`MissionStoryAiService` & `MissionEditorComponent`):**
+      * **Construcción Narrativa del Prompt (`buildStoryPrompt` — Sin spoilers técnicos del mapa):** Antes de llamar a la IA, extraer **únicamente los elementos narrativos** de la misión (omitiendo por completo detalles técnicos de tablero como coordenadas, cantidad de puertas, interruptores, cofres o zonas de aparición para no arruinar la exploración):
+        1. **Título (`name`)** y **Descripción corta (`description`)** de la misión.
+        2. **Nombres de los objetivos narrativos** (`objectiveConfig.label`, ej. *"Vial de Suero"*, *"Saco de Arroz"*, *"Provisiones Médicas"*) y mención ambiental si otorgan algún equipo especial.
+        3. **Tono seleccionado** (*Supervivencia Tensa*, *Rescate Militar* o *Horror Postapocalíptico*).
+        * **Instrucción de extensión y estilo:** Solicitar explícitamente a la IA un relato inmersivo y detallado de **3 a 4 párrafos bien desarrollados (aprox. 180–260 palabras)** en español, estructurado con ambientación del brote, motivo por el que esos objetivos son vitales para la supervivencia del grupo y el peligro creciente de la horda, **prohibiendo** enumerar reglas de juego, puertas, casillas o ubicaciones exactas. Actualizar también el generador offline de respaldo con plantillas ricas de 3 párrafos basadas solo en el título, descripción y nombres de objetivos.
+      * **Integración con Google Gemini Free Tier (`MissionStoryAiService`):**
+        * Leer la clave API desde `localStorage.getItem('dead_sector_gemini_api_key')` (o `environment.geminiApiKey` si se define localmente sin subirla a Git).
+        * Realizar un `POST` directo a `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent` con `temperature: 0.9` para generar relatos únicos de 3–4 párrafos en cada pulsación; enviar la API Key en el encabezado `x-goog-api-key`, no en la URL.
+        * Si no hay API Key configurada o ocurre un error de red/cuota, activar un **generador narrativo local con múltiples plantillas aleatorias** y devolver tanto el texto como el origen (`'GEMINI' | 'LOCAL_FALLBACK'`) y el motivo del error si lo hubo.
+      * **UI, Configuración de Clave y Vista Previa en `MissionEditorComponent`:**
+        * Junto al área de texto **"Historia / Trasfondo"**, añadir selector de tono (*Supervivencia Tensa*, *Rescate Militar*, *Horror Postapocalíptico*), botón **"✨ Generar Historia con IA"**, botón **"🔑 API Key IA"** (popover/modal pequeño para pegar y guardar la clave gratuita de Google AI Studio en `localStorage`) y botón **"👁️ Vista Previa de Briefing"**.
+        * Mostrar debajo del campo un indicador transparente indicando si el texto fue redactado por **IA Gemini** o por el **Generador Local** (mostrando el aviso de error HTTP en caso de fallo).
+  16. **Orden de Turnos de Supervivientes, Avance Automático y Control de Fase de Zombis (`GameStateService` & HUD):**
+      * **Reordenación en Panel 01 EQUIPO:** Añadir controles `↑` / `↓` (o drag & drop) en las tarjetas de supervivientes del panel **01 EQUIPO** para cambiar su posición en `turnOrder()` en cualquier momento de la Fase de Jugadores.
+      * **Detección de Fin de Turno Individual (`hasEndedTurn`):**
+        * Añadir botón **"Fin del Turno"** en el panel **02 ACTIVO** (junto a las acciones del superviviente).
+        * Evaluar tras cada acción (`move`, `attack`, `search`, `openDoor`, `trade`, `reorganize`, `makeNoise`, `interactObjective`): si el superviviente activo tiene `actionsLeft === 0` y no posee ninguna acción gratuita utilizable (o ninguna acción posible válida en su posición), marcar automáticamente `hasEndedTurn = true` y activar al siguiente superviviente pendiente según `turnOrder()`.
+      * **Bloqueo/Habilitación de "Activar Fase de Zombis":** Crear un `computed` `allSurvivorsFinished` en `GameStateService` (`survivors().filter(s => s.hp > 0).every(s => s.hasEndedTurn)`). Deshabilitar el botón **"Activar Fase de Zombis"** hasta que `allSurvivorsFinished()` sea `true` (mostrando en su tooltip cuántos supervivientes faltan por actuar).
+      * **Sincronización y Feedback en Multijugador:**
+        * **Reordenación en Sala (`turnOrder`):** Cualquier jugador puede reordenar supervivientes pendientes que controle (o el creador de la sala puede reordenar la secuencia completa), sincronizando `turnOrder` inmediatamente mediante `update_game_state` para que todos los navegadores vean el mismo orden `#1, #2...`.
+        * **Aviso de Cambio de Turno en Tiempo Real:** Cuando el avance automático selecciona como `activeSurvivorId` a un superviviente controlado por otro jugador conectado, mostrar en la cabecera/banner del HUD el nombre del jugador propietario (*"Turno de [NombreJugador] con [NombreSuperviviente]"*) y deshabilitar los controles de acción locales. Si el turno automático pasa a un superviviente controlado por el jugador local, mostrar un destello/aviso breve (*"¡Tu turno con [NombreSuperviviente]!"*) y habilitar sus controles de inmediato.
+        * **Activación de Fase de Zombis en Cooperativo:** Una vez que `allSurvivorsFinished()` sea `true`, cualquier jugador conectado puede pulsar **"Activar Fase de Zombis"** (bloqueando el botón durante la ejecución asíncrona para evitar doble disparo simultáneo).
+      * **Posponer / Ceder Turno Temporalmente (`deferSurvivorTurn`):**
+        * En el **Panel 01 EQUIPO**, añadir un botón compacto **"⏭️ Posponer / Ceder turno"** (visible cuando haya 2 o más supervivientes vivos con `!hasEndedTurn`).
+        * A diferencia de *"Fin del Turno"*, esta acción **no marca `hasEndedTurn = true`** ni gasta acciones: simplemente desplaza al superviviente activo al final de la cola de pendientes en `turnOrder` (o activa directamente el siguiente superviviente pendiente con `!hasEndedTurn`), sincronizando el cambio con Supabase para que el equipo pueda actuar con otros personajes si un compañero se ausenta unos segundos y retomarlo más tarde en esa misma ronda.
+
+
+
+
+
+
+
 
 ---
 

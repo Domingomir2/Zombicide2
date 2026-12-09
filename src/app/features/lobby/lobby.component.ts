@@ -1,20 +1,34 @@
 import { Component, computed, inject, OnInit, output, signal } from '@angular/core';
 import type { Survivor } from '../../core/models/entity.models';
+import type { Mission } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 import { GameStateService } from '../../core/services/game-state.service';
 import { MissionGeneratorService } from '../../core/services/mission-generator.service';
 import { MissionService } from '../../core/services/mission.service';
 import { SupabaseSyncService } from '../../core/services/supabase-sync.service';
 import { MissionEditorComponent } from '../mission-editor/mission-editor.component';
+import {
+  MissionBriefingModalComponent,
+  type MissionBriefingData,
+} from '../hud/mission-briefing-modal/mission-briefing-modal.component';
 import { LobbyLeaderboardComponent } from './lobby-leaderboard/lobby-leaderboard.component';
 import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor-card.component';
 
 @Component({
   selector: 'app-lobby',
   standalone: true,
-  imports: [LobbyLeaderboardComponent, LobbySurvivorCardComponent, MissionEditorComponent],
+  imports: [
+    LobbyLeaderboardComponent,
+    LobbySurvivorCardComponent,
+    MissionEditorComponent,
+    MissionBriefingModalComponent,
+  ],
   templateUrl: './lobby.component.html',
-  styleUrl: './lobby.component.css',
+  styleUrls: [
+    './lobby.component.css',
+    './lobby-missions.css',
+    './lobby-room.css',
+  ],
 })
 export class LobbyComponent implements OnInit {
   protected readonly state = inject(GameStateService);
@@ -27,6 +41,8 @@ export class LobbyComponent implements OnInit {
   protected readonly showMissionEditor = signal(false);
   protected readonly editingMission = signal<MissionDefinition | null>(null);
   protected readonly selectedMissionId = signal('sector-4');
+  protected readonly missionBriefingOpen = signal(false);
+  private readonly proceduralMission = signal<Mission | null>(null);
   protected readonly roomCodeInput = signal('');
   protected readonly email = signal('');
   protected readonly password = signal('');
@@ -39,6 +55,33 @@ export class LobbyComponent implements OnInit {
     () => new Set(this.sync.players().flatMap((player) => player.controlledSurvivorIds)),
   );
   protected readonly claimedSurvivorCount = computed(() => this.claimedSurvivorIds().size);
+  protected readonly missionBriefing = computed<MissionBriefingData | null>(() => {
+    if (this.sync.isInSession() && this.state.mission()) {
+      const meta = this.state.missionMeta();
+      if (!meta) return null;
+      return {
+        ...meta,
+        zones: this.state.zones(),
+        activeSurvivorCount: this.claimedSurvivorCount(),
+        activeSurvivorLabel: 'Asignados ahora',
+      };
+    }
+    if (this.selectedMissionId() === 'procedural-mission') {
+      const mission = this.proceduralMission();
+      if (!mission) return null;
+      return {
+        id: mission.id,
+        name: mission.name,
+        description: mission.description,
+        story: mission.story,
+        survivorCount: mission.survivorCount ?? 2,
+        victoryRules: mission.victoryRules,
+        zones: mission.zones ?? [],
+      };
+    }
+    const mission = this.selectedMission();
+    return { ...mission, zones: mission.zones };
+  });
   protected readonly missionSurvivorLimit = computed(
     () => this.state.mission()?.survivorCount ?? 2,
   );
@@ -196,7 +239,15 @@ export class LobbyComponent implements OnInit {
   }
 
   protected updateMission(event: Event): void {
-    this.selectedMissionId.set((event.target as HTMLSelectElement).value);
+    const missionId = (event.target as HTMLSelectElement).value;
+    this.selectedMissionId.set(missionId);
+    this.proceduralMission.set(
+      missionId === 'procedural-mission' ? this.generateProceduralMission() : null,
+    );
+  }
+
+  protected showMissionBriefing(): void {
+    this.missionBriefingOpen.set(true);
   }
 
   protected missionSurvivorSummary(mission: MissionDefinition): string {
@@ -483,14 +534,20 @@ export class LobbyComponent implements OnInit {
 
   private selectedMissionForStart() {
     if (this.selectedMissionId() === 'procedural-mission') {
-      return this.missionGenerator.generateMission({
-        gridSize: 6,
-        spawnCount: 4,
-        objectiveCount: 3,
-        survivorCount: 2,
-      });
+      return this.proceduralMission() ?? this.generateProceduralMission();
     }
     return this.missionService.toGameMission(this.selectedMission());
+  }
+
+  private generateProceduralMission(): Mission {
+    const mission = this.missionGenerator.generateMission({
+      gridSize: 6,
+      spawnCount: 4,
+      objectiveCount: 3,
+      survivorCount: 2,
+    });
+    this.proceduralMission.set(mission);
+    return mission;
   }
 
   private readonly defaultMission: MissionDefinition = {

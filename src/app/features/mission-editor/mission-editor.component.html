@@ -19,6 +19,79 @@
       <label>Descripción
         <textarea maxlength="280" [value]="mission.description" (input)="updateText($event, 'description')" placeholder="Objetivo de la operación"></textarea>
       </label>
+      <div class="story-field">
+        <span id="mission-story-label" class="story-field-title">Historia / Trasfondo</span>
+        <div class="story-generation-controls">
+          <label>Tono
+            <select [value]="storyTone()" [disabled]="isGeneratingStory()" (change)="updateStoryTone($event)">
+              <option value="TENSE">Tenso</option>
+              <option value="MILITARY">Militar</option>
+              <option value="HORROR">Horror</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            class="generate-story-button"
+            [disabled]="isGeneratingStory() || busy()"
+            [attr.aria-busy]="isGeneratingStory()"
+            (click)="generateStory()"
+          >
+            {{ isGeneratingStory() ? 'Redactando briefing…' : '✨ Generar Historia con IA' }}
+          </button>
+          <button
+            type="button"
+            class="generate-story-button"
+            [attr.aria-expanded]="apiKeySettingsOpen()"
+            (click)="toggleApiKeySettings()"
+          >
+            🔑 API Key IA
+          </button>
+          <button type="button" class="generate-story-button" (click)="showBriefingPreview()">
+            👁️ Vista Previa de Briefing
+          </button>
+        </div>
+        @if (apiKeySettingsOpen()) {
+          <div class="api-key-settings">
+            <label>Clave API de Gemini
+              <input
+                type="password"
+                autocomplete="new-password"
+                [value]="geminiApiKeyInput()"
+                (input)="updateGeminiApiKey($event)"
+                placeholder="Pega aquí tu clave de Google AI Studio"
+              />
+            </label>
+            <div class="api-key-actions">
+              <button
+                type="button"
+                class="generate-story-button"
+                [disabled]="!geminiApiKeyInput().trim()"
+                (click)="saveGeminiApiKey()"
+              >
+                Guardar clave
+              </button>
+              <button type="button" class="generate-story-button" (click)="closeApiKeySettings()">
+                Cancelar
+              </button>
+            </div>
+            <p class="api-key-help">
+              Se guarda en este navegador y se envía directamente desde el cliente; no puede mantenerse secreta en una app web.
+              Usa una clave dedicada con restricciones de API y sitio. No se guarda en el repositorio.
+            </p>
+          </div>
+        }
+        <textarea aria-labelledby="mission-story-label" maxlength="4000" [value]="mission.story ?? ''" (input)="updateText($event, 'story')" placeholder="Contexto narrativo y briefing táctico"></textarea>
+        @if (storyGenerationNotice()) {
+          <p
+            class="story-generation-notice"
+            [class.local-generation]="storyGenerationSource() === 'LOCAL'"
+            role="status"
+            aria-live="polite"
+          >
+            {{ storyGenerationNotice() }}
+          </p>
+        }
+      </div>
       <label>Cuadrícula
         <select [value]="mission.gridSize" (change)="updateGridSize($event)">
           <option value="3">3 × 3</option><option value="6">6 × 6</option><option value="8">8 × 8</option>
@@ -233,3 +306,9 @@
     </footer>
   }
 </section>
+<app-mission-briefing-modal
+  [open]="briefingPreviewOpen()"
+  [mission]="briefingPreview()"
+  [preview]="true"
+  (closed)="briefingPreviewOpen.set(false)"
+/>

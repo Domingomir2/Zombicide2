@@ -154,6 +154,7 @@ export class CombatService {
     }
 
     this.state.cancelTargeting();
+    this.state.completeSurvivorAction(survivor.id);
     const uniqueTargetNames = [...new Set(targetNames)];
     return {
       roll,
@@ -218,8 +219,13 @@ export class CombatService {
       if (survivor) {
         targetId ??= survivor.id;
         targetNames.push(survivor.name);
-        this.state.damageSurvivor(survivor.id);
+        this.state.damageSurvivor(
+          survivor.id,
+          1,
+          `fuego amigo de ${this.state.activeSurvivor().name} en la zona ${targetZoneId.replace('z-', '')}`,
+        );
         damageDealt += 1;
+        if (this.state.status() === 'DEFEAT') break;
         continue;
       }
 

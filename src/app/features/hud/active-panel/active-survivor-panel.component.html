@@ -70,11 +70,19 @@
     @if (state.nearbySurvivor(); as partner) {
       <button class="action-button trade" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null" (click)="tradeRequested.emit()">Intercambiar con {{ partner.name }}</button>
     }
-    <button class="action-button undo" type="button" [disabled]="!state.canControlActiveSurvivor() || state.phase() !== 'PLAYERS' || state.actionHistory().length === 0" [attr.title]="state.nextUndoAction() ? 'Deshacer: ' + state.nextUndoAction() : 'No hay acciones para deshacer'" (click)="state.undoLastAction()">Deshacer</button>
+    <button class="action-button undo" type="button" [disabled]="!state.canUndoLastAction() || state.phase() !== 'PLAYERS'" [attr.title]="state.nextUndoAction() ? 'Deshacer: ' + state.nextUndoAction() : 'No hay acciones para deshacer'" (click)="state.undoLastAction()">Deshacer</button>
+    <button class="action-button end-turn" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().hasEndedTurn === true || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null || state.pendingFoundItem() !== null || state.isFreeInventoryReorg() || state.targetingMode() !== null || state.pendingDamage() !== null" (click)="endTurn()">Fin del Turno</button>
   </div>
 
   <button class="reset-button" type="button" (click)="resetToMenu()">Salir al menú</button>
-  <button class="zombie-phase-button" type="button" [disabled]="aiDirector.isRunning() || state.phase() !== 'PLAYERS' || !state.canControlActiveSurvivor()" (click)="executeZombiePhase()">
-    {{ aiDirector.isRunning() ? 'Dirección activa...' : 'Activar fase de zombis' }}
+  <button
+    class="zombie-phase-button"
+    [class.ready]="state.allSurvivorsFinished()"
+    type="button"
+    [disabled]="aiDirector.isRunning() || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || !state.allSurvivorsFinished()"
+    [attr.title]="zombiePhaseHint()"
+    (click)="executeZombiePhase()"
+  >
+    {{ aiDirector.isRunning() ? 'Dirección activa...' : 'Activar Fase de Zombis' }}
   </button>
 </aside>

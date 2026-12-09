@@ -85,7 +85,11 @@
   <section class="result-overlay" [class.defeat]="state.status() === 'DEFEAT'">
     <span>Operación terminada</span>
     <h2>{{ state.status() === 'VICTORY' ? 'MISIÓN COMPLETADA' : 'EQUIPO CAÍDO' }}</h2>
-    <p>{{ state.status() === 'VICTORY' ? 'El objetivo fue recuperado y el equipo alcanzó la salida.' : 'La misión ha sido declarada pérdida.' }}</p>
+    @if (state.status() === 'DEFEAT') {
+      <p>{{ state.defeatReason() ?? 'Derrota: al menos un superviviente ha caído en combate.' }}</p>
+    } @else {
+      <p>El objetivo fue recuperado y el equipo alcanzó la salida.</p>
+    }
     <section class="mission-summary" aria-label="Resumen final de la misión">
       <div class="mission-summary-totals">
         <div><span>Turnos totales</span><strong>{{ state.turn() }}</strong></div>

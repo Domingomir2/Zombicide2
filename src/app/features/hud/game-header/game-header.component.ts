@@ -1,4 +1,4 @@
-import { Component, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, output, signal } from '@angular/core';
 import { SupabaseSyncService } from '../../../core/services/supabase-sync.service';
 import { GameStateService } from '../../../core/services/game-state.service';
 import type { DangerLevel } from '../../../core/models/game.models';
@@ -6,13 +6,69 @@ import type { DangerLevel } from '../../../core/models/game.models';
 @Component({
   selector: 'app-game-header',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './game-header.component.html',
   styleUrl: './game-header.component.css',
 })
 export class GameHeaderComponent {
   readonly state = inject(GameStateService);
   readonly supabaseSync = inject(SupabaseSyncService);
+  readonly turnNotice = signal('');
   readonly lobbyRequested = output<void>();
+  readonly missionRequested = output<void>();
+  private lastActiveSurvivorId = this.state.activeSurvivorId();
+
+  constructor() {
+    effect((onCleanup) => {
+      const phase = this.state.phase();
+      const isInSession = this.supabaseSync.isInSession();
+      const activeSurvivorId = this.state.activeSurvivorId();
+      if (phase !== 'PLAYERS' || !isInSession) {
+        this.lastActiveSurvivorId = activeSurvivorId;
+        this.turnNotice.set('');
+        return;
+      }
+      if (activeSurvivorId === this.lastActiveSurvivorId) return;
+
+      const previousSurvivorId = this.lastActiveSurvivorId;
+      this.lastActiveSurvivorId = activeSurvivorId;
+      const previousSurvivor = this.state.survivors().find(
+        (survivor) => survivor.id === previousSurvivorId,
+      );
+      const activeSurvivor = this.state.survivors().find(
+        (survivor) => survivor.id === activeSurvivorId,
+      );
+      const previousTurnWasDeferred = previousSurvivor &&
+        this.state.combatLog().at(-1)?.message ===
+          `${previousSurvivor.name} pospone su activación.`;
+      if (
+        (!previousSurvivor?.hasEndedTurn && !previousTurnWasDeferred) ||
+        !activeSurvivor
+      ) {
+        this.turnNotice.set('');
+        return;
+      }
+
+      if (!this.state.canControlSurvivor(activeSurvivorId)) {
+        this.turnNotice.set('');
+        return;
+      }
+
+      this.turnNotice.set(`¡Tu turno con ${activeSurvivor.name}!`);
+      const timeout = setTimeout(() => this.turnNotice.set(''), 3500);
+      onCleanup(() => clearTimeout(timeout));
+    });
+  }
+
+  protected isWaitingForPlayer(): boolean {
+    return this.supabaseSync.isInSession() && !this.state.canControlActiveSurvivor();
+  }
+
+  protected waitingTurnMessage(): string {
+    const playerName =
+      this.state.playerNameForSurvivor(this.state.activeSurvivorId()) ?? 'Jugador sin asignar';
+    return `Turno de ${playerName} (${this.state.activeSurvivor().name}) — Esperando...`;
+  }
 
   protected dangerLabel(level: DangerLevel): string {
     return { BLUE: 'Azul', YELLOW: 'Amarillo', ORANGE: 'Naranja', RED: 'Rojo' }[level];

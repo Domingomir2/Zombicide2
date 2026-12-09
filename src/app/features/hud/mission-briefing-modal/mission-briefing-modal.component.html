@@ -1,0 +1,72 @@
+@if (open() && mission(); as briefing) {
+  <div class="briefing-backdrop" (click)="close()">
+    <section
+      class="briefing-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="briefing-title"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="briefing-header">
+        <div>
+          <span>Informe operativo</span>
+          <h2 id="briefing-title">{{ briefing.name }}</h2>
+        </div>
+        <button type="button" class="close-button" aria-label="Cerrar detalle de misión" (click)="close()">×</button>
+      </header>
+
+      <div class="briefing-content">
+        <section class="briefing-section story-section">
+          <h3>Historia / Trasfondo</h3>
+          <p>{{ briefing.story || briefing.description }}</p>
+        </section>
+
+        <section class="briefing-section survivor-summary" aria-label="Supervivientes">
+          <div><span>Supervivientes</span><strong>{{ briefing.survivorCount }}</strong></div>
+          @if (briefing.activeSurvivorCount !== undefined) {
+            <div><span>{{ briefing.activeSurvivorLabel ?? 'Activos / vivos' }}</span><strong>{{ briefing.activeSurvivorCount }}</strong></div>
+          }
+        </section>
+
+        <section class="briefing-section">
+          <h3>Objetivos para cumplir la misión</h3>
+          @if (randomColorsHidden()) {
+            <p class="secret-note">El sorteo de objetivos Azul y Verde está activo; los colores se revelan al recoger cada ficha.</p>
+          }
+          @if (objectives().length > 0) {
+            <ul class="objective-list">
+              @for (objective of objectives(); track $index) {
+                <li [class.collected]="objective.collected">
+                  <span class="objective-icon" aria-hidden="true">{{ objective.icon }}</span>
+                  <div class="objective-copy">
+                    <strong>{{ objective.label }}</strong>
+                    <span>
+                      {{ objective.required ? 'Obligatorio' : 'Opcional' }}
+                      · {{ objective.collected ? 'Recogido' : 'Pendiente' }}
+                      @if (!objective.colorHidden) { · {{ colorLabel(objective.color) }} }
+                    </span>
+                    <small>
+                      {{ objective.xpReward }} XP
+                      @if (objective.reward) { · Recompensa: {{ objective.reward }} }
+                    </small>
+                  </div>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="empty-objectives">Esta misión no tiene objetivos colocados.</p>
+          }
+        </section>
+
+        <section class="briefing-section">
+          <h3>Condiciones de Victoria</h3>
+          <ul class="victory-list">
+            <li>{{ victoryRules().collectAllObjectives ? 'Recoger todos los objetivos obligatorios.' : 'No es obligatorio recoger objetivos para ganar.' }}</li>
+            <li>{{ victoryRules().activateAllSwitches ? 'Activar todos los interruptores del mapa.' : 'No es obligatorio activar interruptores.' }}</li>
+            <li>{{ victoryRules().requireAllSurvivorsAtExit ? 'Llegar a EXIT con todos los supervivientes vivos.' : 'No es necesario que todo el equipo llegue a EXIT.' }}</li>
+          </ul>
+        </section>
+      </div>
+    </section>
+  </div>
+}

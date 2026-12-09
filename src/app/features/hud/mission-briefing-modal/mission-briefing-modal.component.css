@@ -1,0 +1,85 @@
+:host { display: contents; }
+
+.briefing-backdrop {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(3, 6, 4, .82);
+}
+
+.briefing-dialog {
+  display: flex;
+  width: min(720px, 100%);
+  max-height: min(86vh, 820px);
+  flex-direction: column;
+  border: 1px solid #536050;
+  background: #171b18;
+  box-shadow: 0 24px 80px #000b;
+  color: #e4e9e1;
+}
+
+.briefing-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+  border-bottom: 1px solid #394239;
+}
+
+.briefing-header span,
+.briefing-section h3 {
+  color: #d5ef63;
+  font: 10px 'IBM Plex Mono', monospace;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+.briefing-header h2 {
+  margin: 5px 0 0;
+  font: 700 30px 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+}
+
+.close-button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid #485146;
+  background: #202620;
+  color: #e4e9e1;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.briefing-content { overflow: auto; padding: 0 24px 24px; }
+.briefing-section { padding-top: 18px; }
+.briefing-section h3 { margin: 0 0 10px; }
+.briefing-section p { margin: 0; color: #c1c9bf; font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
+
+.survivor-summary { display: flex; gap: 10px; }
+.survivor-summary div { display: grid; min-width: 130px; gap: 5px; padding: 10px 12px; border: 1px solid #394239; background: #121713; }
+.survivor-summary span { color: #8d968f; font: 9px 'IBM Plex Mono', monospace; text-transform: uppercase; }
+.survivor-summary strong { color: #d5ef63; font: 700 22px 'Barlow Condensed', sans-serif; }
+
+.secret-note { margin: 0 0 9px !important; color: #e6d5bd !important; font-size: 11px !important; }
+.objective-list, .victory-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.objective-list li { display: flex; gap: 10px; padding: 10px; border: 1px solid #394239; background: #121713; }
+.objective-list li.collected { border-color: #66734c; }
+.objective-icon { font-size: 20px; }
+.objective-copy { display: grid; gap: 4px; }
+.objective-copy strong { font-size: 12px; }
+.objective-copy span, .objective-copy small, .victory-list li { color: #a7afa8; font-size: 10px; line-height: 1.55; }
+.objective-copy small { color: #d5ef63; }
+.empty-objectives { color: #8d968f !important; font-size: 11px !important; }
+.victory-list li { padding-left: 14px; position: relative; }
+.victory-list li::before { position: absolute; left: 0; color: #d5ef63; content: '›'; }
+
+@media (max-width: 520px) {
+  .briefing-header { padding: 16px; }
+  .briefing-content { padding: 0 16px 18px; }
+  .briefing-header h2 { font-size: 25px; }
+  .survivor-summary { flex-wrap: wrap; }
+}

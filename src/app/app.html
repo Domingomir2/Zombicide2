@@ -12,24 +12,17 @@
   (!supabaseSync.isInSession() || supabaseSync.hasControlAssignment())
 ) {
   <main class="game-shell">
-    <app-game-header (lobbyRequested)="openLobby(); modals.openLobbyHandled()" />
+    <app-game-header
+      (lobbyRequested)="openLobby(); modals.openLobbyHandled()"
+      (missionRequested)="openMissionBriefing()"
+    />
 
     <section class="operation-grid">
       <app-team-panel />
 
       <section
         class="board-panel"
-        [class.waiting-for-player]="supabaseSync.isInSession() && !state.canControlActiveSurvivor()"
       >
-        @if (supabaseSync.isInSession() && !state.canControlActiveSurvivor()) {
-          <div class="control-wait-banner" role="status" aria-live="polite">
-            @if (state.playerNameForSurvivor(state.activeSurvivorId()); as controllerName) {
-              Turno de {{ controllerName }} — Esperando acción...
-            } @else {
-              Superviviente sin asignar — Esperando a que un jugador lo reclame...
-            }
-          </div>
-        }
         <div class="board-toolbar">
           <span>Vista táctica</span>
           <div>
@@ -93,4 +86,9 @@
 <app-combat-log-modal
   [open]="fullLogModalOpen()"
   (closed)="fullLogModalOpen.set(false)"
+/>
+<app-mission-briefing-modal
+  [open]="missionBriefingOpen()"
+  [mission]="missionBriefing()"
+  (closed)="missionBriefingOpen.set(false)"
 />

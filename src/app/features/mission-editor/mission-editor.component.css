@@ -28,6 +28,19 @@
   border-radius: 0; outline: 0; background: #101411; color: #e4e9e1; font: 11px 'IBM Plex Mono', monospace;
 }
 .editor-meta textarea { min-height: 38px; resize: vertical; }
+.editor-meta .story-field { display: grid; grid-column: 1 / -1; gap: 6px; }
+.editor-meta .story-field textarea { min-height: 110px; }
+.story-field-title { color: #aab3a4; font: 9px 'IBM Plex Mono', monospace; text-transform: uppercase; }
+.story-generation-controls { display: flex; align-items: end; justify-content: space-between; gap: 8px; }
+.editor-meta .story-generation-controls label { display: grid; gap: 5px; }
+.story-generation-controls select, .generate-story-button { min-height: 34px; padding: 6px 9px; border: 1px solid #485146; background: #202620; color: #c1c9bf; font: 9px 'IBM Plex Mono', monospace; }
+.generate-story-button { border-color: #d5ef63; color: #d5ef63; cursor: pointer; }
+.generate-story-button:disabled { opacity: .5; cursor: not-allowed; }
+.api-key-settings { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; padding: 10px; border: 1px solid #394239; background: #121713; }
+.api-key-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.api-key-help { grid-column: 1 / -1; margin: 0; color: #8e9a8b; font: 9px 'IBM Plex Mono', monospace; }
+.story-generation-notice { margin: 0; color: #8bd1bb; font: 10px 'IBM Plex Mono', monospace; }
+.story-generation-notice.local-generation { color: #e6bf78; }
 .editor-meta :focus { border-color: #d5ef63; }
 .editor-tools, .start-pickers { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0; }
 .tactical-color-controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 8px 0 14px; }
@@ -153,6 +166,9 @@
   .editor-shell { max-height: none; }
   .editor-meta { grid-template-columns: 1fr 1fr; }
   .editor-meta label:nth-child(2) { grid-column: span 2; }
+  .story-generation-controls { align-items: stretch; flex-direction: column; }
+  .api-key-settings { grid-template-columns: 1fr; }
+  .api-key-help { grid-column: auto; }
   .editor-tools .random-button { margin-left: 0; }
   .tactical-color-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .objective-config, .victory-rules { grid-template-columns: 1fr 1fr; }

@@ -26,6 +26,7 @@ export interface Mission {
   id: string;
   name: string;
   description: string;
+  story?: string;
   objective: string;
   difficulty: DangerLevel;
   boardBackgroundImage?: string;
@@ -33,6 +34,15 @@ export interface Mission {
   zones?: Zone[];
   startingZoneId?: string;
   initialSurvivorPositions?: string[];
+  victoryRules?: MissionVictoryRules;
+}
+
+export interface MissionMeta {
+  id: string;
+  name: string;
+  description: string;
+  story?: string;
+  survivorCount: number;
   victoryRules?: MissionVictoryRules;
 }
 
@@ -67,8 +77,11 @@ export interface GameSnapshot {
   zombieStock: Record<ZombieType, number>;
   objectiveCollected: boolean;
   unlockedColors: UnlockedColors;
+  missionMeta: MissionMeta | null;
+  defeatReason?: string;
   status: GameStatus;
   activeSurvivorId: string;
+  turnOrder?: string[];
   pendingFoundItem: Weapon | null;
   boardBackgroundImage?: string;
 }
