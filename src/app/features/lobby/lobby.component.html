@@ -101,34 +101,39 @@
         />
       </label>
 
-      <label class="lobby-field mission-field">
-        <span>Misión</span>
-        <select [value]="selectedMissionId()" (change)="updateMission($event)">
-          <optgroup label="Misiones oficiales">
-            @for (mission of missions(); track mission.id) {
-              @if (mission.isPredefined) {
-                <option [value]="mission.id">
-                  {{ mission.name }} · {{ mission.objective }}
-                  ({{ missionSurvivorSummary(mission) }})
-                </option>
+      <div class="mission-selection-controls">
+        <label class="lobby-field mission-field">
+          <span>Misión</span>
+          <select [value]="selectedMissionId()" (change)="updateMission($event)">
+            <optgroup label="Misiones oficiales">
+              @for (mission of missions(); track mission.id) {
+                @if (mission.isPredefined) {
+                  <option [value]="mission.id">
+                    {{ mission.name }} · {{ mission.objective }}
+                    ({{ missionSurvivorSummary(mission) }})
+                  </option>
+                }
               }
-            }
-          </optgroup>
-          <optgroup label="Misiones personalizadas">
-            @for (mission of missions(); track mission.id) {
-              @if (!mission.isPredefined) {
-                <option [value]="mission.id">
-                  {{ mission.name }} · {{ mission.objective }}
-                  ({{ missionSurvivorSummary(mission) }})
-                </option>
+            </optgroup>
+            <optgroup label="Misiones personalizadas">
+              @for (mission of missions(); track mission.id) {
+                @if (!mission.isPredefined) {
+                  <option [value]="mission.id">
+                    {{ mission.name }} · {{ mission.objective }}
+                    ({{ missionSurvivorSummary(mission) }})
+                  </option>
+                }
               }
-            }
-          </optgroup>
-          <option value="procedural-mission">
-            🎲 Misión Aleatoria (Sector Procedural) · 2 supervivientes
-          </option>
-        </select>
-      </label>
+            </optgroup>
+            <option value="procedural-mission">
+              🎲 Misión Aleatoria (Sector Procedural) · 2 supervivientes
+            </option>
+          </select>
+        </label>
+        <button type="button" class="mission-details-button" (click)="showMissionBriefing()">
+          Detalle de Misión
+        </button>
+      </div>
 
       <section class="mission-library" aria-label="Catálogo de misiones">
         <div class="mission-library-heading">
@@ -213,7 +218,10 @@
           <span>Sala cooperativa</span>
           <h2>{{ sync.roomCode() }}</h2>
         </div>
-        <button type="button" class="copy-code" (click)="copyRoomCode()">Copiar Código</button>
+        <div class="room-heading-actions">
+          <button type="button" class="mission-details-button" (click)="showMissionBriefing()">Detalle de Misión</button>
+          <button type="button" class="copy-code" (click)="copyRoomCode()">Copiar Código</button>
+        </div>
       </div>
       <p class="assignment-help">
         Elige {{ missionSurvivorLimit() }} supervivientes para completar el cupo de la misión.
@@ -269,3 +277,8 @@
     <span>{{ sync.statusMessage() }}</span>
   </footer>
 </main>
+<app-mission-briefing-modal
+  [open]="missionBriefingOpen()"
+  [mission]="missionBriefing()"
+  (closed)="missionBriefingOpen.set(false)"
+/>

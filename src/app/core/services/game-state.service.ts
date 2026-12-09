@@ -12,7 +12,7 @@ import {
   WEAPON_CATALOG,
 } from '../models/card.models';
 import type { Weapon } from '../models/card.models';
-import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, PendingDamageAssignment, TargetingMode, UnlockedColors, ZombieType } from '../models/game.models';
+import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, MissionMeta, PendingDamageAssignment, TargetingMode, UnlockedColors, ZombieType } from '../models/game.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
 import { SURVIVOR_CATALOG, SURVIVOR_SKILL_TREES } from '../models/entity.models';
 import type {
@@ -289,6 +289,7 @@ export class GameStateService {
   readonly phase = signal<GamePhase>('PLAYERS');
   readonly status = signal<GameStatus>('START');
   readonly mission = signal<Mission | null>(null);
+  readonly missionMeta = signal<MissionMeta | null>(null);
   readonly objectiveCollected = signal(false);
   readonly unlockedColors = signal<UnlockedColors>({ BLUE: false, GREEN: false });
   readonly zombieStock = signal<Record<ZombieType, number>>({
@@ -327,6 +328,7 @@ export class GameStateService {
         phase: this.phase(),
         status: this.status(),
         mission: this.mission(),
+        missionMeta: this.missionMeta(),
         objectiveCollected: this.objectiveCollected(),
         unlockedColors: this.unlockedColors(),
         zombieStock: this.zombieStock(),
@@ -661,6 +663,14 @@ export class GameStateService {
       startingZoneId,
       victoryRules,
       ...(initialSurvivorPositions ? { initialSurvivorPositions } : {}),
+    });
+    this.missionMeta.set({
+      id: mission.id,
+      name: mission.name,
+      description: mission.description,
+      story: mission.story,
+      survivorCount: mission.survivorCount ?? DEFAULT_SURVIVOR_IDS.length,
+      victoryRules,
     });
     if (mission.zones) {
       const safeStreetZoneIds = this.zones()
@@ -1659,6 +1669,7 @@ export class GameStateService {
     this.zombieStock.set(structuredClone(snapshot.zombieStock));
     this.objectiveCollected.set(snapshot.objectiveCollected);
     this.unlockedColors.set(structuredClone(snapshot.unlockedColors));
+    this.missionMeta.set(structuredClone(snapshot.missionMeta));
     this.status.set(snapshot.status);
     this.activeSurvivorId.set(snapshot.activeSurvivorId);
     this.pendingFoundItem.set(structuredClone(snapshot.pendingFoundItem));
@@ -1940,6 +1951,7 @@ export class GameStateService {
       combatLog: this.combatLog(),
       zombieStock: this.zombieStock(),
       objectiveCollected: this.objectiveCollected(),
+      missionMeta: this.missionMeta(),
       unlockedColors: this.unlockedColors(),
       status: this.status(),
       mission: mission
@@ -1947,6 +1959,7 @@ export class GameStateService {
             id: mission.id,
             name: mission.name,
             description: mission.description,
+            story: mission.story,
             objective: mission.objective,
             difficulty: mission.difficulty,
             boardBackgroundImage: mission.boardBackgroundImage,
@@ -1978,6 +1991,7 @@ export class GameStateService {
     });
     this.status.set(saved.status);
     this.mission.set(saved.mission);
+    this.missionMeta.set(saved.missionMeta ?? this.missionMetaFrom(saved.mission));
     this.pendingFoundItem.set(saved.pendingFoundItem ?? null);
     this.isFreeInventoryReorg.set(
       saved.isFreeInventoryReorg ?? saved.pendingFoundItem !== null,
@@ -2003,6 +2017,18 @@ export class GameStateService {
 
   private tacticalColorName(color: TacticalColor): string {
     return { RED: 'rojo', BLUE: 'azul', GREEN: 'verde' }[color];
+  }
+
+  private missionMetaFrom(mission: Mission | null): MissionMeta | null {
+    if (!mission) return null;
+    return {
+      id: mission.id,
+      name: mission.name,
+      description: mission.description,
+      story: mission.story,
+      survivorCount: mission.survivorCount ?? DEFAULT_SURVIVOR_IDS.length,
+      victoryRules: mission.victoryRules,
+    };
   }
 
   private grantObjectiveReward(survivorId: string, weapon: Weapon): void {
@@ -2059,6 +2085,7 @@ export class GameStateService {
       actionDescription,
       zombieStock: this.zombieStock(),
       objectiveCollected: this.objectiveCollected(),
+      missionMeta: this.missionMeta(),
       unlockedColors: this.unlockedColors(),
       status: this.status(),
       activeSurvivorId: this.activeSurvivorId(),
@@ -2081,6 +2108,7 @@ export class GameStateService {
     this.objectiveCollected.set(false);
     this.unlockedColors.set({ BLUE: false, GREEN: false });
     this.mission.set(null);
+    this.missionMeta.set(null);
     this.zombieStock.set({
       WALKER: 20,
       RUNNER: 12,
@@ -2119,6 +2147,7 @@ export class GameStateService {
         phase: GamePhase;
         status: GameStatus;
         mission: Mission | null;
+        missionMeta?: MissionMeta | null;
         objectiveCollected: boolean;
         unlockedColors?: UnlockedColors;
         zombieStock: Record<ZombieType, number>;
@@ -2186,6 +2215,7 @@ export class GameStateService {
           }
         : null;
       this.mission.set(mission);
+      this.missionMeta.set(saved.missionMeta ?? this.missionMetaFrom(mission));
       this.zones.set(normalizeZoneDiscovery(restoredZones, survivors));
       this.survivors.set(survivors);
       this.zombies.set(zombies);

@@ -193,9 +193,15 @@ export class MissionEditorComponent implements OnInit {
     this.statusMessage.set('Plantilla de calco lista. Pinta la salida y los elementos de la misión.');
   }
 
-  protected updateText(event: Event, field: 'name' | 'description'): void {
+  protected updateText(event: Event, field: 'name' | 'description' | 'story'): void {
     const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
-    this.updateDraft(field === 'name' ? { name: value } : { description: value });
+    this.updateDraft(
+      field === 'name'
+        ? { name: value }
+        : field === 'description'
+          ? { description: value }
+          : { story: value },
+    );
   }
 
   protected async loadBackgroundImage(event: Event): Promise<void> {

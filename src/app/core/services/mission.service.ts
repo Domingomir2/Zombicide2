@@ -11,6 +11,7 @@ import { SupabaseSyncService } from './supabase-sync.service';
 interface PortableMission {
   name: string;
   description: string;
+  story?: string;
   survivorCount: number;
   gridSize: number;
   zones: Zone[];
@@ -100,6 +101,7 @@ const PREDEFINED_MISSIONS: MissionDefinition[] = [
     missionKey: 'sector-4',
     name: 'Sector 4',
     description: 'Recupera el transmisor y lleva al equipo hasta el punto de extracción.',
+    story: 'La última transmisión del Sector 4 se cortó hace seis horas. Un repetidor de emergencia sigue activo entre los edificios, y su señal puede guiar a los equipos de rescate hasta los supervivientes que quedan. Recuperad el transmisor y alcanzad la extracción antes de que la zona quede aislada.',
     objective: 'Objetivo + salida',
     difficulty: 'YELLOW',
     isPredefined: true,
@@ -113,6 +115,7 @@ const PREDEFINED_MISSIONS: MissionDefinition[] = [
     missionKey: 'bloque-c',
     name: 'Bloque C',
     description: 'Cruza el complejo industrial y abandona el sector por la salida oeste.',
+    story: 'El Bloque C quedó sellado durante la evacuación de la planta. Las rutas principales están infestadas y los generadores siguen alimentando las puertas de seguridad. Atravesad el complejo, aseguraos de que todo el equipo llegue a la salida oeste y no os quedéis atrás.',
     objective: 'Supervivencia + salida',
     difficulty: 'ORANGE',
     isPredefined: true,
@@ -162,6 +165,7 @@ export class MissionService {
       id: definition.id,
       name: definition.name,
       description: definition.description,
+      story: definition.story,
       objective: definition.objective ?? 'Objetivo + salida',
       difficulty: definition.difficulty ?? 'YELLOW',
       boardBackgroundImage: definition.boardBackgroundImage,
@@ -177,6 +181,7 @@ export class MissionService {
     const portable: PortableMission = {
       name: mission.name,
       description: mission.description,
+      story: mission.story,
       survivorCount: mission.survivorCount,
       gridSize: mission.gridSize,
       zones: mission.zones.map((zone) => this.portableZone(zone)),
@@ -263,6 +268,9 @@ export class MissionService {
     if (parsed['difficulty'] !== undefined && !isDangerLevel(parsed['difficulty'])) {
       throw new Error('La dificultad de la misión no es válida.');
     }
+    if (parsed['story'] !== undefined && typeof parsed['story'] !== 'string') {
+      throw new Error('La historia de la misión no es válida.');
+    }
     if (
       parsed['boardBackgroundImage'] !== undefined &&
       typeof parsed['boardBackgroundImage'] !== 'string'
@@ -282,6 +290,7 @@ export class MissionService {
       missionKey: `import-${crypto.randomUUID()}`,
       name: parsed['name'].trim(),
       description: parsed['description'],
+      story: typeof parsed['story'] === 'string' ? parsed['story'] : undefined,
       objective: typeof parsed['objective'] === 'string'
         ? parsed['objective']
         : this.objectiveForZones(zones),
@@ -728,6 +737,7 @@ export class MissionService {
       mission_data: {
         objective: mission.objective,
         difficulty: mission.difficulty,
+        story: mission.story,
         zones: mission.zones,
         initialSurvivors: mission.initialSurvivors,
         startingZoneId: mission.startingZoneId,
@@ -744,6 +754,7 @@ export class MissionService {
       missionKey: row.mission_key,
       name: row.name,
       description: row.description,
+      story: row.mission_data.story,
       objective: row.mission_data.objective,
       difficulty: row.mission_data.difficulty,
       isPredefined: row.is_predefined,

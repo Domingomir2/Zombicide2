@@ -19,6 +19,9 @@
       <label>Descripción
         <textarea maxlength="280" [value]="mission.description" (input)="updateText($event, 'description')" placeholder="Objetivo de la operación"></textarea>
       </label>
+      <label class="story-field">Historia / Trasfondo
+        <textarea maxlength="4000" [value]="mission.story ?? ''" (input)="updateText($event, 'story')" placeholder="Contexto narrativo y briefing táctico"></textarea>
+      </label>
       <label>Cuadrícula
         <select [value]="mission.gridSize" (change)="updateGridSize($event)">
           <option value="3">3 × 3</option><option value="6">6 × 6</option><option value="8">8 × 8</option>

@@ -28,6 +28,8 @@
   border-radius: 0; outline: 0; background: #101411; color: #e4e9e1; font: 11px 'IBM Plex Mono', monospace;
 }
 .editor-meta textarea { min-height: 38px; resize: vertical; }
+.editor-meta .story-field { grid-column: 1 / -1; }
+.editor-meta .story-field textarea { min-height: 110px; }
 .editor-meta :focus { border-color: #d5ef63; }
 .editor-tools, .start-pickers { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0; }
 .tactical-color-controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 8px 0 14px; }

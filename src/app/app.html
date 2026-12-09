@@ -12,7 +12,10 @@
   (!supabaseSync.isInSession() || supabaseSync.hasControlAssignment())
 ) {
   <main class="game-shell">
-    <app-game-header (lobbyRequested)="openLobby(); modals.openLobbyHandled()" />
+    <app-game-header
+      (lobbyRequested)="openLobby(); modals.openLobbyHandled()"
+      (missionRequested)="openMissionBriefing()"
+    />
 
     <section class="operation-grid">
       <app-team-panel />
@@ -93,4 +96,9 @@
 <app-combat-log-modal
   [open]="fullLogModalOpen()"
   (closed)="fullLogModalOpen.set(false)"
+/>
+<app-mission-briefing-modal
+  [open]="missionBriefingOpen()"
+  [mission]="missionBriefing()"
+  (closed)="missionBriefingOpen.set(false)"
 />

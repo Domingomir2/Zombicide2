@@ -13,6 +13,7 @@ export class GameHeaderComponent {
   readonly state = inject(GameStateService);
   readonly supabaseSync = inject(SupabaseSyncService);
   readonly lobbyRequested = output<void>();
+  readonly missionRequested = output<void>();
 
   protected dangerLabel(level: DangerLevel): string {
     return { BLUE: 'Azul', YELLOW: 'Amarillo', ORANGE: 'Naranja', RED: 'Rojo' }[level];

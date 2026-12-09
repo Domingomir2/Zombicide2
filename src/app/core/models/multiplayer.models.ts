@@ -2,13 +2,14 @@ import type { Zone } from './board.models';
 import type { Weapon } from './card.models';
 import type { Skill, Survivor, Zombie } from './entity.models';
 import type { SurvivorMatchStats } from './entity.models';
-import type { CombatLogEntry, DangerLevel, GameStatus, MissionVictoryRules, UnlockedColors, ZombieType } from './game.models';
+import type { CombatLogEntry, DangerLevel, GameStatus, MissionMeta, MissionVictoryRules, UnlockedColors, ZombieType } from './game.models';
 
 export interface MissionDefinition {
   id: string;
   missionKey: string;
   name: string;
   description: string;
+  story?: string;
   objective?: string;
   difficulty?: DangerLevel;
   isPredefined: boolean;
@@ -37,6 +38,7 @@ export interface UserMissionRow {
   mission_data: {
     objective?: string;
     difficulty?: DangerLevel;
+    story?: string;
     zones: Zone[];
     initialSurvivors: Survivor[];
     startingZoneId?: string;
@@ -79,12 +81,14 @@ export interface PersistedGameState {
   combatLog: CombatLogEntry[];
   zombieStock: Record<ZombieType, number>;
   objectiveCollected: boolean;
+  missionMeta: MissionMeta | null;
   unlockedColors?: UnlockedColors;
   status: GameStatus;
   mission: {
     id: string;
     name: string;
     description: string;
+    story?: string;
     objective: string;
     difficulty: DangerLevel;
     boardBackgroundImage?: string;

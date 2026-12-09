@@ -685,7 +685,8 @@ export interface MissionDefinition {
   id: string;
   missionKey: string;
   name: string;
-  description: string;
+  description: string; // Resumen corto
+  story?: string;      // Historia narrativa completa / briefing táctico de la misión
   isPredefined: boolean;
   ownerEmail?: string;
   survivorCount: number;
@@ -766,7 +767,6 @@ export interface Zone {
   }[];
 }
 
-// Añadir en GameSnapshot:
 export interface GameSnapshot {
   survivors: Survivor[];
   zombies: Zombie[];
@@ -775,6 +775,13 @@ export interface GameSnapshot {
   combatLog: string[];
   actionDescription: string;
   boardBackgroundImage?: string;
+  missionMeta?: {
+    name: string;
+    description: string;
+    story?: string;
+    survivorCount: number;
+    victoryRules?: MissionVictoryRules;
+  };
   unlockedColors: {
     BLUE: boolean;
     GREEN: boolean;
@@ -942,6 +949,13 @@ export interface SupabaseGameRow {
       * **Resolución en `GameStateService`:**
         * Al iniciar partida con `randomizeBlueAndGreenObjectives = true`, asignar aleatoriamente `'BLUE'` a 1 objetivo rojo y `'GREEN'` a otro objetivo rojo (manteniendo todos visualmente como ficha roja boca abajo hasta recogerlos).
         * Al interactuar con un objetivo, sumar su `xpReward` configurable, entregar su `rewardWeaponId` al inventario del superviviente (con reorganización gratuita si está lleno), desbloquear `unlockedColors.BLUE` / `GREEN` si correspondía, mostrar en el `combatLog` el objeto encontrado y evaluar `MissionVictoryRules` para declarar `VICTORY`.
+  14. **Modal de Detalle / Briefing de Misión (`MissionBriefingModalComponent`):**
+      * **Componente Reutilizable (`features/hud/mission-briefing-modal/`):** Crear un componente standalone (< 200 líneas) que reciba la información de la misión actual (`name`, `description`, `story`, `survivorCount`, lista de objetivos del mapa con sus nombres narrativos/recompensas y `victoryRules`) y el progreso actual si está en partida (objetivos recogidos vs. pendientes).
+      * **Contenido del Modal:** Muestra el título de la misión, el trasfondo/historia narrativa (`story` o `description`), el número de supervivientes desplegados (`survivorCount`), el listado detallado de **Objetivos a cumplir** (indicando cuáles son obligatorios y si hay objetivos Azul/Verde ocultos) y las **Condiciones de Victoria** (ej. *"Recoger todos los objetivos obligatorios"* y *"Alcanzar la zona de Salida (EXIT) con todos los supervivientes"*).
+      * **Accesible desde Lobby y Partida:**
+        1. En `LobbyComponent`: Añadir el botón **"📖 Ver Detalle de Misión"** junto al desplegable de selección de misión (y dentro de la sala de espera antes de empezar).
+        2. En `GameHeaderComponent` / HUD: Añadir el botón **"📖 Misión"** en la barra superior para consultar los objetivos e historia en cualquier momento de la partida.
+
 
 ---
 
