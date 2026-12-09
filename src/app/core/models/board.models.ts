@@ -8,6 +8,7 @@ export interface ZoneObjectiveConfig {
   xpReward: number;
   rewardWeaponId?: string;
   countsTowardVictory: boolean;
+  emitsNoiseEachTurn?: boolean;
 }
 
 export interface Zone {
@@ -15,6 +16,7 @@ export interface Zone {
   x: number;
   y: number;
   type: ZoneType;
+  noteNumber?: number;
   roomGroupId?: string;
   noiseTokens: number;
   hasObjective: boolean;

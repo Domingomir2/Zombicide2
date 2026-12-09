@@ -51,6 +51,10 @@
 .objective-config h3, .victory-rules h3 { grid-column: 1 / -1; margin: 0; color: #d5ef63; font: 10px 'IBM Plex Mono', monospace; text-transform: uppercase; }
 .objective-config label, .victory-rules label { display: grid; gap: 5px; color: #aab3a4; font: 9px 'IBM Plex Mono', monospace; }
 .objective-config input:not([type="checkbox"]), .objective-config select { min-width: 0; min-height: 34px; padding: 6px; border: 1px solid #394239; background: #101411; color: #e4e9e1; font: 10px 'IBM Plex Mono', monospace; }
+.objective-config textarea { width: 100%; min-height: 100px; padding: 7px; border: 1px solid #394239; background: #101411; color: #e4e9e1; font: 10px 'IBM Plex Mono', monospace; resize: vertical; }
+.note-story-actions, .note-image-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.note-image-preview { display: flex; align-items: center; gap: 8px; }
+.note-image-preview img { display: block; max-width: 180px; max-height: 110px; object-fit: contain; border: 1px solid #536050; background: #0e120f; }
 .objective-config .checkbox-control, .victory-rules .checkbox-control { display: flex; align-items: center; gap: 7px; }
 .victory-rules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .checkbox-control input { accent-color: #d5ef63; }

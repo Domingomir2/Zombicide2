@@ -2,6 +2,18 @@ const MAX_BACKGROUND_IMAGE_DIMENSION = 1200;
 const MAX_BACKGROUND_IMAGE_BYTES = 250 * 1024;
 const MIN_BACKGROUND_IMAGE_DIMENSION = 256;
 const BACKGROUND_IMAGE_QUALITY = 0.78;
+const MAX_NOTE_IMAGE_DIMENSION = 700;
+const MAX_NOTE_IMAGE_BYTES = 150 * 1024 - 1;
+const MIN_NOTE_IMAGE_DIMENSION = 128;
+const NOTE_IMAGE_QUALITY = 0.8;
+
+interface ImageCompressionOptions {
+  maxDimension: number;
+  maxBytes: number;
+  minDimension: number;
+  quality: number;
+  purpose: string;
+}
 
 const base64ByteLength = (dataUrl: string): number => {
   const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
@@ -10,6 +22,29 @@ const base64ByteLength = (dataUrl: string): number => {
 };
 
 export async function compressBoardBackgroundImage(file: File): Promise<string> {
+  return compressImage(file, {
+    maxDimension: MAX_BACKGROUND_IMAGE_DIMENSION,
+    maxBytes: MAX_BACKGROUND_IMAGE_BYTES,
+    minDimension: MIN_BACKGROUND_IMAGE_DIMENSION,
+    quality: BACKGROUND_IMAGE_QUALITY,
+    purpose: 'el tablero',
+  });
+}
+
+export async function compressMissionNoteImage(file: File): Promise<string> {
+  return compressImage(file, {
+    maxDimension: MAX_NOTE_IMAGE_DIMENSION,
+    maxBytes: MAX_NOTE_IMAGE_BYTES,
+    minDimension: MIN_NOTE_IMAGE_DIMENSION,
+    quality: NOTE_IMAGE_QUALITY,
+    purpose: 'la nota',
+  });
+}
+
+async function compressImage(
+  file: File,
+  options: ImageCompressionOptions,
+): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Selecciona un archivo de imagen válido.');
   }
@@ -32,11 +67,11 @@ export async function compressBoardBackgroundImage(file: File): Promise<string> 
 
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('No se pudo preparar la imagen para el tablero.');
+  if (!context) throw new Error(`No se pudo preparar la imagen para ${options.purpose}.`);
 
   let scale = Math.min(
     1,
-    MAX_BACKGROUND_IMAGE_DIMENSION / Math.max(image.naturalWidth, image.naturalHeight),
+    options.maxDimension / Math.max(image.naturalWidth, image.naturalHeight),
   );
   let dataUrl = '';
 
@@ -45,15 +80,15 @@ export async function compressBoardBackgroundImage(file: File): Promise<string> 
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-    dataUrl = canvas.toDataURL('image/webp', BACKGROUND_IMAGE_QUALITY);
+    dataUrl = canvas.toDataURL('image/webp', options.quality);
     if (!dataUrl.startsWith('data:image/webp;')) {
-      dataUrl = canvas.toDataURL('image/jpeg', BACKGROUND_IMAGE_QUALITY);
+      dataUrl = canvas.toDataURL('image/jpeg', options.quality);
     }
-    if (base64ByteLength(dataUrl) <= MAX_BACKGROUND_IMAGE_BYTES) return dataUrl;
-    if (Math.max(canvas.width, canvas.height) <= MIN_BACKGROUND_IMAGE_DIMENSION) break;
+    if (base64ByteLength(dataUrl) <= options.maxBytes) return dataUrl;
+    if (Math.max(canvas.width, canvas.height) <= options.minDimension) break;
 
     scale *= 0.85;
   }
 
-  throw new Error('La imagen no se pudo comprimir por debajo de 250 KB.');
+  throw new Error(`La imagen no se pudo comprimir por debajo de ${Math.ceil(options.maxBytes / 1024)} KB.`);
 }

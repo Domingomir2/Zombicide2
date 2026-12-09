@@ -1,9 +1,13 @@
 import type { TacticalColor, Zone } from '../../core/models/board.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../../core/models/game.models';
+import type { MissionNote } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 
 export type MissionEditorEdge = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
-export type MissionDraft = MissionDefinition & { initialSurvivorPositions: string[] };
+export type MissionDraft = MissionDefinition & {
+  initialSurvivorPositions: string[];
+  notes: MissionNote[];
+};
 
 const EDGE_DELTAS: Record<MissionEditorEdge, [number, number]> = {
   TOP: [0, -1],
@@ -74,6 +78,8 @@ export const makeMissionDraft = (
     objective: source?.objective ?? 'Objetivo + salida',
     difficulty: source?.difficulty ?? 'YELLOW',
     victoryRules: source?.victoryRules ?? structuredClone(DEFAULT_MISSION_VICTORY_RULES),
+    exitStartsLocked: source?.exitStartsLocked ?? false,
+    notes: structuredClone(source?.notes ?? []),
     boardBackgroundImage: source?.boardBackgroundImage,
     isPredefined: false,
     survivorCount,

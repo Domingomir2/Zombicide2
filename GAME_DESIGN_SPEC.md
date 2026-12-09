@@ -69,9 +69,9 @@ Estructura recomendada dentro de `src/app/`:
      * **Visibilidad en Niebla de Guerra:** Las **puertas perimetrales** que conectan una zona revelada (como `STREET`) con un edificio oculto (`isRevealed === false`) deben renderizarse **por encima de la capa de niebla de guerra (`z-index` superior)** para que el jugador siempre vea dónde están los accesos al edificio antes de abrirlos.
   2. **Zonas de Aparición Numeradas (`isSpawnZone`):** Muestran un emblemático marcador gráfico de peligro/biohazard con su **número de orden de aparición (`spawnOrder`: `#1`, `#2`, `#3`...)** indicando la secuencia exacta en la que `AiDirectorService` roba cartas de spawn durante la Fase de Zombis.
   3. **Zona de Salida (`EXIT`):** Muestra un icono gráfico destacado de extracción/salida (`🚁` o SVG de señal de salida verde iluminada).
-  4. **Cofres de Búsqueda (`hasSearchChest` / `isChestSearched`):** Las habitaciones registrables contienen un objeto gráfico de **cofre/caja de suministros**:
-     * **Cofre Cerrado (`hasSearchChest && !isChestSearched`):** Icono gráfico de cofre cerrado dorado/ámbar. **Regla de Búsqueda:** Solo se permite ejecutar la acción **Buscar** en una habitación si tiene un **cofre cerrado** (`hasSearchChest && !isChestSearched`) y no hay zombis en la zona (eliminando búsquedas infinitas en salas vacías).
-     * **Cofre Abierto (`hasSearchChest && isChestSearched`):** Al completar la búsqueda en esa casilla, el icono gráfico cambia visualmente a **cofre abierto** apagado/vacío, bloqueando nuevas búsquedas en esa habitación.
+  4. **Cajas de Arma Macarra / Cofres Especiales (`hasSearchChest` / `isChestSearched`):** Algunas habitaciones o zonas pueden contener una **Caja de Arma Macarra** (cofre especial opcional de misión):
+     * **Caja Cerrada (`hasSearchChest && !isChestSearched`):** Icono gráfico de cofre cerrado dorado/ámbar. Se abre mediante la acción **"Abrir Caja / Interactuar"** (1 acción, sin zombis en la zona lógica, y **no consume** el límite de 1 búsqueda por turno `hasSearchedThisTurn`), entregando directamente un arma de alto nivel / ultrarroja y cambiando el gráfico a **cofre abierto** (`isChestSearched = true`).
+     * *Nota:* Las búsquedas normales de equipo **no requieren** que exista un cofre en la sala; se pueden realizar en **cualquier casilla `BUILDING` libre de zombis**.
   5. **Objetivos a Recoger (`hasObjective`):** Cuando la casilla es visible (`isRevealed === true`) y contiene un objetivo pendiente (`hasObjective === true`), muestra un icono gráfico llamativo de objetivo (`🎯` / maletín/baliza pulsante) que desaparece al ser recogido mediante la acción *Interactuar con Objetivo*.
 * **Generación Automática de Misiones y Marcadores (`MissionGeneratorService`):** Además de las misiones predefinidas, el sistema puede generar misiones nuevas de forma automática aplicando estas reglas de equilibrio:
   1. **Numeración Automática de Spawns (`spawnOrder`):** Recorre todas las zonas marcadas con `isSpawnZone: true` y les asigna correlativamente `spawnOrder = 1, 2, 3...` según su distancia o posición en el tablero.
@@ -114,6 +114,21 @@ Estructura recomendada dentro de `src/app/`:
   * **Condición de Victoria Dinámica (`MissionVictoryRules`):** Una misión se declara en **`VICTORY`** cuando se cumplen todas las condiciones configuradas en el editor:
     1. Se han recogido todos los objetivos obligatorios (`countsTowardVictory !== false`) y activado los interruptores requeridos (si la misión exige activar interruptores).
     2. Si `requireAllSurvivorsAtExit` está activo (por defecto `true`), todos los supervivientes vivos se encuentran dentro de la zona `EXIT` (o la victoria se declara al instante al recoger el último objetivo si `requireAllSurvivorsAtExit === false`).
+* **Sistema de Notas Narrativas y Eventos de Misión (`MissionNote` / `NOTE`):**
+  * **Definición de Notas en la Misión (`notes: MissionNote[]`):** Cada misión puede incluir una o varias **Notas numeradas** (`NOTE #1`, `NOTE #2`, etc.) configurables desde el Editor de Misiones con:
+    * **Identificador y Título (`noteNumber`, `title`):** Ej. `Nota #1 — La foto en la nevera`.
+    * **Texto Narrativo (`storyText`):** Relato que se muestra en un modal táctico al revelarse la nota (incluyendo botón de **Generar con IA** opcional en el editor).
+    * **Condición de Activación (`triggerType`):**
+      * `'ON_ZONE_INTERACT'`: Se lee cuando un superviviente llega a la casilla marcada con el marcador **`NOTE`** (`noteNumber`) y ejecuta **Interactuar / Leer Nota** (1 acción, sin zombis en la zona lógica).
+      * `'ON_ALL_OBJECTIVES_COLLECTED'`: Se dispara automáticamente al instante en que el equipo recoge todos los objetivos obligatorios iniciales (como en *HW-M1: "Una vez recogidos los objetivos, lee la Nota #1"*).
+      * `'ON_COLOR_UNLOCKED'`: Se dispara al activar un objetivo o interruptor Azul/Verde.
+    * **Efectos Mecánicos al Leer la Nota (`effects: NoteEffect[]`):** Al revelarse la nota, aplica automáticamente en `GameStateService` los efectos configurados:
+      * `'UNLOCK_EXIT'`: Abre la zona de Salida (`isExitUnlocked = true`), que hasta ese momento permanecía bloqueada para la victoria.
+      * `'UNLOCK_COLOR_BLUE'` / `'UNLOCK_COLOR_GREEN'`: Activa puertas y spawns de ese color.
+      * `'SPAWN_BOSS_OR_HORDE'`: Genera una Abominación o grupo de zombis en la casilla de la nota o en un spawn designado.
+      * `'REVEAL_NEXT_OBJECTIVE'`: Activa objetivos secundarios ocultos hasta ese momento.
+  * **Salida Bloqueada Inicialmente (`startsLocked` en `EXIT`):** En misiones con Notas de evento, la zona `EXIT` puede configurarse como **cerrada al inicio (`isExitUnlocked: false`)**, mostrando un candado sobre el marcador de salida hasta que una `MissionNote` ejecute `'UNLOCK_EXIT'`.
+  * **Objetivos Ruidosos por Turno (`emitsNoiseEachTurn`):** Opcionalmente, en el editor se puede marcar un objetivo para que genere automáticamente `+1 ficha de ruido` en su casilla al inicio de cada Fase de Zombis mientras siga sin recogerse (ej. teléfonos sonando).
 
 
 
@@ -178,9 +193,48 @@ Estructura recomendada dentro de `src/app/`:
 
 
 ### 3.4. Estructura del Turno (Detalle de Reglas y Acciones)
-* **Búsqueda y Reorganización Gratuita Inmediata:** Al ejecutar la acción **Buscar** en un edificio sin zombis y robar una carta (`Weapon`):
-  * **Auto-equipamiento inicial:** Si el superviviente tiene algún hueco libre (`null`) en sus manos (`equipped[0]` o `equipped[1]`), el objeto se coloca inicialmente ahí; si ambas manos están llenas y hay hueco en la mochila (`backpack`), pasa al primer hueco disponible de `backpack`.
-  * **Reorganización Gratuita al Encontrar Objeto:** Siempre que se encuentre un objeto al buscar (tanto si había hueco libre como si el inventario estaba lleno), se ofrece al jugador la opción de **reorganizar libremente su propio inventario (`equipped` y `backpack`) o descartar objetos de forma totalmente gratuita (0 acciones adicionales)** antes de continuar, ya que el coste de la acción de Buscar ya fue abonado (o cubierto por `FREE_SEARCH`). Si el inventario estaba completamente lleno (2 manos + 3 mochila), se abre directamente el modal de **"Carta Encontrada (Inventario Lleno)"** para elegir qué objeto descartar, usar o intercambiar por el recién encontrado sin coste extra.
+* **Reglas Oficiales de Búsqueda (Zombicide 2.ª Edición) y Reorganización Gratuita:**
+  * **Dónde se puede buscar:** En **cualquier zona interior de edificio (`zone.type === 'BUILDING'`)** siempre que **no haya ningún zombi** en esa zona lógica (`getLogicalZoneIds(survivor.zoneId)`). Está prohibido buscar en zonas exteriores (`STREET`, `EXIT`, `VOID`), salvo regla especial de misión.
+  * **Límite por Superviviente y Turno (1 vez por turno):** Cada superviviente puede realizar la acción **Buscar** **una única vez por turno** (`survivor.hasSearchedThisTurn === false`), sin importar si después se mueve a otra habitación diferente (el consumo de `FREE_SEARCH` cubre el coste de `0 acciones`, pero cuenta igualmente como su única búsqueda del turno, salvo habilidades explícitas que permitan buscar más de una vez).
+  * **Sin límite por Habitación (Búsquedas repetibles):** No existe límite de búsquedas por habitación. Tanto el mismo superviviente en turnos posteriores como otros compañeros en sus respectivos turnos pueden volver a buscar en una habitación donde ya se haya buscado antes, siempre que siga libre de zombis.
+  * **Auto-equipamiento y Reorganización Gratuita Inmediata:** Al robar una carta del mazo (`Weapon`), si hay hueco libre en manos (`equipped`) o mochila (`backpack`) se coloca ahí y se abre el modal de inventario en modo **Reorganización Gratuita (`0 acciones`)** para redistribuir o descartar objetos; si los 5 huecos están llenos, se abre el modal de **"Carta Encontrada (Inventario Lleno)"**.
+* **Mazo Completo de Equipo y Armas Macarras (Zombicide 2.ª Edición):**
+  * **Reciclaje Automático del Mazo (`discardPile`):** Cuando se agotan las cartas de `equipmentDeck` al robar en una búsqueda, el sistema baraja automáticamente las cartas descartadas (`discardPile`) para regenerar el mazo sin interrumpir la partida.
+  * **Mazo de Equipo Estándar (Búsquedas en Edificios):**
+    * **Armas Cuerpo a Cuerpo (`range: [0, 0]`):**
+      * *Sartén (Frying Pan):* `0–0`, `1 dado`, `6+`, `Daño 1`, silenciosa (`isNoisy: false`), no abre puertas.
+      * *Palanca (Crowbar):* `0–0`, `1 dado`, `4+`, `Daño 1`, silenciosa (`isNoisy: false`), abre puertas sin ruido (`canOpenDoors: true`).
+      * *Bate de Béisbol (Baseball Bat):* `0–0`, `2 dados`, `3+`, `Daño 1`, silenciosa, no abre puertas.
+      * *Machete:* `0–0`, `2 dados`, `4+`, `Daño 2`, silenciosa, no abre puertas (emparejable).
+      * *Hacha de Bombero (Fire Axe):* `0–0`, `1 dado`, `4+`, `Daño 2`, silenciosa (`isNoisy: false`), abre puertas haciendo ruido (`canOpenDoors: true`).
+      * *Katana:* `0–0`, `2 dados`, `4+`, `Daño 1`, silenciosa, no abre puertas.
+      * *Kukri:* `0–0`, `1 dado`, `3+`, `Daño 1`, silenciosa, no abre puertas (emparejable).
+      * *Motosierra (Chainsaw):* `0–0`, `5 dados`, `5+`, `Daño 2`, ruidosa (`isNoisy: true`), abre puertas haciendo ruido (`canOpenDoors: true`).
+    * **Armas a Distancia (`maxRange >= 1`):**
+      * *Pistola (Pistol):* `0–1`, `1 dado`, `4+`, `Daño 1`, ruidosa (`isNoisy: true`), emparejable.
+      * *Pistola Silenciada (Silenced Pistol):* `0–1`, `1 dado`, `4+`, `Daño 1`, silenciosa (`isNoisy: false`), emparejable.
+      * *Revólver (Revolver):* `0–1`, `2 dados`, `4+`, `Daño 1`, ruidosa (`isNoisy: true`).
+      * *Subfusil (Sub-MG):* `0–1`, `3 dados`, `5+`, `Daño 1`, ruidosa (`isNoisy: true`), emparejable.
+      * *Escopeta (Shotgun):* `0–1`, `2 dados`, `4+`, `Daño 2`, ruidosa (`isNoisy: true`).
+      * *Escopeta Recortada (Sawed-off):* `0–1`, `2 dados`, `3+`, `Daño 1`, ruidosa (`isNoisy: true`), emparejable.
+      * *Rifle (Rifle):* `1–3`, `1 dado`, `3+`, `Daño 1`, ruidosa (`isNoisy: true`).
+      * *Rifle de Francotirador (Sniper Rifle):* `1–3`, `1 dado`, `3+`, `Daño 2`, ruidosa (`isNoisy: true`), permite elegir blanco ignorando prioridad de blancos a distancia (`ignoreTargetPriority: true`).
+      * *Ballesta (Crossbow):* `0–2`, `1 dado`, `3+`, `Daño 2`, silenciosa (`isNoisy: false`).
+    * **Objetos Especiales / Consumibles y Combinables:**
+      * *Cóctel Molotov (Molotov):* `0–1`, consumible de 1 uso (`isConsumable: true`), elimina **todas** las entidades (zombis y supervivientes) en la zona objetivo, incluida la Abominación.
+      * *Botella de Cristal (Glass Bottle) + Gasolina (Gasoline):* Cartas combinables; si un superviviente tiene ambas en su inventario, puede combinarlas gratis en un **Cóctel Molotov**.
+      * *Agua / Comida Enlatada / Bolsa de Arroz (Water / Canned Food / Bag of Rice):* Consumibles que otorgan `+3 XP` al descartarlos (`xpOnConsume: 3`).
+      * *Linterna (Flashlight):* Pasiva en mano/mochila que permite robar `+1 carta adicional` al realizar la acción Buscar.
+      * *Munición Abundante (Plenty of Ammo) / Cartuchos (Plenty of Shells):* Pasiva que permite repetir 1 vez las tiradas fallidas con armas de balas (`Pistola`, `Revólver`, `Subfusil`, `Rifle`, `Francotirador`) o escopetas (`Escopeta`, `Recortada`).
+  * **Mazo de Armas Macarras (`PIMP_WEAPONS` — Cajas de Arma Macarra / Recompensas Especiales):**
+    * *Golden AK-47:* `0–2`, `3 dados`, `3+`, `Daño 2`, ruidosa.
+    * *Pa's Gun (Rifle del Abuelo):* `1–3`, `2 dados`, `3+`, `Daño 2`, ruidosa, ignora prioridad de blancos.
+    * *Ma's Shotgun (Escopeta de Mamá):* `0–1`, `3 dados`, `3+`, `Daño 2`, ruidosa.
+    * *Evil Twins (Pistolas Gemelas):* `0–1`, `4 dados`, `4+`, `Daño 1`, ruidosa.
+    * *Nico's Special (Subfusil Especial):* `0–1`, `4 dados`, `4+`, `Daño 1`, ruidosa.
+    * *Zantetsuken (Katana Macarra):* `0–0`, `3 dados`, `3+`, `Daño 2`, silenciosa.
+    * *Nailbat (Bate con Clavos):* `0–0`, `3 dados`, `3+`, `Daño 2`, silenciosa.
+    * *Concrete Saw (Sierra de Hormigón):* `0–0`, `4 dados`, `4+`, `Daño 3`, ruidosa, abre puertas haciendo ruido.
 * **Intercambiar Objetos entre Supervivientes (1 Acción):** Si el superviviente activo comparte la **misma zona** (`zoneId`) con otro superviviente, se habilita el botón **"Intercambiar"** en el HUD. Al pulsarlo, se abre una vista dual con los inventarios (`equipped` y `backpack`) de ambos supervivientes, permitiendo mover y reorganizar libremente objetos entre los dos por el coste de **1 única acción** para el superviviente activo al confirmar.
 * **Deshacer Acciones (Undo paso a paso):** Durante la **Fase de Jugadores**, el jugador dispone de un botón **"Deshacer Acción"** en el HUD que revierte las acciones realizadas **una a una en orden inverso** (LIFO) dentro del turno actual (movimientos, apertura de puertas, ataques, reorganización de inventario, búsquedas, ruido). El historial de deshacer se limpia automáticamente al finalizar la Fase de Jugadores e iniciar la Fase de Zombis.
 * **Coste de Movimiento y Escape:** Moverse a una zona adyacente ortogonal cuesta **1 acción base**, más **1 acción adicional por cada zombi presente en la zona de origen** (ej. salir de una casilla con 2 zombis cuesta `1 + 2 = 3 acciones`). Si el superviviente no tiene `actionsLeft` suficientes para cubrir el coste total, no puede abandonar la zona.
@@ -568,15 +622,27 @@ export type DangerLevel = 'BLUE' | 'YELLOW' | 'ORANGE' | 'RED';
 export type ZombieType = 'WALKER' | 'RUNNER' | 'FATTY' | 'ABOMINATION';
 export type ZoneType = 'STREET' | 'BUILDING' | 'EXIT' | 'VOID';
 
+export type WeaponCategory = 'MELEE' | 'RANGED' | 'CONSUMABLE' | 'UTILITY';
+export type AmmoType = 'BULLETS' | 'SHELLS' | 'NONE';
+
 export interface Weapon {
   id: string;
   name: string;
-  range: [number, number]; // [min, max] ej. [0, 0] melee, [1, 2] distancia
+  category?: WeaponCategory;
+  range: [number, number]; // [min, max] ej. [0, 0] melee, [1, 3] rifle
   dice: number;
-  accuracy: number; // Valor mínimo en d6 (ej. 4 significa 4+)
+  accuracy: number;        // Valor mínimo en d6 (ej. 4 significa 4+)
   damage: number;
   isNoisy: boolean;
   canOpenDoors: boolean;
+  isPimpWeapon?: boolean;         // true para armas del mazo Macarra (Cajas de Arma Macarra)
+  dualWieldable?: boolean;        // Permite llevar dos iguales en ambas manos
+  ignoreTargetPriority?: boolean; // Rifle de Francotirador / Pa's Gun (elige blanco a distancia)
+  isConsumable?: boolean;         // Molotov, Comida, Agua, Arroz
+  isMolotov?: boolean;            // Elimina todo en la zona objetivo (incl. Abominación)
+  xpOnConsume?: number;           // +3 XP para Agua / Comida / Arroz
+  ammoType?: AmmoType;            // Para sinergia con Munición Abundante / Cartuchos
+  utilityEffect?: 'EXTRA_SEARCH_CARD' | 'REROLL_BULLETS' | 'REROLL_SHELLS' | 'COMBINE_GASOLINE' | 'COMBINE_BOTTLE';
 }
 
 export type SkillId =
@@ -722,6 +788,8 @@ export interface MissionDefinition {
   zones: Zone[];
   initialSurvivors: Survivor[];
   updatedAt?: string;
+  exitStartsLocked?: boolean;
+  notes?: MissionNote[];
 }
 
 export interface Zombie {
@@ -751,13 +819,38 @@ export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
 
 export type TacticalColor = 'RED' | 'BLUE' | 'GREEN';
 
+export type NoteTriggerType =
+  | 'ON_ZONE_INTERACT'
+  | 'ON_ALL_OBJECTIVES_COLLECTED'
+  | 'ON_COLOR_UNLOCKED';
+
+export type NoteEffectType =
+  | 'UNLOCK_EXIT'
+  | 'UNLOCK_COLOR_BLUE'
+  | 'UNLOCK_COLOR_GREEN'
+  | 'SPAWN_ABOMINATION'
+  | 'SPAWN_HORDE';
+
+export interface MissionNote {
+  id: string;
+  noteNumber: number;          // 1, 2, 3...
+  title: string;               // ej. "NOTA #1"
+  storyText: string;           // Texto narrativo que aparece en el modal al activarse
+  noteImage?: string;          // Imagen opcional subida desde local (Data URL comprimido WebP/JPEG)
+  triggerType: NoteTriggerType;
+  targetZoneId?: string;       // Casilla donde aparece el icono NOTE (si triggerType === 'ON_ZONE_INTERACT')
+  effects: NoteEffectType[];   // Efectos mecánicos al leerla (ej. ['UNLOCK_EXIT'])
+  isTriggered?: boolean;       // true una vez leída en partida
+}
+
 export interface ZoneObjectiveConfig {
-  label: string;                // ej. "Vial de Suero", "Arroz", "Provisiones", "Control Remoto"
-  icon?: string;                // ej. "🧪", "🍚", "📦", "🎛️", "🎯"
-  color: TacticalColor;         // 'RED' estándar, 'BLUE' o 'GREEN'
-  xpReward: number;             // XP configurable (ej. 5)
-  rewardWeaponId?: string;      // ID de arma/carta especial opcional (ej. 'molotov', 'ultrared_shotgun')
-  countsTowardVictory: boolean; // Si es necesario recogerlo para ganar la misión
+  label: string;
+  icon?: string;
+  color: TacticalColor;
+  xpReward: number;
+  rewardWeaponId?: string;
+  countsTowardVictory: boolean;
+  emitsNoiseEachTurn?: boolean; // Si true, añade +1 ficha de ruido al inicio de cada Fase de Zombis mientras siga activo
 }
 
 export interface MissionVictoryRules {
@@ -791,6 +884,7 @@ export interface Zone {
     isDoorOpen: boolean;
     doorColor?: TacticalColor;
   }[];
+  noteNumber?: number; // Muestra el icono gráfico NOTE #N en el tablero
 }
 
 export interface GameSnapshot {
@@ -812,6 +906,11 @@ export interface GameSnapshot {
     BLUE: boolean;
     GREEN: boolean;
   };
+  equipmentDeck: Weapon[];
+  discardPile?: Weapon[];
+  isExitUnlocked: boolean;
+  notes: MissionNote[];
+  activeNoteModal: MissionNote | null; // Nota recién activada pendiente de leer/cerrar por los jugadores
 }
 
 export interface PlayerAssignment {
@@ -874,7 +973,7 @@ export interface SupabaseGameRow {
 * **Iconografía Gráfica del Tablero y Cofres (`BoardComponent`, `GameStateService` y `AiDirectorService`):**
     * Renderizar mediante iconos/SVGs limpios las **puertas abiertas/cerradas** en las aristas de las casillas (manteniendo visibles las puertas exteriores por encima de la niebla de guerra), las **zonas de aparición numeradas (`spawnOrder`)**, la **zona de salida (`EXIT`)**, los **objetivos (`hasObjective`)** y los **cofres cerrados/abiertos (`hasSearchChest` / `isChestSearched`)**.
     * Actualizar `AiDirectorService` para procesar los `SPAWN_ZONE` ordenados ascendentemente por `spawnOrder`.
-    * Actualizar `GameStateService.search()` para exigir `zone.hasSearchChest && !zone.isChestSearched` y marcar `isChestSearched = true` al buscar (cambiando el icono de cofre cerrado a cofre abierto, y revertible con *Deshacer*).
+    * Actualizar `GameStateService.search()` según las reglas oficiales de Zombicide 2.ª Edición: permitir buscar en **cualquier casilla `BUILDING` sin zombis** (sin exigir `hasSearchChest`), bloqueando únicamente si `survivor.hasSearchedThisTurn === true` o si hay zombis en la zona lógica; reservar los cofres (`hasSearchChest && !isChestSearched`) como **Cajas de Arma Macarra** activables mediante la acción de interactuar/abrir caja sin consumir `hasSearchedThisTurn`.
     * **Generador de Misiones Aleatorias (`MissionGeneratorService` y `LobbyComponent`):** Implementar un generador de misiones parametrizable (tamaño **`3×3`, `6×6`, `8×8` o `9×9`**, dificultad/cantidad de spawns `2-6`, número de objetivos `1-6` y número de supervivientes `2-6`) que coloque automáticamente edificios con puertas perimetrales/interiores, cofres cerrados, zonas de aparición numeradas y salida. Añadir en el selector de **Misión** del Lobby la opción **"🎲 Misión Aleatoria (Generada)"** para crear partidas infinitas.
 * **Zoom Real de Tablero y Scroll Bidireccional (`BoardComponent`):**
   * El contenedor de scroll (`.board-viewport`) debe tener `display: flex; overflow: auto; width: 100%; height: 100%;` **sin `justify-content: center` ni `align-items: center`** (para no recortar los bordes izquierdo y superior al hacer zoom).
@@ -1015,7 +1114,19 @@ export interface SupabaseGameRow {
   17. **Heartbeat de Presencia y Toma de Control por Inactividad (`> 60s`):**
       * Implementar en `SupabaseSyncService` un heartbeat cada `20s` que actualice `last_seen_at` en `game_players` y exponga el método `takeoverInactiveSurvivor(survivorId)` llamando a la RPC `takeover_inactive_survivor`.
       * En el **Panel 01 EQUIPO** y el banner de turno del HUD, detectar si el jugador propietario de un superviviente lleva más de `60s` sin señal (`now - lastSeenAt > 60_000` y fuera de Realtime Presence), mostrando el estado **"Desconectado"** y el botón **"Tomar Control"** para reasignar el personaje al instante.
-      
+  18. **Sistema de Notas de Escenario, Salida Bloqueada y Objetivos Ruidosos (`MissionNote`):**
+      * **Marcador Visual (`ZoneMarkerComponent`):** Añadir el tipo `'NOTE'` que dibuje una tarjeta táctica amarilla/oscura con el texto `NOTE #N` en las casillas asignadas, y mostrar estado cerrado/abierto en el marcador `'EXIT'` según `isExitUnlocked()`.
+      * **Editor de Misiones, Imagen de Nota y Generación con IA (`MissionEditorComponent` & `MissionStoryAiService`):**
+        * Añadir una pestaña/sección **"Notas de Escenario"** donde crear notas (`Nota #1`, `Nota #2`...), redactar su relato, elegir su disparador (*Al interactuar en casilla NOTE*, *Al recoger todos los objetivos*, *Al activar color Azul/Verde*), asignar casilla si aplica, marcar efectos (*Abrir Salida EXIT*, *Desbloquear Azul/Verde*, *Generar Abominación*) y activar opcionalmente *"Salida bloqueada hasta leer nota"* o *"Objetivo emite ruido cada turno"*.
+        * **Imagen Ilustrada Opcional por Nota (`noteImage`):** Permitir subir una imagen desde el ordenador local (`<input type="file" accept="image/*">`) para cada nota (con botón **"Subir Imagen"** y **"Quitar Imagen"**). La imagen se redimensiona y comprime automáticamente en cliente con `<canvas>` (máximo `700px` de lado, `image/webp` o `image/jpeg` calidad `0.80`, `< 150 KB`) para viajar dentro de `MissionDefinition` y `PersistedGameState` sin saturar Supabase.
+        * **Botón "✨ Redactar Nota con IA" en cada Nota:** Incluir junto al área de texto `storyText` un botón **"✨ Generar texto con IA"** que invoque `MissionStoryAiService.generateNoteStory(mission, note)` enviando el título de la misión, la historia principal (`story`), los objetivos y los efectos configurados en esa nota (ej. *"la salida por fin se abre"*, *"aparece una Abominación"*) para generar 1–2 párrafos estilo carta narrativa de Zombicide, con respaldo local automático si no hay conexión o API Key.
+      * **Motor y Modal Narrativo en Partida (`GameStateService`, `AiDirectorService` & `features/hud/`):**
+        * Evaluar disparadores de notas automáticamente al recoger objetivos o al pulsar **"Leer Nota"** en una casilla `NOTE`.
+        * Al activarse una nota, aplicar sus `effects` (`isExitUnlocked = true`, etc.) y abrir un modal táctico (`activeNoteModal`, sincronizado con todos los jugadores) que muestre la **imagen ilustrada (`noteImage`)** en grande si existe, el relato `storyText` y un resumen destacado de los efectos activados (ej. *"La Salida ya está abierta"*), exigiendo `isExitUnlocked === true` para declarar `VICTORY` en `EXIT`.
+        * En `AiDirectorService`, al inicio de cada Fase de Zombis, sumar `+1 noiseTokens` en cualquier zona que tenga un objetivo sin recoger con `emitsNoiseEachTurn === true`.
+
+
+
 ---
 
 ## 6. Instrucciones para GitHub Copilot

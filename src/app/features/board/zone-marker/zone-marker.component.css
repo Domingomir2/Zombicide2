@@ -102,6 +102,8 @@ svg {
 }
 
 .exit svg { width: 22px; height: 22px; }
+.exit-locked { border-color: #ef4444; background: rgba(48, 18, 18, .94); color: #ff7777; }
+:host(.exit-locked-host) { color: #ff7777; }
 .exit b, .objective b { font: 7px 'IBM Plex Mono', monospace; letter-spacing: .08em; }
 
 .chest {
@@ -151,6 +153,17 @@ svg {
 }
 .switch svg { width: 24px; height: 22px; }
 .switch b { font: 6px 'IBM Plex Mono', monospace; }
+
+.note {
+  min-width: 46px;
+  min-height: 30px;
+  padding: 3px;
+  border-color: #76c9d4;
+  background: rgba(16, 35, 40, .95);
+  color: #a6edf3;
+}
+.note b { font: 7px 'IBM Plex Mono', monospace; }
+.note svg { width: 17px; height: 17px; }
 
 @keyframes objective-beacon {
   50% { box-shadow: 0 0 13px rgba(239, 68, 68, .45); }

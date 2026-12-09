@@ -3,7 +3,14 @@ import type { TacticalColor, Zone, ZoneObjectiveConfig, ZoneType } from '../mode
 import { WEAPON_CATALOG } from '../models/card.models';
 import type { Survivor } from '../models/entity.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
-import type { DangerLevel, Mission, MissionVictoryRules } from '../models/game.models';
+import type {
+  DangerLevel,
+  Mission,
+  MissionNote,
+  MissionVictoryRules,
+  NoteEffectType,
+  NoteTriggerType,
+} from '../models/game.models';
 import type { MissionDefinition, UserMissionRow, UserMissionWrite } from '../models/multiplayer.models';
 import { MissionGeneratorService, type MissionGridSize } from './mission-generator.service';
 import { SupabaseSyncService } from './supabase-sync.service';
@@ -22,6 +29,8 @@ interface PortableMission {
   initialSurvivorPositions?: string[];
   boardBackgroundImage?: string;
   victoryRules?: MissionVictoryRules;
+  exitStartsLocked?: boolean;
+  notes?: MissionNote[];
 }
 
 const DANGER_LEVELS: DangerLevel[] = ['BLUE', 'YELLOW', 'ORANGE', 'RED'];
@@ -170,11 +179,17 @@ export class MissionService {
       difficulty: definition.difficulty ?? 'YELLOW',
       boardBackgroundImage: definition.boardBackgroundImage,
       victoryRules: definition.victoryRules ?? structuredClone(DEFAULT_MISSION_VICTORY_RULES),
+      exitStartsLocked: definition.exitStartsLocked,
+      notes: structuredClone(definition.notes ?? []),
       survivorCount: definition.survivorCount,
       zones: definition.zones.length > 0 ? structuredClone(definition.zones) : undefined,
       startingZoneId: definition.startingZoneId,
       initialSurvivorPositions: definition.initialSurvivorPositions,
     };
+  }
+
+  validateMissionNotes(notes: MissionNote[] | undefined, zones: Zone[]): void {
+    this.parseMissionNotes(notes, zones);
   }
 
   exportMissionToJson(mission: MissionDefinition): void {
@@ -190,6 +205,8 @@ export class MissionService {
       difficulty: mission.difficulty,
       boardBackgroundImage: mission.boardBackgroundImage,
       victoryRules: mission.victoryRules,
+      exitStartsLocked: mission.exitStartsLocked,
+      notes: mission.notes,
       startingZoneId: mission.startingZoneId,
       initialSurvivorPositions: mission.initialSurvivorPositions,
     };
@@ -271,6 +288,10 @@ export class MissionService {
     if (parsed['story'] !== undefined && typeof parsed['story'] !== 'string') {
       throw new Error('La historia de la misión no es válida.');
     }
+    if (parsed['exitStartsLocked'] !== undefined &&
+      typeof parsed['exitStartsLocked'] !== 'boolean') {
+      throw new Error('La configuración de salida bloqueada no es válida.');
+    }
     if (
       parsed['boardBackgroundImage'] !== undefined &&
       typeof parsed['boardBackgroundImage'] !== 'string'
@@ -278,6 +299,11 @@ export class MissionService {
       throw new Error('La imagen de fondo de la misión no es válida.');
     }
     const victoryRules = this.parseVictoryRules(parsed['victoryRules']);
+    const notes = this.parseMissionNotes(parsed['notes'], zones);
+    if (parsed['exitStartsLocked'] === true &&
+      !notes.some((note) => note.effects.includes('UNLOCK_EXIT'))) {
+      throw new Error('Una salida bloqueada necesita una nota que la desbloquee.');
+    }
     if (
       victoryRules.activateAllSwitches &&
       !zones.some((zone) => zone.switchColor !== undefined)
@@ -297,6 +323,8 @@ export class MissionService {
       difficulty: isDangerLevel(parsed['difficulty']) ? parsed['difficulty'] : 'YELLOW',
       boardBackgroundImage: parsed['boardBackgroundImage'] as string | undefined,
       victoryRules,
+      exitStartsLocked: parsed['exitStartsLocked'] === true,
+      notes,
       isPredefined: false,
       survivorCount,
       gridSize,
@@ -417,6 +445,11 @@ export class MissionService {
     const startingZoneId = mission.initialSurvivorPositions?.[0] || mission.startingZoneId || '';
     this.generator.validateMissionMap(zones, startingZoneId, mission.initialSurvivorPositions);
     const victoryRules = this.parseVictoryRules(mission.victoryRules);
+    const notes = this.parseMissionNotes(mission.notes, zones);
+    if (mission.exitStartsLocked === true &&
+      !notes.some((note) => note.effects.includes('UNLOCK_EXIT'))) {
+      throw new Error('Una salida bloqueada necesita una nota que la desbloquee.');
+    }
     if (
       victoryRules.activateAllSwitches &&
       !zones.some((zone) => zone.switchColor !== undefined)
@@ -430,6 +463,8 @@ export class MissionService {
       objective: this.objectiveForZones(zones),
       zones,
       victoryRules,
+      exitStartsLocked: mission.exitStartsLocked === true,
+      notes,
       startingZoneId,
       initialSurvivorPositions: mission.initialSurvivorPositions?.slice(0, mission.survivorCount) ?? [],
       missionKey: mission.missionKey || `custom-${crypto.randomUUID()}`,
@@ -450,6 +485,7 @@ export class MissionService {
       x: zone.x,
       y: zone.y,
       type: zone.type,
+      ...(zone.noteNumber !== undefined ? { noteNumber: zone.noteNumber } : {}),
       noiseTokens: zone.noiseTokens,
       hasObjective: zone.hasObjective,
       ...(zone.objectiveConfig ? { objectiveConfig: structuredClone(zone.objectiveConfig) } : {}),
@@ -497,6 +533,13 @@ export class MissionService {
       if (value['spawnOrder'] !== undefined &&
         (!Number.isInteger(value['spawnOrder']) || (value['spawnOrder'] as number) < 1)) {
         throw new Error(`El orden de aparición de ${id} no es válido.`);
+      }
+      if (value['noteNumber'] !== undefined &&
+        (!Number.isInteger(value['noteNumber']) || (value['noteNumber'] as number) < 1)) {
+        throw new Error(`El número de nota de ${id} no es válido.`);
+      }
+      if (value['noteNumber'] !== undefined && type === 'VOID') {
+        throw new Error(`La casilla inaccesible ${id} no puede contener una nota.`);
       }
       for (const flag of optionalFlags) {
         if (value[flag] !== undefined && typeof value[flag] !== 'boolean') {
@@ -570,6 +613,7 @@ export class MissionService {
         x: x as number,
         y: y as number,
         type: type as ZoneType,
+        ...(typeof value['noteNumber'] === 'number' ? { noteNumber: value['noteNumber'] } : {}),
         noiseTokens: noiseTokens as number,
         hasObjective,
         ...(objectiveConfig ? { objectiveConfig } : {}),
@@ -657,7 +701,15 @@ export class MissionService {
       throw new Error(`La configuración del objetivo de ${zoneId} no es válida.`);
     }
 
-    const { label, icon, color, xpReward, rewardWeaponId, countsTowardVictory } = value;
+    const {
+      label,
+      icon,
+      color,
+      xpReward,
+      rewardWeaponId,
+      countsTowardVictory,
+      emitsNoiseEachTurn,
+    } = value;
     if (
       typeof label !== 'string' ||
       !label.trim() ||
@@ -670,7 +722,8 @@ export class MissionService {
       xpReward > 25 ||
       (rewardWeaponId !== undefined &&
         (typeof rewardWeaponId !== 'string' || !WEAPON_IDS.has(rewardWeaponId))) ||
-      typeof countsTowardVictory !== 'boolean'
+      typeof countsTowardVictory !== 'boolean' ||
+      (emitsNoiseEachTurn !== undefined && typeof emitsNoiseEachTurn !== 'boolean')
     ) {
       throw new Error(`La configuración del objetivo de ${zoneId} no es válida.`);
     }
@@ -682,7 +735,109 @@ export class MissionService {
       xpReward,
       ...(typeof rewardWeaponId === 'string' ? { rewardWeaponId } : {}),
       countsTowardVictory,
+      ...(typeof emitsNoiseEachTurn === 'boolean' ? { emitsNoiseEachTurn } : {}),
     };
+  }
+
+  private parseMissionNotes(value: unknown, zones: Zone[]): MissionNote[] {
+    if (value === undefined) {
+      if (zones.some((zone) => zone.noteNumber !== undefined)) {
+        throw new Error('Hay marcadores NOTE sin una nota configurada.');
+      }
+      return [];
+    }
+    if (!Array.isArray(value)) throw new Error('La lista de notas no es válida.');
+
+    const zoneById = new Map(zones.map((zone) => [zone.id, zone]));
+    const noteIds = new Set<string>();
+    const noteNumbers = new Set<number>();
+    const noteZones = new Set<string>();
+    const triggers: NoteTriggerType[] = [
+      'ON_ZONE_INTERACT',
+      'ON_ALL_OBJECTIVES_COLLECTED',
+      'ON_COLOR_UNLOCKED',
+    ];
+    const effects: NoteEffectType[] = [
+      'UNLOCK_EXIT',
+      'UNLOCK_COLOR_BLUE',
+      'UNLOCK_COLOR_GREEN',
+      'SPAWN_ABOMINATION',
+      'SPAWN_HORDE',
+    ];
+    const notes = value.map((entry, index): MissionNote => {
+      if (!isRecord(entry)) throw new Error(`La nota ${index + 1} no es válida.`);
+      const {
+        id,
+        noteNumber,
+        title,
+        storyText,
+        noteImage,
+        triggerType,
+        targetZoneId,
+        triggerColor,
+      } = entry;
+      if (
+        typeof id !== 'string' || !id.trim() ||
+        !Number.isInteger(noteNumber) || (noteNumber as number) < 1 ||
+        typeof title !== 'string' || !title.trim() || title.trim().length > 64 ||
+        typeof storyText !== 'string' || !storyText.trim() || storyText.length > 4000 ||
+        (noteImage !== undefined && !this.isValidNoteImage(noteImage)) ||
+        typeof triggerType !== 'string' || !triggers.includes(triggerType as NoteTriggerType) ||
+        !Array.isArray(entry['effects']) ||
+        !entry['effects'].every((effect) => typeof effect === 'string' &&
+          effects.includes(effect as NoteEffectType)) ||
+        (triggerColor !== undefined && triggerColor !== 'BLUE' && triggerColor !== 'GREEN') ||
+        (triggerType === 'ON_ZONE_INTERACT' && typeof targetZoneId !== 'string') ||
+        (targetZoneId !== undefined && typeof targetZoneId !== 'string')
+      ) {
+        throw new Error(`La nota ${index + 1} no es válida.`);
+      }
+      if (noteIds.has(id) || noteNumbers.has(noteNumber as number)) {
+        throw new Error('Las notas no pueden repetir identificador ni número.');
+      }
+      noteIds.add(id);
+      noteNumbers.add(noteNumber as number);
+      if (triggerType === 'ON_COLOR_UNLOCKED' && triggerColor === undefined) {
+        throw new Error(`Indica el color que activa la nota ${noteNumber}.`);
+      }
+      if (triggerType === 'ON_ZONE_INTERACT') {
+        const zone = zoneById.get(targetZoneId as string);
+        if (!zone || zone.type === 'VOID' || zone.noteNumber !== noteNumber ||
+          noteZones.has(targetZoneId as string)) {
+          throw new Error(`La nota ${noteNumber} debe estar vinculada a una casilla válida.`);
+        }
+        noteZones.add(targetZoneId as string);
+      }
+      return {
+        id: id.trim(),
+        noteNumber: noteNumber as number,
+        title: title.trim(),
+        storyText: storyText.trim(),
+        ...(typeof noteImage === 'string' ? { noteImage } : {}),
+        triggerType: triggerType as NoteTriggerType,
+        ...(typeof targetZoneId === 'string' ? { targetZoneId } : {}),
+        ...(triggerColor === 'BLUE' || triggerColor === 'GREEN' ? { triggerColor } : {}),
+        effects: [...entry['effects']] as NoteEffectType[],
+        isTriggered: false,
+      };
+    });
+    if (zones.some((zone) =>
+      zone.noteNumber !== undefined &&
+      !notes.some((note) => note.noteNumber === zone.noteNumber &&
+        note.triggerType === 'ON_ZONE_INTERACT' && note.targetZoneId === zone.id),
+    )) {
+      throw new Error('Todos los marcadores NOTE deben corresponder a una nota interactiva.');
+    }
+    return notes.sort((first, second) => first.noteNumber - second.noteNumber);
+  }
+
+  private isValidNoteImage(value: unknown): value is string {
+    if (typeof value !== 'string') return false;
+    const match = /^data:image\/(?:webp|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+    if (!match) return false;
+    const base64 = match[1];
+    const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+    return base64.length * 3 / 4 - padding < 150 * 1024;
   }
 
   private parseVictoryRules(value: unknown): MissionVictoryRules {
@@ -744,6 +899,8 @@ export class MissionService {
         initialSurvivorPositions: mission.initialSurvivorPositions,
         boardBackgroundImage: mission.boardBackgroundImage,
         victoryRules: mission.victoryRules,
+        exitStartsLocked: mission.exitStartsLocked,
+        notes: mission.notes,
       },
     };
   }
@@ -767,6 +924,8 @@ export class MissionService {
       initialSurvivorPositions: row.mission_data.initialSurvivorPositions,
       boardBackgroundImage: row.mission_data.boardBackgroundImage,
       victoryRules: row.mission_data.victoryRules,
+      exitStartsLocked: row.mission_data.exitStartsLocked,
+      notes: row.mission_data.notes ?? [],
       updatedAt: row.updated_at,
     };
   }

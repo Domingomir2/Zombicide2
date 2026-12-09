@@ -75,6 +75,22 @@
 
       @if (pendingWeapon()) {
         <section class="pending-loot">
+          @if (pendingChoices().length > 1) {
+            <h3>Elige la carta que quieres conservar</h3>
+            <div class="slot-list">
+              @for (choice of pendingChoices(); track $index) {
+                <button
+                  type="button"
+                  class="inventory-slot"
+                  [class.selected]="pendingWeapon()?.id === choice.id"
+                  (click)="selectPendingChoice(choice)"
+                >
+                  <span>CARTA ENCONTRADA {{ $index + 1 }}</span>
+                  <strong>{{ choice.name }}</strong>
+                </button>
+              }
+            </div>
+          }
           <h3>Objeto pendiente</h3>
           <button
             type="button"

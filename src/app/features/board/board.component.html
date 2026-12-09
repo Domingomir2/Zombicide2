@@ -48,6 +48,11 @@
       (click)="onZoneClick(zone)"
     >
       @if (zone.type !== 'VOID') {
+      @if (zone.noteNumber !== undefined) {
+        <div class="zone-markers" [style.zIndex]="isZoneUnrevealed(zone) ? 9 : null">
+          <app-zone-marker type="NOTE" [label]="'NOTA #' + zone.noteNumber" />
+        </div>
+      }
       @if (!isZoneUnrevealed(zone)) {
         <span class="zone-number">{{ zone.id.replace('z-', '') }}</span>
         <span class="zone-label">{{ zoneLabel(zone) }}</span>
@@ -57,7 +62,7 @@
             <app-zone-marker type="SPAWN" [color]="zone.spawnColor ?? 'RED'" [spawnOrder]="zone.spawnOrder" />
           }
           @if (zone.type === 'EXIT') {
-            <app-zone-marker type="EXIT" />
+            <app-zone-marker type="EXIT" [locked]="!state.isExitUnlocked()" />
           }
           @if (zone.hasSearchChest) {
             <app-zone-marker [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" />

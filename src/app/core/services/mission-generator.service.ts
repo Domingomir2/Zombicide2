@@ -184,6 +184,7 @@ export class MissionGeneratorService {
           isChestSearched: false,
           isRevealed: false,
           hasSpawned: false,
+          noteNumber: undefined,
           connections: [],
         };
       }
@@ -247,6 +248,7 @@ export class MissionGeneratorService {
           zone.switchColor !== undefined ||
           zone.switchActivated !== undefined ||
           zone.randomizeObjectiveColor === true ||
+          zone.noteNumber !== undefined ||
           Boolean(zone.roomGroupId) ||
           zone.noiseTokens > 0 ||
           zone.connections.length > 0),
@@ -279,6 +281,10 @@ export class MissionGeneratorService {
           (zone.objectiveConfig.rewardWeaponId !== undefined &&
             !WEAPON_IDS.has(zone.objectiveConfig.rewardWeaponId)) ||
           typeof zone.objectiveConfig.countsTowardVictory !== 'boolean')) ||
+      zone.noteNumber !== undefined &&
+        (!Number.isInteger(zone.noteNumber) || zone.noteNumber < 1) ||
+      (zone.objectiveConfig?.emitsNoiseEachTurn !== undefined &&
+        typeof zone.objectiveConfig.emitsNoiseEachTurn !== 'boolean') ||
       zone.connections.some((connection) =>
         connection.doorColor !== undefined &&
         (!tacticalColors.includes(connection.doorColor) || !connection.hasDoor),

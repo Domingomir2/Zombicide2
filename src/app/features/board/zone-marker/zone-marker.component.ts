@@ -10,7 +10,8 @@ type ZoneMarkerType =
   | 'CHEST_OPEN'
   | 'OBJECTIVE'
   | 'START'
-  | 'SWITCH';
+  | 'SWITCH'
+  | 'NOTE';
 type ZoneMarkerEdge = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
 
 @Component({
@@ -26,6 +27,7 @@ type ZoneMarkerEdge = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
     '[class.marker-blue]': "color() === 'BLUE'",
     '[class.marker-green]': "color() === 'GREEN'",
     '[class.switch-marker-host]': "type() === 'SWITCH'",
+    '[class.exit-locked-host]': "type() === 'EXIT' && locked()",
     '[class.door-edge-top]': "edge() === 'TOP'",
     '[class.door-edge-bottom]': "edge() === 'BOTTOM'",
     '[class.door-edge-left]': "edge() === 'LEFT'",
@@ -47,12 +49,13 @@ export class ZoneMarkerComponent {
         : `Puerta ${this.colorName()} cerrada`;
       case 'DOOR_OPEN': return 'Puerta abierta';
       case 'SPAWN': return `Zona de aparición ${this.colorName()} #${this.spawnOrder() ?? 99}`;
-      case 'EXIT': return 'Punto de extracción';
+      case 'EXIT': return this.locked() ? 'Salida bloqueada' : 'Salida abierta';
       case 'CHEST_CLOSED': return 'Cofre de búsqueda cerrado · Buscar disponible';
       case 'CHEST_OPEN': return 'Cofre de búsqueda abierto y vacío';
       case 'OBJECTIVE': return this.label() ? `Objetivo: ${this.label()}` : 'Objetivo pendiente';
       case 'START': return `Posición inicial ${this.spawnOrder() ?? 1}`;
       case 'SWITCH': return `Interruptor ${this.colorName()}`;
+      case 'NOTE': return `Nota de escenario ${this.label()}`;
     }
   }
 

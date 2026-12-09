@@ -2,7 +2,12 @@ import { Component, computed, inject, input, OnInit, output, signal } from '@ang
 import { firstValueFrom } from 'rxjs';
 import type { TacticalColor, Zone, ZoneObjectiveConfig, ZoneType } from '../../core/models/board.models';
 import { WEAPON_CATALOG } from '../../core/models/card.models';
-import type { MissionVictoryRules } from '../../core/models/game.models';
+import type {
+  MissionNote,
+  MissionVictoryRules,
+  NoteEffectType,
+  NoteTriggerType,
+} from '../../core/models/game.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 import { MissionGeneratorService, type MissionGridSize } from '../../core/services/mission-generator.service';
@@ -13,7 +18,10 @@ import {
 } from '../../core/services/mission-story-ai.service';
 import { ZoneMarkerComponent } from '../board/zone-marker/zone-marker.component';
 import { cycleConnectionState, edgeDelta, makeMissionDraft, type MissionDraft, type MissionEditorEdge } from './mission-editor-map';
-import { compressBoardBackgroundImage } from './mission-editor-image.util';
+import {
+  compressBoardBackgroundImage,
+  compressMissionNoteImage,
+} from './mission-editor-image.util';
 import { MissionEditorJsonControlsComponent } from './mission-editor-json-controls.component';
 import { MissionBriefingModalComponent } from '../hud/mission-briefing-modal/mission-briefing-modal.component';
 
@@ -46,6 +54,9 @@ export class MissionEditorComponent implements OnInit {
   protected readonly busy = signal(false);
   protected readonly backgroundBusy = signal(false);
   protected readonly isGeneratingStory = signal(false);
+  protected readonly generatingNoteId = signal<string | null>(null);
+  protected readonly noteGenerationFeedback = signal<Record<string, string>>({});
+  protected readonly noteImageBusyId = signal<string | null>(null);
   protected readonly briefingPreviewOpen = signal(false);
   protected readonly storyTone = signal<MissionStoryTone>('TENSE');
   protected readonly storyGenerationNotice = signal('');
@@ -59,6 +70,18 @@ export class MissionEditorComponent implements OnInit {
   protected readonly switchColorMode = signal<SwitchColorMode>('BLUE');
   protected readonly selectedObjectiveZoneId = signal('');
   protected readonly rewardWeapons = WEAPON_CATALOG;
+  protected readonly noteTriggers: NoteTriggerType[] = [
+    'ON_ZONE_INTERACT',
+    'ON_ALL_OBJECTIVES_COLLECTED',
+    'ON_COLOR_UNLOCKED',
+  ];
+  protected readonly noteEffects: NoteEffectType[] = [
+    'UNLOCK_EXIT',
+    'UNLOCK_COLOR_BLUE',
+    'UNLOCK_COLOR_GREEN',
+    'SPAWN_ABOMINATION',
+    'SPAWN_HORDE',
+  ];
   protected readonly objectiveZones = computed(() =>
     this.draft()?.zones.filter((zone) => zone.hasObjective) ?? [],
   );
@@ -92,6 +115,11 @@ export class MissionEditorComponent implements OnInit {
     if (!draft) return 'Prepara el mapa antes de guardar.';
     try {
       this.generator.validateMissionMap(draft.zones, draft.initialSurvivorPositions[0] ?? '', draft.initialSurvivorPositions);
+      this.missions.validateMissionNotes(draft.notes, draft.zones);
+      if (draft.exitStartsLocked &&
+        !draft.notes.some((note) => note.effects.includes('UNLOCK_EXIT'))) {
+        return 'Añade una nota con el efecto «Desbloquear la salida».';
+      }
       if (
         draft.victoryRules?.activateAllSwitches &&
         !draft.zones.some((zone) => zone.switchColor !== undefined)
@@ -186,6 +214,179 @@ export class MissionEditorComponent implements OnInit {
     });
   }
 
+  protected updateObjectiveNoise(event: Event): void {
+    this.updateSelectedObjective({
+      emitsNoiseEachTurn: (event.target as HTMLInputElement).checked,
+    });
+  }
+
+  protected updateExitStartsLocked(event: Event): void {
+    this.updateDraft({ exitStartsLocked: (event.target as HTMLInputElement).checked });
+  }
+
+  protected addNote(): void {
+    const draft = this.draft();
+    const targetZone = draft?.zones.find((zone) =>
+      zone.type !== 'VOID' && zone.noteNumber === undefined,
+    );
+    if (!draft || !targetZone) {
+      this.error.set('No hay casillas accesibles libres para colocar una nota.');
+      return;
+    }
+    const noteNumber = Math.max(0, ...draft.notes.map((note) => note.noteNumber)) + 1;
+    const note: MissionNote = {
+      id: crypto.randomUUID(),
+      noteNumber,
+      title: `Nota #${noteNumber}`,
+      storyText: 'Texto narrativo de la nota.',
+      triggerType: 'ON_ZONE_INTERACT',
+      targetZoneId: targetZone.id,
+      effects: [],
+    };
+    this.updateDraft({
+      notes: [...draft.notes, note],
+      zones: draft.zones.map((zone) =>
+        zone.id === targetZone.id ? { ...zone, noteNumber } : zone,
+      ),
+    });
+    this.error.set('');
+  }
+
+  protected removeNote(noteId: string): void {
+    const draft = this.draft();
+    if (!draft) return;
+    const notes = draft.notes
+      .filter((note) => note.id !== noteId)
+      .sort((first, second) => first.noteNumber - second.noteNumber)
+      .map((note, index) => ({ ...note, noteNumber: index + 1 }));
+    this.updateDraft({
+      notes,
+      zones: draft.zones.map((zone) => {
+        const note = notes.find((candidate) =>
+          candidate.triggerType === 'ON_ZONE_INTERACT' &&
+          candidate.targetZoneId === zone.id,
+        );
+        return zone.noteNumber !== undefined || note
+          ? { ...zone, noteNumber: note?.noteNumber }
+          : zone;
+      }),
+    });
+  }
+
+  protected updateNoteText(
+    noteId: string,
+    field: 'title' | 'storyText',
+    event: Event,
+  ): void {
+    const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
+    this.updateNote(noteId, { [field]: value });
+  }
+
+  protected updateNoteTrigger(noteId: string, event: Event): void {
+    const triggerType = (event.target as HTMLSelectElement).value as NoteTriggerType;
+    const draft = this.draft();
+    const note = draft?.notes.find((candidate) => candidate.id === noteId);
+    if (!draft || !note || !this.noteTriggers.includes(triggerType)) return;
+    const targetZone = triggerType === 'ON_ZONE_INTERACT'
+      ? draft.zones.find((zone) =>
+          zone.type !== 'VOID' &&
+          (zone.id === note.targetZoneId || zone.noteNumber === undefined),
+        )
+      : undefined;
+    if (triggerType === 'ON_ZONE_INTERACT' && !targetZone) {
+      this.error.set('No hay casillas accesibles libres para colocar una nota.');
+      return;
+    }
+    const notes = draft.notes.map((candidate) => candidate.id === noteId
+      ? {
+          ...candidate,
+          triggerType,
+          ...(triggerType === 'ON_ZONE_INTERACT'
+            ? { targetZoneId: targetZone?.id }
+            : { targetZoneId: undefined }),
+          ...(triggerType === 'ON_COLOR_UNLOCKED'
+            ? { triggerColor: candidate.triggerColor ?? 'BLUE' }
+            : { triggerColor: undefined }),
+        }
+      : candidate);
+    const selected = notes.find((candidate) => candidate.id === noteId)!;
+    this.updateDraft({
+      notes,
+      zones: draft.zones.map((zone) => {
+        if (zone.id === note.targetZoneId || zone.id === selected.targetZoneId) {
+          return {
+            ...zone,
+            noteNumber: zone.id === selected.targetZoneId ? selected.noteNumber : undefined,
+          };
+        }
+        return zone;
+      }),
+    });
+    this.error.set('');
+  }
+
+  protected noteZoneOptions(note: MissionNote): Zone[] {
+    const draft = this.draft();
+    if (!draft) return [];
+    return draft.zones.filter((zone) =>
+      (zone.type !== 'VOID' || zone.id === note.targetZoneId) &&
+      (zone.id === note.targetZoneId || !draft.notes.some((candidate) =>
+        candidate.id !== note.id &&
+        candidate.triggerType === 'ON_ZONE_INTERACT' &&
+        candidate.targetZoneId === zone.id,
+      )),
+    );
+  }
+
+  protected updateNoteTarget(noteId: string, event: Event): void {
+    const targetZoneId = (event.target as HTMLSelectElement).value;
+    const draft = this.draft();
+    const note = draft?.notes.find((candidate) => candidate.id === noteId);
+    const target = draft?.zones.find((zone) => zone.id === targetZoneId);
+    if (!draft || !note || !target || target.type === 'VOID') return;
+    if (draft.notes.some((candidate) =>
+      candidate.id !== noteId && candidate.targetZoneId === targetZoneId &&
+      candidate.triggerType === 'ON_ZONE_INTERACT',
+    )) return;
+    this.updateDraft({
+      notes: draft.notes.map((candidate) =>
+        candidate.id === noteId ? { ...candidate, targetZoneId } : candidate,
+      ),
+      zones: draft.zones.map((zone) => ({
+        ...zone,
+        ...(zone.id === note.targetZoneId ? { noteNumber: undefined } : {}),
+        ...(zone.id === targetZoneId ? { noteNumber: note.noteNumber } : {}),
+      })),
+    });
+  }
+
+  protected updateNoteColor(noteId: string, event: Event): void {
+    const triggerColor = (event.target as HTMLSelectElement).value;
+    if (triggerColor !== 'BLUE' && triggerColor !== 'GREEN') return;
+    this.updateNote(noteId, { triggerColor });
+  }
+
+  protected updateNoteEffect(noteId: string, effect: NoteEffectType, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    const note = this.draft()?.notes.find((candidate) => candidate.id === noteId);
+    if (!note) return;
+    const effects = checked
+      ? [...new Set([...note.effects, effect])]
+      : note.effects.filter((candidate) => candidate !== effect);
+    this.updateNote(noteId, { effects });
+  }
+
+  protected noteEffectLabel(effect: NoteEffectType): string {
+    const labels: Record<NoteEffectType, string> = {
+      UNLOCK_EXIT: 'Desbloquear la salida',
+      UNLOCK_COLOR_BLUE: 'Desbloquear el color azul',
+      UNLOCK_COLOR_GREEN: 'Desbloquear el color verde',
+      SPAWN_ABOMINATION: 'Aparece una Abominación',
+      SPAWN_HORDE: 'Aparece una horda',
+    };
+    return labels[effect];
+  }
+
   protected updateVictoryRule(
     event: Event,
     field: keyof MissionVictoryRules,
@@ -239,7 +440,7 @@ export class MissionEditorComponent implements OnInit {
 
   protected async generateStory(): Promise<void> {
     const mission = this.draft();
-    if (!mission || this.isGeneratingStory()) return;
+    if (!mission || this.isGeneratingStory() || this.generatingNoteId()) return;
 
     this.isGeneratingStory.set(true);
     this.error.set('');
@@ -263,6 +464,67 @@ export class MissionEditorComponent implements OnInit {
     } finally {
       this.isGeneratingStory.set(false);
     }
+  }
+
+  protected async generateNoteStory(noteId: string): Promise<void> {
+    const mission = this.draft();
+    const note = mission?.notes.find((candidate) => candidate.id === noteId);
+    if (!mission || !note || this.isGeneratingStory() || this.generatingNoteId()) return;
+    this.generatingNoteId.set(noteId);
+    this.error.set('');
+    this.noteGenerationFeedback.update((feedback) => ({
+      ...feedback,
+      [noteId]: '',
+    }));
+    try {
+      const result = await firstValueFrom(
+        this.storyAi.generateNoteStory(
+          structuredClone(mission),
+          structuredClone(note),
+          this.storyTone(),
+        ),
+      );
+      this.updateNote(noteId, { storyText: result.story });
+      this.noteGenerationFeedback.update((feedback) => ({
+        ...feedback,
+        [noteId]: result.message,
+      }));
+    } catch (error) {
+      this.error.set(
+        error instanceof Error ? error.message : 'No se pudo generar el texto de la nota.',
+      );
+    } finally {
+      this.generatingNoteId.set(null);
+    }
+  }
+
+  protected async uploadNoteImage(noteId: string, event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (this.noteImageBusyId()) {
+      input.value = '';
+      return;
+    }
+    this.noteImageBusyId.set(noteId);
+    this.error.set('');
+    try {
+      const noteImage = await compressMissionNoteImage(file);
+      this.updateNote(noteId, { noteImage });
+      this.statusMessage.set('Imagen de nota comprimida y añadida.');
+    } catch (error) {
+      this.error.set(
+        error instanceof Error ? error.message : 'No se pudo procesar la imagen de la nota.',
+      );
+    } finally {
+      input.value = '';
+      this.noteImageBusyId.set(null);
+    }
+  }
+
+  protected removeNoteImage(noteId: string): void {
+    this.updateNote(noteId, { noteImage: undefined });
+    this.statusMessage.set('Imagen de nota quitada.');
   }
 
   protected toggleApiKeySettings(): void {
@@ -502,6 +764,7 @@ export class MissionEditorComponent implements OnInit {
           isChestSearched: false,
           isRevealed: false,
           hasSpawned: false,
+          noteNumber: undefined,
           connections: [],
         };
       }
@@ -624,6 +887,7 @@ export class MissionEditorComponent implements OnInit {
     this.draft.set({
       ...mission,
       initialSurvivorPositions: mission.initialSurvivorPositions ?? [],
+      notes: mission.notes ?? [],
     });
     this.activeSurvivor.set(0);
     this.selectTool('STREET');
@@ -631,7 +895,12 @@ export class MissionEditorComponent implements OnInit {
 
   protected async save(): Promise<void> {
     const draft = this.draft();
-    if (!draft || this.validationMessage()) return;
+    if (
+      !draft ||
+      this.validationMessage() ||
+      this.generatingNoteId() ||
+      this.noteImageBusyId()
+    ) return;
     this.busy.set(true);
     this.error.set('');
     try {
@@ -773,6 +1042,16 @@ export class MissionEditorComponent implements OnInit {
 
   private updateDraft(changes: Partial<MissionDraft>): void {
     this.draft.update((draft) => draft ? { ...draft, ...changes } : draft);
+  }
+
+  private updateNote(noteId: string, changes: Partial<MissionNote>): void {
+    const draft = this.draft();
+    if (!draft) return;
+    this.updateDraft({
+      notes: draft.notes.map((note) =>
+        note.id === noteId ? { ...note, ...changes } : note,
+      ),
+    });
   }
 
   private objectiveConfigFor(zone: Zone): ZoneObjectiveConfig {

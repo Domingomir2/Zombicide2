@@ -32,6 +32,7 @@
 .weapon-action.selected { border-color:var(--acid);color:var(--acid); }
 .action-button.attack { border-color:#a75548;color:#ffb09f; }
 .action-button.search { border-color:#697a55;color:var(--acid); }
+.action-button.chest { border-color:#bd9852;color:#f1ce7b; }
 .action-button.inventory { border-color:#637287;color:#b7c9df; }
 .action-button.trade { border-color:#b48b55;color:#e5c28c; }
 .action-button.undo { border-color:#d0935a;color:#f0b879; }
