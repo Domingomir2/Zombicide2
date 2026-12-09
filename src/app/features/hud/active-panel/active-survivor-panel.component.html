@@ -66,7 +66,7 @@
       </button>
     }
     <button class="action-button" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="makeNoise()">Hacer ruido</button>
-    <button class="action-button inventory" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="inventoryRequested.emit()">Reorganizar inventario</button>
+    <button class="action-button inventory" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="inventoryRequested.emit()">Inventario</button>
     @if (state.nearbySurvivor(); as partner) {
       <button class="action-button trade" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null" (click)="tradeRequested.emit()">Intercambiar con {{ partner.name }}</button>
     }
