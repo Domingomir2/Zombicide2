@@ -343,6 +343,24 @@ Estructura recomendada dentro de `src/app/`:
 
   También se deben crear RPC `create_game(p_room_code, p_state)`, `join_game(p_room_code, p_player_name)`, `claim_survivor(p_game_id, p_survivor_id, p_claim)` y `leave_game(p_game_id)`. Todas deben ejecutar dentro de una transacción, validar autenticación y revisar miembros y asignaciones. Las operaciones directas `INSERT`, `UPDATE` y `DELETE` sobre `games` y `game_players` deben quedar prohibidas fuera de RPC; no hay políticas abiertas de escritura para el cliente.
 
+* **Toma de Control Temporal por Inactividad (`> 60s`):**
+  * Cada cliente conectado actualiza su presencia en Realtime Presence y envía un heartbeat ligero a `game_players.last_seen_at` cada `20 segundos`.
+  * Si un jugador se desconecta o lleva **más de 60 segundos inactivo** (`now() - last_seen_at > interval '60 seconds'` y ausente en Presence), en el HUD y en el **Panel 01 EQUIPO** aparece un badge **"⚠️ Desconectado"** junto a sus supervivientes y se habilita el botón **"🎮 Tomar Control"** para los compañeros activos.
+  * Al pulsarlo, se invoca la RPC atómica `takeover_inactive_survivor(p_game_id, p_survivor_id)` en PostgreSQL:
+    1. Comprueba que el solicitante (`auth.uid()`) sea miembro de la sala.
+    2. Verifica en servidor que el propietario actual del superviviente tenga `last_seen_at < now() - interval '60 seconds'` (evitando robos de personaje a jugadores activos).
+    3. Reasigna el `survivor_id` de `controlled_survivor_ids` del jugador ausente al jugador solicitante, permitiendo continuar la partida sin bloqueos. Si el jugador original reconecta más tarde, puede reclamar de nuevo su personaje desde el selector de equipo.
+  ```sql
+  create or replace function public.takeover_inactive_survivor(
+    p_game_id uuid,
+    p_survivor_id text
+  ) returns void
+  language plpgsql security invoker set search_path = public as \[ declare v_owner_id uuid; v_last_seen timestamptz; begin if not exists ( select 1 from public.game_players where game_id = p_game_id and user_id = auth.uid() ) then raise exception 'forbidden'; end if;      select user_id, last_seen_at into v_owner_id, v_last_seen from public.game_players where game_id = p_game_id and p_survivor_id = any(controlled_survivor_ids) limit 1;      if v_owner_id is not null and v_owner_id <> auth.uid() then if v_last_seen > now() - interval '60 seconds' then raise exception 'owner_still_active'; end if;        update public.game_players set controlled_survivor_ids = array_remove(controlled_survivor_ids, p_survivor_id) where game_id = p_game_id and user_id = v_owner_id; end if;      update public.game_players set controlled_survivor_ids = array_append( array_remove(controlled_survivor_ids, p_survivor_id), p_survivor_id ), last_seen_at = now() where game_id = p_game_id and user_id = auth.uid(); end; \];
+
+  revoke all on function public.takeover_inactive_survivor(uuid, text) from public;
+  grant execute on function public.takeover_inactive_survivor(uuid, text) to authenticated;
+  ```
+
 * **Limpieza al Finalizar Misión (`VICTORY` / `DEFEAT`) con Confirmación:** Cuando una partida alcanza el estado `VICTORY` o `DEFEAT` y un jugador pulsa **"Volver al Menú Principal"** desde la pantalla de resumen final:
   1. **Comprobación de Jugadores Activos / Confirmación:** Antes de borrar la partida de la nube, se muestra un diálogo de confirmación advirtiendo al usuario (ej. *"¿Seguro que quieres volver al menú principal? La partida finalizada se eliminará para todos los jugadores"* — indicando explícitamente si aún hay otros jugadores conectados viendo las estadísticas mediante Realtime Presence).
   2. **Opciones del Diálogo:**
@@ -994,14 +1012,10 @@ export interface SupabaseGameRow {
       * **Posponer / Ceder Turno Temporalmente (`deferSurvivorTurn`):**
         * En el **Panel 01 EQUIPO**, añadir un botón compacto **"⏭️ Posponer / Ceder turno"** (visible cuando haya 2 o más supervivientes vivos con `!hasEndedTurn`).
         * A diferencia de *"Fin del Turno"*, esta acción **no marca `hasEndedTurn = true`** ni gasta acciones: simplemente desplaza al superviviente activo al final de la cola de pendientes en `turnOrder` (o activa directamente el siguiente superviviente pendiente con `!hasEndedTurn`), sincronizando el cambio con Supabase para que el equipo pueda actuar con otros personajes si un compañero se ausenta unos segundos y retomarlo más tarde en esa misma ronda.
-
-
-
-
-
-
-
-
+  17. **Heartbeat de Presencia y Toma de Control por Inactividad (`> 60s`):**
+      * Implementar en `SupabaseSyncService` un heartbeat cada `20s` que actualice `last_seen_at` en `game_players` y exponga el método `takeoverInactiveSurvivor(survivorId)` llamando a la RPC `takeover_inactive_survivor`.
+      * En el **Panel 01 EQUIPO** y el banner de turno del HUD, detectar si el jugador propietario de un superviviente lleva más de `60s` sin señal (`now - lastSeenAt > 60_000` y fuera de Realtime Presence), mostrando el estado **"Desconectado"** y el botón **"Tomar Control"** para reasignar el personaje al instante.
+      
 ---
 
 ## 6. Instrucciones para GitHub Copilot

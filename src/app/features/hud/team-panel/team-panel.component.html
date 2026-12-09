@@ -40,19 +40,48 @@
             <small>{{ survivorXpLabel(survivor) }}</small>
           </span>
           @if (supabaseSync.isInSession()) {
-            <small
-              class="controller-badge"
-              [class.active-turn]="survivor.id === state.activeSurvivorId()"
-            >
-              Jugador: {{ state.playerNameForSurvivor(survivor.id) ?? 'Sin asignar' }}
-              @if (state.canControlSurvivor(survivor.id)) { · Tú }
-            </small>
+            @if (supabaseSync.playerForSurvivor(survivor.id); as controller) {
+              <small
+                class="controller-badge"
+                [class.active-turn]="survivor.id === state.activeSurvivorId()"
+              >
+                Jugador: {{ controller.playerName }}
+                @if (controller.playerId === supabaseSync.playerId()) { · Tú }
+              </small>
+              @if (supabaseSync.isPlayerInactive(controller.playerId)) {
+                <small class="disconnected-badge">Desconectado</small>
+              }
+            } @else {
+              <small
+                class="controller-badge"
+                [class.active-turn]="survivor.id === state.activeSurvivorId()"
+              >
+                Jugador: Sin asignar
+              </small>
+            }
           }
           @if (survivor.hasEndedTurn) {
             <small class="turn-ended-badge">Turno finalizado</small>
           }
         </span>
       </button>
+      @if (supabaseSync.isInSession()) {
+        @if (supabaseSync.playerForSurvivor(survivor.id); as controller) {
+          @if (
+            controller.playerId !== supabaseSync.playerId() &&
+            supabaseSync.isPlayerInactive(controller.playerId)
+          ) {
+            <button
+              class="takeover-button"
+              type="button"
+              [disabled]="takingOverSurvivorId() === survivor.id"
+              (click)="takeControl(survivor.id)"
+            >
+              {{ takingOverSurvivorId() === survivor.id ? 'Tomando control...' : 'Tomar Control' }}
+            </button>
+          }
+        }
+      }
       <span class="turn-order-controls">
         <small>#{{ turnOrderPosition(survivor.id) }}</small>
         <button type="button" aria-label="Subir en el orden de turno" [disabled]="!canMoveTurnOrder(survivor.id, 'UP')" (click)="moveTurnOrder(survivor.id, 'UP')">↑</button>
@@ -67,5 +96,8 @@
         }
       </span>
     </div>
+  }
+  @if (takeoverError()) {
+    <p class="takeover-error" role="alert">{{ takeoverError() }}</p>
   }
 </aside>

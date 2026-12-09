@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import type { DangerLevel } from '../../../core/models/game.models';
 import type { Survivor } from '../../../core/models/entity.models';
 import { GameStateService } from '../../../core/services/game-state.service';
@@ -15,6 +15,8 @@ export class TeamPanelComponent {
   readonly state = inject(GameStateService);
   readonly supabaseSync = inject(SupabaseSyncService);
   readonly actionSlots = [1, 2, 3, 4, 5, 6];
+  readonly takingOverSurvivorId = signal<string | null>(null);
+  readonly takeoverError = signal('');
 
   protected survivorDangerLevel(survivor: Survivor): DangerLevel {
     if (survivor.xp >= 43) return 'RED';
@@ -91,5 +93,19 @@ export class TeamPanelComponent {
 
   protected deferActiveTurn(): void {
     this.state.deferActiveSurvivorTurn();
+  }
+
+  protected async takeControl(survivorId: string): Promise<void> {
+    this.takeoverError.set('');
+    this.takingOverSurvivorId.set(survivorId);
+    try {
+      await this.supabaseSync.takeoverInactiveSurvivor(survivorId);
+    } catch (error) {
+      this.takeoverError.set(
+        error instanceof Error ? error.message : 'No se pudo tomar el control del superviviente.',
+      );
+    } finally {
+      this.takingOverSurvivorId.set(null);
+    }
   }
 }

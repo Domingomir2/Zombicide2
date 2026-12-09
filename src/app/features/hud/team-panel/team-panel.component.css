@@ -16,6 +16,10 @@
 .survivor-info strong { display:block; margin-bottom:6px; font-family:'Barlow Condensed',sans-serif; font-size:15px; text-transform:uppercase; }
 .controller-badge { display:block; margin-top:5px; color:#c4d28a; font-size:8px; letter-spacing:.06em; text-transform:uppercase; }
 .controller-badge.active-turn { color:var(--acid); font-weight:700; }
+.disconnected-badge { display:inline-block; margin-top:4px; padding:2px 4px; border:1px solid var(--danger); color:var(--danger); font-size:8px; text-transform:uppercase; }
+.takeover-button { grid-column:1 / -1; min-height:24px; border:1px solid var(--danger); background:#2b1d1b; color:#ff9b8e; font-size:8px; text-transform:uppercase; cursor:pointer; }
+.takeover-button:disabled { opacity:.5; cursor:wait; }
+.takeover-error { margin:8px 0 0; color:var(--danger); font-size:9px; }
 .turn-ended-badge { display:inline-block; margin-top:4px; padding:2px 4px; border:1px solid #697a55; color:var(--acid)!important; font-size:8px!important; text-transform:uppercase; }
 .turn-order-controls { display:grid; justify-items:center; gap:2px; }
 .turn-order-controls small { color:var(--acid); font-size:8px; }
