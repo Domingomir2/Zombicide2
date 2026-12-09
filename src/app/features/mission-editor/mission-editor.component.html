@@ -32,7 +32,7 @@
           <button
             type="button"
             class="generate-story-button"
-            [disabled]="isGeneratingStory() || busy()"
+            [disabled]="isGeneratingStory() || !!generatingNoteId() || busy()"
             [attr.aria-busy]="isGeneratingStory()"
             (click)="generateStory()"
           >
@@ -172,10 +172,98 @@
             (change)="updateObjectiveVictory($event)" />
           Cuenta para la victoria
         </label>
+        <label class="checkbox-control">
+          <input type="checkbox" [checked]="selectedObjectiveConfig()?.emitsNoiseEachTurn ?? false"
+            (change)="updateObjectiveNoise($event)" />
+          Emite ruido cada turno mientras siga sin recoger
+        </label>
       </section>
     }
+    <section class="victory-rules" aria-label="Notas de escenario">
+      <h3>Notas de escenario</h3>
+      <button type="button" class="quiet-button" (click)="addNote()">Añadir Nota</button>
+      @for (note of mission.notes; track note.id) {
+        <article class="objective-config">
+          <h4>NOTA #{{ note.noteNumber }}</h4>
+          <label>Título
+            <input maxlength="64" [value]="note.title" (input)="updateNoteText(note.id, 'title', $event)" />
+          </label>
+          <label>Texto narrativo
+            <textarea maxlength="4000" [value]="note.storyText"
+              (input)="updateNoteText(note.id, 'storyText', $event)"></textarea>
+          </label>
+          <div class="note-story-actions">
+            <button type="button" class="generate-story-button"
+              [disabled]="isGeneratingStory() || !!generatingNoteId() || busy()"
+              [attr.aria-busy]="generatingNoteId() === note.id"
+              (click)="generateNoteStory(note.id)">
+              {{ generatingNoteId() === note.id ? 'Redactando nota…' : '✨ Generar texto con IA' }}
+            </button>
+            @if (noteGenerationFeedback()[note.id]) {
+              <p class="story-generation-notice" role="status">{{ noteGenerationFeedback()[note.id] }}</p>
+            }
+          </div>
+          <div class="note-image-controls">
+            <input #noteImageFile type="file" accept="image/*" hidden
+              (change)="uploadNoteImage(note.id, $event)" />
+            <button type="button" class="generate-story-button"
+              [disabled]="noteImageBusyId() !== null || busy()"
+              (click)="noteImageFile.click()">
+              {{ noteImageBusyId() === note.id ? 'Procesando imagen…' : '🖼️ Subir Imagen de Nota' }}
+            </button>
+            @if (note.noteImage) {
+              <div class="note-image-preview">
+                <img [src]="note.noteImage" [alt]="'Vista previa de ' + note.title" />
+                <button type="button" class="delete-button"
+                  [disabled]="noteImageBusyId() !== null"
+                  (click)="removeNoteImage(note.id)">Quitar Imagen</button>
+              </div>
+            }
+          </div>
+          <label>Disparador
+            <select [value]="note.triggerType" (change)="updateNoteTrigger(note.id, $event)">
+              <option value="ON_ZONE_INTERACT">Al leer en la casilla</option>
+              <option value="ON_ALL_OBJECTIVES_COLLECTED">Al recoger todos los objetivos</option>
+              <option value="ON_COLOR_UNLOCKED">Al desbloquear un color</option>
+            </select>
+          </label>
+          @if (note.triggerType === 'ON_ZONE_INTERACT') {
+            <label>Casilla de la nota
+              <select [value]="note.targetZoneId ?? ''" (change)="updateNoteTarget(note.id, $event)">
+                @for (zone of noteZoneOptions(note); track zone.id) {
+                  <option [value]="zone.id">{{ zone.id }} · {{ zone.type === 'BUILDING' ? 'Edificio' : zone.type === 'EXIT' ? 'Salida' : zone.type === 'VOID' ? 'Inaccesible' : 'Calle' }}</option>
+                }
+              </select>
+            </label>
+          }
+          @if (note.triggerType === 'ON_COLOR_UNLOCKED') {
+            <label>Color
+              <select [value]="note.triggerColor ?? 'BLUE'" (change)="updateNoteColor(note.id, $event)">
+                <option value="BLUE">Azul</option><option value="GREEN">Verde</option>
+              </select>
+            </label>
+          }
+          <fieldset>
+            <legend>Efectos al dispararse</legend>
+            @for (effect of noteEffects; track effect) {
+              <label class="checkbox-control">
+                <input type="checkbox" [checked]="note.effects.includes(effect)"
+                  (change)="updateNoteEffect(note.id, effect, $event)" />
+                {{ noteEffectLabel(effect) }}
+              </label>
+            }
+          </fieldset>
+          <button type="button" class="delete-button" (click)="removeNote(note.id)">Eliminar Nota</button>
+        </article>
+      }
+    </section>
     <section class="victory-rules" aria-label="Condiciones de victoria">
       <h3>Condiciones de victoria</h3>
+      <label class="checkbox-control">
+        <input type="checkbox" [checked]="mission.exitStartsLocked ?? false"
+          (change)="updateExitStartsLocked($event)" />
+        Salida bloqueada al inicio
+      </label>
       <label class="checkbox-control">
         <input type="checkbox" [checked]="mission.victoryRules?.collectAllObjectives ?? true"
           (change)="updateVictoryRule($event, 'collectAllObjectives')" />
@@ -268,10 +356,11 @@
               <span class="coordinates">{{ zone.x + 1 }}.{{ zone.y + 1 }}</span>
               @if (zone.type !== 'VOID') {
                 @if (zone.isSpawnZone) { <app-zone-marker type="SPAWN" [color]="zone.spawnColor ?? 'RED'" [spawnOrder]="zone.spawnOrder" /> }
-                @if (zone.type === 'EXIT') { <app-zone-marker type="EXIT" /> }
+                @if (zone.type === 'EXIT') { <app-zone-marker type="EXIT" [locked]="mission.exitStartsLocked ?? false" /> }
                 @if (zone.hasSearchChest) { <app-zone-marker [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" /> }
                 @if (zone.hasObjective) { <app-zone-marker type="OBJECTIVE" [label]="zone.objectiveConfig?.label ?? ''" /> }
                 @if (zone.switchColor) { <app-zone-marker type="SWITCH" [color]="zone.switchColor" /> }
+                @if (zone.noteNumber !== undefined) { <app-zone-marker type="NOTE" [label]="'NOTA #' + zone.noteNumber" /> }
                 @for (position of mission.initialSurvivorPositions; track $index) {
                   @if (position === zone.id) { <app-zone-marker type="START" [spawnOrder]="$index + 1" /> }
                 }
@@ -299,7 +388,9 @@
     <footer class="editor-footer">
       <span>{{ mission.zones.length }} casillas · Conectividad: {{ validationMessage() ? 'pendiente' : 'válida' }}</span>
       <div><button type="button" class="quiet-button" [disabled]="busy()" (click)="cancelled.emit()">Cancelar</button>
-        <button type="button" class="save-button" [disabled]="busy() || !!validationMessage()" (click)="save()">
+        <button type="button" class="save-button"
+          [disabled]="busy() || !!validationMessage() || !!generatingNoteId() || noteImageBusyId() !== null"
+          (click)="save()">
           {{ busy() ? 'Guardando…' : 'Validar y guardar' }}
         </button>
       </div>

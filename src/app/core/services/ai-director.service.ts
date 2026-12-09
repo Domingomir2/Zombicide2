@@ -23,6 +23,7 @@ export class AiDirectorService {
     try {
       if (!this.state.beginZombiePhase()) return;
       this.state.addCombatLog('Fase de zombis iniciada.');
+      this.state.addObjectiveNoiseTokens();
 
       const zombiesAtPhaseStart = this.state.zombies().filter((zombie) => zombie.hp > 0);
       const firstPassAttacks: ZombieAttack[] = [];

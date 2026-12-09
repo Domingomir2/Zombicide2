@@ -16,7 +16,22 @@ import {
   WEAPON_CATALOG,
 } from '../models/card.models';
 import type { Weapon } from '../models/card.models';
-import type { CombatLogEntry, DangerLevel, GamePhase, GameSnapshot, GameStatus, Mission, MissionMeta, PendingDamageAssignment, TargetingMode, UnlockedColors, ZombieType } from '../models/game.models';
+import type {
+  CombatLogEntry,
+  ActiveMissionNote,
+  DangerLevel,
+  GamePhase,
+  GameSnapshot,
+  GameStatus,
+  Mission,
+  MissionMeta,
+  MissionNote,
+  NoteEffectType,
+  PendingDamageAssignment,
+  TargetingMode,
+  UnlockedColors,
+  ZombieType,
+} from '../models/game.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
 import { SURVIVOR_CATALOG, SURVIVOR_SKILL_TREES } from '../models/entity.models';
 import type {
@@ -310,6 +325,10 @@ export class GameStateService {
   readonly missionMeta = signal<MissionMeta | null>(null);
   readonly objectiveCollected = signal(false);
   readonly unlockedColors = signal<UnlockedColors>({ BLUE: false, GREEN: false });
+  readonly isExitUnlocked = signal(true);
+  readonly notes = signal<MissionNote[]>([]);
+  readonly activeNoteModal = signal<ActiveMissionNote | null>(null);
+  readonly pendingNoteModals = signal<ActiveMissionNote[]>([]);
   readonly zombieStock = signal<Record<ZombieType, number>>({
     WALKER: 20,
     RUNNER: 12,
@@ -353,6 +372,10 @@ export class GameStateService {
         missionMeta: this.missionMeta(),
         objectiveCollected: this.objectiveCollected(),
         unlockedColors: this.unlockedColors(),
+        isExitUnlocked: this.isExitUnlocked(),
+        notes: this.notes(),
+        activeNoteModal: this.activeNoteModal(),
+        pendingNoteModals: this.pendingNoteModals(),
         zombieStock: this.zombieStock(),
         zones: this.zones(),
         survivors: this.survivors(),
@@ -382,6 +405,49 @@ export class GameStateService {
       this.lastRosterOutcome = outcome;
       untracked(() => this.persistFinishedSurvivorProfiles(outcome));
     });
+  }
+
+  canReadMissionNote(): boolean {
+    const survivor = this.activeSurvivor();
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones()),
+    );
+    return this.canControlSurvivor(survivor.id) &&
+      survivor.hp > 0 &&
+      survivor.actionsLeft > 0 &&
+      this.survivorNeedingLevelUp() === null &&
+      !this.hasPendingInventoryReorganization() &&
+      this.targetingMode() === null &&
+      this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING' &&
+      this.activeZoneMissionNote() !== null &&
+      !this.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId));
+  }
+
+  readMissionNote(): boolean {
+    if (!this.canReadMissionNote()) return false;
+    const survivor = this.activeSurvivor();
+    const note = this.activeZoneMissionNote();
+    if (!note) return false;
+    this.recordActionSnapshot(`leer la Nota #${note.noteNumber}`);
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivor.id
+          ? { ...candidate, actionsLeft: candidate.actionsLeft - 1 }
+          : candidate,
+      ),
+    );
+    this.triggerMissionNote(note.id, note.targetZoneId);
+    this.advanceIfNoActionsRemain(survivor.id);
+    return true;
+  }
+
+  dismissActiveNoteModal(): void {
+    if (!this.activeNoteModal()) return;
+    const [next, ...remaining] = this.pendingNoteModals();
+    this.activeNoteModal.set(next ?? null);
+    this.pendingNoteModals.set(remaining);
+    this.markLocalMutation();
   }
 
   readonly activeSurvivor = computed(
@@ -699,7 +765,25 @@ export class GameStateService {
           (zone) => logicalZoneIds.has(zone.id) && zone.type === 'EXIT',
         );
       });
-    return { objectiveDone, switchesDone, survivorsAtExit };
+    return {
+      objectiveDone,
+      switchesDone,
+      survivorsAtExit,
+      exitUnlocked: this.isExitUnlocked(),
+    };
+  });
+
+  readonly activeZoneMissionNote = computed(() => {
+    const survivor = this.activeSurvivor();
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones()),
+    );
+    return this.notes().find((note) =>
+      note.triggerType === 'ON_ZONE_INTERACT' &&
+      note.isTriggered !== true &&
+      note.targetZoneId !== undefined &&
+      logicalZoneIds.has(note.targetZoneId),
+    ) ?? null;
   });
 
   startMission(mission: Mission, includePlayableRoster = false): void {
@@ -766,6 +850,15 @@ export class GameStateService {
       });
     }
     this.zones.set(preparedZones);
+    this.notes.set(
+      structuredClone(mission.notes ?? []).map((note) => ({
+        ...note,
+        isTriggered: false,
+      })),
+    );
+    this.isExitUnlocked.set(!mission.exitStartsLocked);
+    this.activeNoteModal.set(null);
+    this.pendingNoteModals.set([]);
     const playableZoneIds = new Set(
       this.zones()
         .filter((zone) => zone.type !== 'VOID')
@@ -863,6 +956,7 @@ export class GameStateService {
       !this.zones().some((zone) => zone.hasObjective),
     );
     this.addCombatLog(`Misión iniciada: ${mission.name}.`);
+    this.evaluateAutomaticMissionNotes();
     this.evaluateVictory();
   }
 
@@ -1516,6 +1610,7 @@ export class GameStateService {
       this.unlockedColors.update((unlocked) => ({ ...unlocked, [color]: true }));
       if (!wasUnlocked) this.logColorActivation(color);
     }
+    this.evaluateAutomaticMissionNotes(objectiveZone.id);
     if (this.objectiveCollected()) {
       this.addCombatLog('Todos los objetivos recuperados.');
     } else {
@@ -1572,6 +1667,7 @@ export class GameStateService {
         candidate.id === zone.id ? { ...candidate, switchActivated: true } : candidate,
       ),
     );
+    this.evaluateAutomaticMissionNotes(zone.id);
     this.evaluateVictory();
     this.advanceIfNoActionsRemain(survivor.id);
     return true;
@@ -2093,6 +2189,10 @@ export class GameStateService {
     this.zombieStock.set(structuredClone(snapshot.zombieStock));
     this.objectiveCollected.set(snapshot.objectiveCollected);
     this.unlockedColors.set(structuredClone(snapshot.unlockedColors));
+    this.isExitUnlocked.set(snapshot.isExitUnlocked);
+    this.notes.set(structuredClone(snapshot.notes));
+    this.activeNoteModal.set(structuredClone(snapshot.activeNoteModal));
+    this.pendingNoteModals.set(structuredClone(snapshot.pendingNoteModals ?? []));
     this.missionMeta.set(structuredClone(snapshot.missionMeta));
     this.status.set(
       this.restoreOutcome(snapshot.status, this.survivors(), snapshot.defeatReason),
@@ -2324,10 +2424,35 @@ export class GameStateService {
   evaluateVictory(): void {
     if (this.status() !== 'PLAYING') return;
     const progress = this.victoryProgress();
-    if (progress.objectiveDone && progress.switchesDone && progress.survivorsAtExit) {
+    if (
+      progress.exitUnlocked &&
+      progress.objectiveDone &&
+      progress.switchesDone &&
+      progress.survivorsAtExit
+    ) {
       this.status.set('VICTORY');
       this.addCombatLog('¡Victoria! Se han cumplido las condiciones de la misión.');
     }
+  }
+
+  addObjectiveNoiseTokens(): void {
+    const noisyZoneIds = new Set(
+      this.zones()
+        .filter((zone) =>
+          zone.hasObjective && zone.objectiveConfig?.emitsNoiseEachTurn === true,
+        )
+        .map((zone) => zone.id),
+    );
+    if (noisyZoneIds.size === 0) return;
+    this.zones.update((zones) => zones.map((zone) =>
+      noisyZoneIds.has(zone.id)
+        ? { ...zone, noiseTokens: zone.noiseTokens + 1 }
+        : zone,
+    ));
+    this.addCombatLog(
+      `${noisyZoneIds.size} ${noisyZoneIds.size === 1 ? 'objetivo emite' : 'objetivos emiten'} ruido.`,
+    );
+    this.markLocalMutation();
   }
 
   finishZombiePhase(): void {
@@ -2384,6 +2509,10 @@ export class GameStateService {
       survivors: this.survivors(),
       zombies: this.zombies(),
       zones: this.zones(),
+      isExitUnlocked: this.isExitUnlocked(),
+      notes: this.notes(),
+      activeNoteModal: this.activeNoteModal(),
+      pendingNoteModals: this.pendingNoteModals(),
       equipmentDeck: this.equipmentDeck(),
       discardPile: this.discardPile(),
       combatLog: this.combatLog(),
@@ -2405,6 +2534,8 @@ export class GameStateService {
             survivorCount: mission.survivorCount,
             startingZoneId: mission.startingZoneId,
             victoryRules: mission.victoryRules,
+            exitStartsLocked: mission.exitStartsLocked,
+            notes: mission.notes,
           }
         : null,
       pendingFoundItem: this.pendingFoundItem(),
@@ -2422,6 +2553,12 @@ export class GameStateService {
     this.survivors.set(survivors);
     this.zombies.set(normalizeZombieIds(saved.zombies));
     this.zones.set(normalizeZoneDiscovery(saved.zones, survivors));
+    this.isExitUnlocked.set(
+      saved.isExitUnlocked ?? !saved.mission?.exitStartsLocked,
+    );
+    this.notes.set(structuredClone(saved.notes ?? saved.mission?.notes ?? []));
+    this.activeNoteModal.set(structuredClone(saved.activeNoteModal ?? null));
+    this.pendingNoteModals.set(structuredClone(saved.pendingNoteModals ?? []));
     this.equipmentDeck.set(saved.equipmentDeck);
     this.discardPile.set(saved.discardPile ?? []);
     this.combatLog.set(saved.combatLog);
@@ -2583,11 +2720,129 @@ export class GameStateService {
     );
   }
 
+  private evaluateAutomaticMissionNotes(sourceZoneId?: string): void {
+    const allObjectivesCollected = !this.zones().some((zone) => zone.hasObjective);
+    const unlockedColors = this.unlockedColors();
+    const readyNotes = this.notes().filter((note) =>
+      note.isTriggered !== true &&
+      ((note.triggerType === 'ON_ALL_OBJECTIVES_COLLECTED' && allObjectivesCollected) ||
+        (note.triggerType === 'ON_COLOR_UNLOCKED' &&
+          note.triggerColor !== undefined &&
+          unlockedColors[note.triggerColor])),
+    );
+    for (const note of readyNotes) this.triggerMissionNote(note.id, sourceZoneId);
+  }
+
+  private triggerMissionNote(noteId: string, sourceZoneId?: string): boolean {
+    const note = this.notes().find((candidate) =>
+      candidate.id === noteId && candidate.isTriggered !== true,
+    );
+    if (!note) return false;
+    this.notes.update((notes) => notes.map((candidate) =>
+      candidate.id === noteId ? { ...candidate, isTriggered: true } : candidate,
+    ));
+    this.addCombatLog(`NOTA #${note.noteNumber}: ${note.title}.`);
+    const activatedEffectMessages = note.effects.map((effect) =>
+      this.applyMissionNoteEffect(effect, note, sourceZoneId),
+    );
+    const triggeredNote: ActiveMissionNote = {
+      ...note,
+      isTriggered: true,
+      activatedEffectMessages,
+    };
+    if (this.activeNoteModal()) {
+      this.pendingNoteModals.update((pending) => [...pending, triggeredNote]);
+    } else {
+      this.activeNoteModal.set(triggeredNote);
+    }
+    this.evaluateAutomaticMissionNotes(sourceZoneId);
+    this.evaluateVictory();
+    this.markLocalMutation();
+    return true;
+  }
+
+  private applyMissionNoteEffect(
+    effect: NoteEffectType,
+    note: MissionNote,
+    sourceZoneId?: string,
+  ): string {
+    switch (effect) {
+      case 'UNLOCK_EXIT':
+        this.isExitUnlocked.set(true);
+        this.addCombatLog('La salida ha sido desbloqueada.');
+        return 'La Salida ya está abierta.';
+      case 'UNLOCK_COLOR_BLUE':
+      case 'UNLOCK_COLOR_GREEN': {
+        const color = effect === 'UNLOCK_COLOR_BLUE' ? 'BLUE' : 'GREEN';
+        const wasUnlocked = this.unlockedColors()[color];
+        this.unlockedColors.update((colors) => ({ ...colors, [color]: true }));
+        if (!wasUnlocked) this.logColorActivation(color);
+        return `El acceso ${color === 'BLUE' ? 'Azul' : 'Verde'} está desbloqueado.`;
+      }
+      case 'SPAWN_ABOMINATION': {
+        const zoneId = this.noteEffectZoneId(note, sourceZoneId);
+        if (!zoneId || !this.spawnMissionZombie('ABOMINATION', zoneId)) {
+          this.addCombatLog('No quedan miniaturas de Abominación para resolver la nota.');
+          return 'No quedan miniaturas de Abominación para resolver la nota.';
+        } else {
+          this.addCombatLog(`Una Abominación aparece en ${zoneId}.`);
+          return `Apareció una Abominación en ${zoneId}.`;
+        }
+      }
+      case 'SPAWN_HORDE': {
+        const zoneId = this.noteEffectZoneId(note, sourceZoneId);
+        let spawned = 0;
+        if (zoneId) {
+          for (let count = 0; count < 3; count += 1) {
+            if (!this.spawnMissionZombie('WALKER', zoneId)) break;
+            spawned += 1;
+          }
+        }
+        if (spawned === 0) {
+          this.addCombatLog('No quedan miniaturas de Caminante para resolver la nota.');
+          return 'No quedan miniaturas de Caminante para resolver la nota.';
+        }
+        const message = `Horda activada: aparecen ${spawned} Caminantes en ${zoneId}.`;
+        this.addCombatLog(message);
+        return message;
+      }
+    }
+  }
+
+  private noteEffectZoneId(note: MissionNote, sourceZoneId?: string): string | null {
+    const zones = this.zones().filter((zone) => zone.type !== 'VOID');
+    return [
+      sourceZoneId,
+      note.targetZoneId,
+      this.mission()?.startingZoneId,
+      zones.find((zone) => zone.isSpawnZone)?.id,
+      zones.find((zone) => zone.type === 'STREET')?.id,
+    ].find((zoneId) => zoneId && zones.some((zone) => zone.id === zoneId)) ?? null;
+  }
+
+  private spawnMissionZombie(type: ZombieType, zoneId: string): boolean {
+    if (!this.consumeZombieMiniature(type)) return false;
+    this.zombies.update((zombies) => [
+      ...zombies,
+      {
+        id: crypto.randomUUID(),
+        type,
+        zoneId,
+        hp: type === 'FATTY' ? 2 : type === 'ABOMINATION' ? 3 : 1,
+      },
+    ]);
+    return true;
+  }
+
   private recordActionSnapshot(actionDescription: string): void {
     const snapshot: GameSnapshot = structuredClone({
       survivors: this.survivors(),
       zombies: this.zombies(),
       zones: this.zones(),
+      isExitUnlocked: this.isExitUnlocked(),
+      notes: this.notes(),
+      activeNoteModal: this.activeNoteModal(),
+      pendingNoteModals: this.pendingNoteModals(),
       equipmentDeck: this.equipmentDeck(),
       discardPile: this.discardPile(),
       combatLog: this.combatLog().map((entry) => entry.message),
@@ -2622,6 +2877,10 @@ export class GameStateService {
     this.status.set('PLAYING');
     this.objectiveCollected.set(false);
     this.unlockedColors.set({ BLUE: false, GREEN: false });
+    this.isExitUnlocked.set(true);
+    this.notes.set([]);
+    this.activeNoteModal.set(null);
+    this.pendingNoteModals.set([]);
     this.mission.set(null);
     this.missionMeta.set(null);
     this.zombieStock.set({
@@ -2735,6 +2994,10 @@ export class GameStateService {
         missionMeta?: MissionMeta | null;
         objectiveCollected: boolean;
         unlockedColors?: UnlockedColors;
+        isExitUnlocked?: boolean;
+        notes?: MissionNote[];
+        activeNoteModal?: ActiveMissionNote | null;
+        pendingNoteModals?: ActiveMissionNote[];
         zombieStock: Record<ZombieType, number>;
         zones: Zone[];
         survivors: Survivor[];
@@ -2757,6 +3020,10 @@ export class GameStateService {
         BLUE: saved.unlockedColors?.BLUE === true,
         GREEN: saved.unlockedColors?.GREEN === true,
       });
+      this.isExitUnlocked.set(saved.isExitUnlocked ?? !saved.mission?.exitStartsLocked);
+      this.notes.set(structuredClone(saved.notes ?? saved.mission?.notes ?? []));
+      this.activeNoteModal.set(structuredClone(saved.activeNoteModal ?? null));
+      this.pendingNoteModals.set(structuredClone(saved.pendingNoteModals ?? []));
       this.zombieStock.set(saved.zombieStock);
       const restoredZones = this.missionGenerator.hydrateMapMarkers(saved.zones);
       const playableZoneIds = new Set(

@@ -2,7 +2,7 @@ import type { Zone } from './board.models';
 import type { Weapon } from './card.models';
 import type { Skill, Survivor, Zombie } from './entity.models';
 import type { SurvivorMatchStats } from './entity.models';
-import type { CombatLogEntry, DangerLevel, GameStatus, MissionMeta, MissionVictoryRules, UnlockedColors, ZombieType } from './game.models';
+import type { ActiveMissionNote, CombatLogEntry, DangerLevel, GameStatus, MissionMeta, MissionNote, MissionVictoryRules, UnlockedColors, ZombieType } from './game.models';
 
 export interface MissionDefinition {
   id: string;
@@ -18,6 +18,8 @@ export interface MissionDefinition {
   gridSize: number;
   boardBackgroundImage?: string;
   victoryRules?: MissionVictoryRules;
+  exitStartsLocked?: boolean;
+  notes?: MissionNote[];
   zones: Zone[];
   initialSurvivors: Survivor[];
   startingZoneId?: string;
@@ -45,6 +47,8 @@ export interface UserMissionRow {
     initialSurvivorPositions?: string[];
     boardBackgroundImage?: string;
     victoryRules?: MissionVictoryRules;
+    exitStartsLocked?: boolean;
+    notes?: MissionNote[];
   };
   created_at: string;
   updated_at: string;
@@ -96,9 +100,15 @@ export interface PersistedGameState {
     survivorCount?: number;
     startingZoneId?: string;
     victoryRules?: MissionVictoryRules;
+    exitStartsLocked?: boolean;
+    notes?: MissionNote[];
   } | null;
   pendingFoundItem: Weapon | null;
   pendingFoundChoices?: Weapon[];
+  isExitUnlocked: boolean;
+  notes: MissionNote[];
+  activeNoteModal: ActiveMissionNote | null;
+  pendingNoteModals?: ActiveMissionNote[];
   isFreeInventoryReorg?: boolean;
   defeatReason?: string;
   currentPhase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';

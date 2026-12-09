@@ -61,4 +61,15 @@
 .confirm-damage { min-height:40px;border:1px solid var(--acid);background:var(--acid);color:#171b18;font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;cursor:pointer; }
 .confirm-damage:disabled { border-color:var(--line);background:#242925;color:#737b72;cursor:not-allowed; }
 .damage-controls button:focus-visible,.confirm-damage:focus-visible { outline:2px solid #fff;outline-offset:2px; }
+.note-modal-backdrop { position:fixed;z-index:125;inset:0;display:grid;place-items:center;padding:16px;background:rgba(8,10,8,.88);backdrop-filter:blur(8px); }
+.note-modal-dialog { width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow-y:auto;border:1px solid #76c9d4;background:#171b18;padding:clamp(20px,5vw,36px);box-shadow:0 30px 90px rgba(0,0,0,.55); }
+.note-modal-kicker { color:#a6edf3;font:9px 'IBM Plex Mono',monospace;letter-spacing:.18em;text-transform:uppercase; }
+.note-modal-dialog h2 { margin:10px 0;color:var(--ink);font:700 clamp(28px,6vw,42px) 'Barlow Condensed',sans-serif;text-transform:uppercase; }
+.note-modal-dialog p { color:var(--muted);font-size:13px;line-height:1.75;white-space:pre-wrap; }
+.note-modal-image { display:block;width:auto;max-width:100%;max-height:42vh;margin:12px auto;object-fit:contain; }
+.note-effect-notices { margin-top:12px;padding:12px;border:1px solid rgba(213,239,99,.55);background:rgba(213,239,99,.08);color:var(--acid); }
+.note-effect-notices strong { font:9px 'IBM Plex Mono',monospace;text-transform:uppercase;letter-spacing:.1em; }
+.note-effect-notices p { margin:6px 0 0;color:#e3f398;font-weight:700; }
+.note-modal-dialog button { min-height:40px;margin-top:12px;padding:0 20px;border:1px solid #76c9d4;background:transparent;color:#a6edf3;text-transform:uppercase;cursor:pointer; }
+.note-modal-dialog button:focus-visible { outline:2px solid #fff;outline-offset:2px; }
 @media (max-width:680px){ .survivor-summary-grid{grid-template-columns:1fr}.result-overlay{justify-content:flex-start;padding:20px 0}.result-overlay::before{width:52px;height:52px;min-height:52px} }

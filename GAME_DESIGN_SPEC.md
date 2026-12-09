@@ -114,6 +114,21 @@ Estructura recomendada dentro de `src/app/`:
   * **Condición de Victoria Dinámica (`MissionVictoryRules`):** Una misión se declara en **`VICTORY`** cuando se cumplen todas las condiciones configuradas en el editor:
     1. Se han recogido todos los objetivos obligatorios (`countsTowardVictory !== false`) y activado los interruptores requeridos (si la misión exige activar interruptores).
     2. Si `requireAllSurvivorsAtExit` está activo (por defecto `true`), todos los supervivientes vivos se encuentran dentro de la zona `EXIT` (o la victoria se declara al instante al recoger el último objetivo si `requireAllSurvivorsAtExit === false`).
+* **Sistema de Notas Narrativas y Eventos de Misión (`MissionNote` / `NOTE`):**
+  * **Definición de Notas en la Misión (`notes: MissionNote[]`):** Cada misión puede incluir una o varias **Notas numeradas** (`NOTE #1`, `NOTE #2`, etc.) configurables desde el Editor de Misiones con:
+    * **Identificador y Título (`noteNumber`, `title`):** Ej. `Nota #1 — La foto en la nevera`.
+    * **Texto Narrativo (`storyText`):** Relato que se muestra en un modal táctico al revelarse la nota (incluyendo botón de **Generar con IA** opcional en el editor).
+    * **Condición de Activación (`triggerType`):**
+      * `'ON_ZONE_INTERACT'`: Se lee cuando un superviviente llega a la casilla marcada con el marcador **`NOTE`** (`noteNumber`) y ejecuta **Interactuar / Leer Nota** (1 acción, sin zombis en la zona lógica).
+      * `'ON_ALL_OBJECTIVES_COLLECTED'`: Se dispara automáticamente al instante en que el equipo recoge todos los objetivos obligatorios iniciales (como en *HW-M1: "Una vez recogidos los objetivos, lee la Nota #1"*).
+      * `'ON_COLOR_UNLOCKED'`: Se dispara al activar un objetivo o interruptor Azul/Verde.
+    * **Efectos Mecánicos al Leer la Nota (`effects: NoteEffect[]`):** Al revelarse la nota, aplica automáticamente en `GameStateService` los efectos configurados:
+      * `'UNLOCK_EXIT'`: Abre la zona de Salida (`isExitUnlocked = true`), que hasta ese momento permanecía bloqueada para la victoria.
+      * `'UNLOCK_COLOR_BLUE'` / `'UNLOCK_COLOR_GREEN'`: Activa puertas y spawns de ese color.
+      * `'SPAWN_BOSS_OR_HORDE'`: Genera una Abominación o grupo de zombis en la casilla de la nota o en un spawn designado.
+      * `'REVEAL_NEXT_OBJECTIVE'`: Activa objetivos secundarios ocultos hasta ese momento.
+  * **Salida Bloqueada Inicialmente (`startsLocked` en `EXIT`):** En misiones con Notas de evento, la zona `EXIT` puede configurarse como **cerrada al inicio (`isExitUnlocked: false`)**, mostrando un candado sobre el marcador de salida hasta que una `MissionNote` ejecute `'UNLOCK_EXIT'`.
+  * **Objetivos Ruidosos por Turno (`emitsNoiseEachTurn`):** Opcionalmente, en el editor se puede marcar un objetivo para que genere automáticamente `+1 ficha de ruido` en su casilla al inicio de cada Fase de Zombis mientras siga sin recogerse (ej. teléfonos sonando).
 
 
 
@@ -773,6 +788,8 @@ export interface MissionDefinition {
   zones: Zone[];
   initialSurvivors: Survivor[];
   updatedAt?: string;
+  exitStartsLocked?: boolean;
+  notes?: MissionNote[];
 }
 
 export interface Zombie {
@@ -802,13 +819,38 @@ export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
 
 export type TacticalColor = 'RED' | 'BLUE' | 'GREEN';
 
+export type NoteTriggerType =
+  | 'ON_ZONE_INTERACT'
+  | 'ON_ALL_OBJECTIVES_COLLECTED'
+  | 'ON_COLOR_UNLOCKED';
+
+export type NoteEffectType =
+  | 'UNLOCK_EXIT'
+  | 'UNLOCK_COLOR_BLUE'
+  | 'UNLOCK_COLOR_GREEN'
+  | 'SPAWN_ABOMINATION'
+  | 'SPAWN_HORDE';
+
+export interface MissionNote {
+  id: string;
+  noteNumber: number;          // 1, 2, 3...
+  title: string;               // ej. "NOTA #1"
+  storyText: string;           // Texto narrativo que aparece en el modal al activarse
+  noteImage?: string;          // Imagen opcional subida desde local (Data URL comprimido WebP/JPEG)
+  triggerType: NoteTriggerType;
+  targetZoneId?: string;       // Casilla donde aparece el icono NOTE (si triggerType === 'ON_ZONE_INTERACT')
+  effects: NoteEffectType[];   // Efectos mecánicos al leerla (ej. ['UNLOCK_EXIT'])
+  isTriggered?: boolean;       // true una vez leída en partida
+}
+
 export interface ZoneObjectiveConfig {
-  label: string;                // ej. "Vial de Suero", "Arroz", "Provisiones", "Control Remoto"
-  icon?: string;                // ej. "🧪", "🍚", "📦", "🎛️", "🎯"
-  color: TacticalColor;         // 'RED' estándar, 'BLUE' o 'GREEN'
-  xpReward: number;             // XP configurable (ej. 5)
-  rewardWeaponId?: string;      // ID de arma/carta especial opcional (ej. 'molotov', 'ultrared_shotgun')
-  countsTowardVictory: boolean; // Si es necesario recogerlo para ganar la misión
+  label: string;
+  icon?: string;
+  color: TacticalColor;
+  xpReward: number;
+  rewardWeaponId?: string;
+  countsTowardVictory: boolean;
+  emitsNoiseEachTurn?: boolean; // Si true, añade +1 ficha de ruido al inicio de cada Fase de Zombis mientras siga activo
 }
 
 export interface MissionVictoryRules {
@@ -842,6 +884,7 @@ export interface Zone {
     isDoorOpen: boolean;
     doorColor?: TacticalColor;
   }[];
+  noteNumber?: number; // Muestra el icono gráfico NOTE #N en el tablero
 }
 
 export interface GameSnapshot {
@@ -865,6 +908,9 @@ export interface GameSnapshot {
   };
   equipmentDeck: Weapon[];
   discardPile?: Weapon[];
+  isExitUnlocked: boolean;
+  notes: MissionNote[];
+  activeNoteModal: MissionNote | null; // Nota recién activada pendiente de leer/cerrar por los jugadores
 }
 
 export interface PlayerAssignment {
@@ -1068,6 +1114,18 @@ export interface SupabaseGameRow {
   17. **Heartbeat de Presencia y Toma de Control por Inactividad (`> 60s`):**
       * Implementar en `SupabaseSyncService` un heartbeat cada `20s` que actualice `last_seen_at` en `game_players` y exponga el método `takeoverInactiveSurvivor(survivorId)` llamando a la RPC `takeover_inactive_survivor`.
       * En el **Panel 01 EQUIPO** y el banner de turno del HUD, detectar si el jugador propietario de un superviviente lleva más de `60s` sin señal (`now - lastSeenAt > 60_000` y fuera de Realtime Presence), mostrando el estado **"Desconectado"** y el botón **"Tomar Control"** para reasignar el personaje al instante.
+  18. **Sistema de Notas de Escenario, Salida Bloqueada y Objetivos Ruidosos (`MissionNote`):**
+      * **Marcador Visual (`ZoneMarkerComponent`):** Añadir el tipo `'NOTE'` que dibuje una tarjeta táctica amarilla/oscura con el texto `NOTE #N` en las casillas asignadas, y mostrar estado cerrado/abierto en el marcador `'EXIT'` según `isExitUnlocked()`.
+      * **Editor de Misiones, Imagen de Nota y Generación con IA (`MissionEditorComponent` & `MissionStoryAiService`):**
+        * Añadir una pestaña/sección **"Notas de Escenario"** donde crear notas (`Nota #1`, `Nota #2`...), redactar su relato, elegir su disparador (*Al interactuar en casilla NOTE*, *Al recoger todos los objetivos*, *Al activar color Azul/Verde*), asignar casilla si aplica, marcar efectos (*Abrir Salida EXIT*, *Desbloquear Azul/Verde*, *Generar Abominación*) y activar opcionalmente *"Salida bloqueada hasta leer nota"* o *"Objetivo emite ruido cada turno"*.
+        * **Imagen Ilustrada Opcional por Nota (`noteImage`):** Permitir subir una imagen desde el ordenador local (`<input type="file" accept="image/*">`) para cada nota (con botón **"Subir Imagen"** y **"Quitar Imagen"**). La imagen se redimensiona y comprime automáticamente en cliente con `<canvas>` (máximo `700px` de lado, `image/webp` o `image/jpeg` calidad `0.80`, `< 150 KB`) para viajar dentro de `MissionDefinition` y `PersistedGameState` sin saturar Supabase.
+        * **Botón "✨ Redactar Nota con IA" en cada Nota:** Incluir junto al área de texto `storyText` un botón **"✨ Generar texto con IA"** que invoque `MissionStoryAiService.generateNoteStory(mission, note)` enviando el título de la misión, la historia principal (`story`), los objetivos y los efectos configurados en esa nota (ej. *"la salida por fin se abre"*, *"aparece una Abominación"*) para generar 1–2 párrafos estilo carta narrativa de Zombicide, con respaldo local automático si no hay conexión o API Key.
+      * **Motor y Modal Narrativo en Partida (`GameStateService`, `AiDirectorService` & `features/hud/`):**
+        * Evaluar disparadores de notas automáticamente al recoger objetivos o al pulsar **"Leer Nota"** en una casilla `NOTE`.
+        * Al activarse una nota, aplicar sus `effects` (`isExitUnlocked = true`, etc.) y abrir un modal táctico (`activeNoteModal`, sincronizado con todos los jugadores) que muestre la **imagen ilustrada (`noteImage`)** en grande si existe, el relato `storyText` y un resumen destacado de los efectos activados (ej. *"La Salida ya está abierta"*), exigiendo `isExitUnlocked === true` para declarar `VICTORY` en `EXIT`.
+        * En `AiDirectorService`, al inicio de cada Fase de Zombis, sumar `+1 noiseTokens` en cualquier zona que tenga un objetivo sin recoger con `emitsNoiseEachTurn === true`.
+
+
 
 ---
 

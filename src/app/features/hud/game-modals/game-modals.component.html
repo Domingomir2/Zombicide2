@@ -1,3 +1,31 @@
+@if (state.activeNoteModal(); as note) {
+  <div class="note-modal-backdrop">
+    <section
+      class="note-modal-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="scenario-note-title"
+      aria-describedby="scenario-note-text"
+    >
+      <span class="note-modal-kicker">Nota #{{ note.noteNumber }}</span>
+      <h2 id="scenario-note-title">{{ note.title }}</h2>
+      @if (note.noteImage) {
+        <img class="note-modal-image" [src]="note.noteImage" [alt]="'Ilustración: ' + note.title" />
+      }
+      <p id="scenario-note-text">{{ note.storyText }}</p>
+      @if (note.activatedEffectMessages?.length) {
+        <div class="note-effect-notices" aria-label="Efectos activados">
+          <strong>Efectos activados</strong>
+          @for (message of note.activatedEffectMessages ?? []; track $index) {
+            <p>{{ message }}</p>
+          }
+        </div>
+      }
+      <button type="button" (click)="state.dismissActiveNoteModal()">Continuar</button>
+    </section>
+  </div>
+}
+
 <app-inventory
   [open]="inventoryOpen() && state.canControlActiveSurvivor()"
   [pendingWeapon]="state.pendingFoundItem()"

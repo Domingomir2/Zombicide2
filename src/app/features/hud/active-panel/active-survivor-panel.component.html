@@ -70,6 +70,11 @@
     @if (state.activeLogicalZoneHasObjective()) {
       <button class="action-button" type="button" [disabled]="!state.canInteractObjective()" (click)="state.interactObjective()">Recoger objetivo</button>
     }
+    @if (state.activeZoneMissionNote(); as note) {
+      <button class="action-button" type="button" [disabled]="!state.canReadMissionNote()" (click)="state.readMissionNote()">
+        Leer Nota #{{ note.noteNumber }}
+      </button>
+    }
     @for (consumable of consumables(); track $index) {
       <button
         class="action-button"
