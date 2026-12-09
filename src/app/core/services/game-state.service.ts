@@ -375,6 +375,19 @@ export class GameStateService {
     );
     return this.zones().some((zone) => logicalZoneIds.has(zone.id) && zone.hasObjective);
   });
+  readonly activeLogicalZoneHasClosedSearchChest = computed(() => {
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(this.activeSurvivor().zoneId, this.zones()),
+    );
+    return this.zones().some((zone) =>
+      logicalZoneIds.has(zone.id) &&
+      zone.hasSearchChest === true &&
+      zone.isChestSearched !== true,
+    );
+  });
+  readonly canSearchActiveSurvivor = computed(() =>
+    this.canSearch(this.activeSurvivor()),
+  );
   readonly activeSwitchColor = computed(
     () => this.zones().find((zone) => zone.id === this.activeSurvivor().zoneId)?.switchColor ?? null,
   );
@@ -520,9 +533,6 @@ export class GameStateService {
     if (survivor.actionsLeft > 0) return true;
 
     const zones = this.zones();
-    const logicalZoneIds = new Set(
-      this.boardService.getLogicalZoneIds(survivor.zoneId, zones),
-    );
     const hasZombiesInRange = (weapon: Weapon) =>
       this.boardService
         .getValidAttackZones(survivor.zoneId, weapon, zones)
@@ -532,14 +542,7 @@ export class GameStateService {
           ),
         );
     const canSearch = this.hasAvailableFreeSearch(survivor) &&
-      zones.some((zone) =>
-        logicalZoneIds.has(zone.id) &&
-        zone.type === 'BUILDING' &&
-        zone.hasSearchChest === true &&
-        !zone.isChestSearched,
-      ) &&
-      !survivor.hasSearchedThisTurn &&
-      !this.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId));
+      this.isCurrentLogicalZoneSearchable(survivor);
     const canMove = this.hasAvailableFreeMove(survivor) &&
       this.boardService
         .getAdjacentValidZones(zones, survivor)
@@ -553,6 +556,33 @@ export class GameStateService {
     );
 
     return canSearch || canMove || canAttack;
+  }
+
+  private canSearch(survivor: Survivor): boolean {
+    return this.canControlSurvivor(survivor.id) &&
+      survivor.hp > 0 &&
+      survivor.hasEndedTurn !== true &&
+      !survivor.hasSearchedThisTurn &&
+      (survivor.actionsLeft > 0 || this.hasAvailableFreeSearch(survivor)) &&
+      this.isCurrentLogicalZoneSearchable(survivor) &&
+      this.survivorNeedingLevelUp() === null &&
+      !this.hasPendingInventoryReorganization() &&
+      this.targetingMode() === null &&
+      this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING';
+  }
+
+  private isCurrentLogicalZoneSearchable(survivor: Survivor): boolean {
+    const zones = this.zones();
+    return zones.find((zone) => zone.id === survivor.zoneId)?.type === 'BUILDING' &&
+      !this.hasZombiesInLogicalZone(survivor);
+  }
+
+  private hasZombiesInLogicalZone(survivor: Survivor): boolean {
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones()),
+    );
+    return this.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId));
   }
 
   isSprintDestination(zoneId: string, survivor: Survivor): boolean {
@@ -1536,38 +1566,33 @@ export class GameStateService {
     return true;
   }
 
-  searchBuilding(): Weapon | null {
+  search(): void {
     const survivor = this.activeSurvivor();
-    const zone = this.zones().find((candidate) => candidate.id === survivor.zoneId);
-    const logicalZoneIds = new Set(
-      this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones()),
-    );
-    const availableChest = this.zones().find(
-      (candidate) =>
-        logicalZoneIds.has(candidate.id) &&
-        candidate.hasSearchChest &&
-        !candidate.isChestSearched,
-    );
     const freeSearch = this.hasAvailableFreeSearch(survivor);
-    if (
-      !survivor ||
-      !this.canControlSurvivor(survivor.id) ||
-      this.survivorNeedingLevelUp() !== null ||
-      this.hasPendingInventoryReorganization() ||
-      this.phase() !== 'PLAYERS' ||
-      this.status() !== 'PLAYING' ||
-      !zone ||
-      zone.type !== 'BUILDING' ||
-      !availableChest ||
-      survivor.hasSearchedThisTurn ||
-      (!freeSearch && survivor.actionsLeft < 1) ||
-      this.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId))
-    ) {
-      return null;
-    }
+    if (!this.canSearchActiveSurvivor()) return;
 
     const deck = this.equipmentDeck();
-    if (deck.length === 0) return null;
+    if (deck.length === 0) {
+      this.recordActionSnapshot('buscar equipo');
+      this.survivors.update((survivors) =>
+        survivors.map((candidate) =>
+          candidate.id === survivor.id
+            ? {
+                ...candidate,
+                actionsLeft: freeSearch ? candidate.actionsLeft : candidate.actionsLeft - 1,
+                hasSearchedThisTurn: true,
+                turnBonuses: {
+                  ...candidate.turnBonuses,
+                  freeSearchUsed: candidate.turnBonuses.freeSearchUsed || freeSearch,
+                },
+              }
+            : candidate,
+        ),
+      );
+      this.addCombatLog(`${survivor.name} busca, pero el mazo está agotado.`);
+      this.advanceIfNoActionsRemain(survivor.id);
+      return;
+    }
 
     const deckIndex = Math.floor(Math.random() * deck.length);
     const foundWeapon = deck[deckIndex];
@@ -1580,13 +1605,6 @@ export class GameStateService {
         : 'pending';
     this.recordActionSnapshot('buscar equipo');
 
-    this.zones.update((zones) =>
-      zones.map((candidate) =>
-        candidate.id === availableChest.id
-          ? { ...candidate, isChestSearched: true }
-          : candidate,
-      ),
-    );
     const nextDeck = [...deck.slice(0, deckIndex), ...deck.slice(deckIndex + 1)];
     this.equipmentDeck.set(nextDeck);
 
@@ -1622,7 +1640,62 @@ export class GameStateService {
     this.addCombatLog(
       `${survivor.name} busca${freeSearch ? ' sin gastar acción' : ''}, encuentra ${foundWeapon.name} y ${resultText}.`,
     );
-    return foundWeapon;
+  }
+
+  canOpenSearchChest(): boolean {
+    const survivor = this.activeSurvivor();
+    return this.canControlSurvivor(survivor.id) &&
+      survivor.hp > 0 &&
+      survivor.actionsLeft > 0 &&
+      survivor.hasEndedTurn !== true &&
+      this.survivorNeedingLevelUp() === null &&
+      !this.hasPendingInventoryReorganization() &&
+      this.targetingMode() === null &&
+      this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING' &&
+      this.activeLogicalZoneHasClosedSearchChest() &&
+      !this.hasZombiesInLogicalZone(survivor);
+  }
+
+  openSearchChest(): boolean {
+    if (!this.canOpenSearchChest()) return false;
+    const survivor = this.activeSurvivor();
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones()),
+    );
+    const chestZone = this.zones().find((zone) =>
+      logicalZoneIds.has(zone.id) &&
+      zone.hasSearchChest === true &&
+      zone.isChestSearched !== true,
+    );
+    if (!chestZone) return false;
+
+    const chestRewards = WEAPON_CATALOG.filter((weapon) =>
+      weapon.id.startsWith('ultrared_'),
+    );
+    if (chestRewards.length === 0) {
+      this.addCombatLog('No hay armas especiales disponibles.');
+      return false;
+    }
+
+    const reward = chestRewards[Math.floor(Math.random() * chestRewards.length)];
+    this.recordActionSnapshot('abrir una Caja de Arma Macarra');
+    this.zones.update((zones) =>
+      zones.map((zone) =>
+        zone.id === chestZone.id ? { ...zone, isChestSearched: true } : zone,
+      ),
+    );
+    this.survivors.update((survivors) =>
+      survivors.map((candidate) =>
+        candidate.id === survivor.id
+          ? { ...candidate, actionsLeft: candidate.actionsLeft - 1 }
+          : candidate,
+      ),
+    );
+    this.grantObjectiveReward(survivor.id, reward);
+    this.addCombatLog(`${survivor.name} abre el cofre: ${reward.name}.`);
+    this.advanceIfNoActionsRemain(survivor.id);
+    return true;
   }
 
   chooseLevelUpSkill(survivorId: string, skillId: SkillId): boolean {

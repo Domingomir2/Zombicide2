@@ -106,28 +106,6 @@ export class ActiveSurvivorPanelComponent {
     this.state.cancelTargeting();
   }
 
-  protected search(): void {
-    const foundWeapon = this.state.searchBuilding();
-    if (!foundWeapon) this.state.addCombatLog('La búsqueda no encuentra ningún objeto válido.');
-  }
-
-  protected canSearch(): boolean {
-    const survivor = this.state.activeSurvivor();
-    const zone = this.state.zones().find((candidate) => candidate.id === survivor.zoneId);
-    return (
-      this.state.phase() === 'PLAYERS' &&
-      this.state.status() === 'PLAYING' &&
-      this.state.canControlActiveSurvivor() &&
-      zone?.type === 'BUILDING' &&
-      zone.hasSearchChest === true &&
-      !zone.isChestSearched &&
-      !survivor.hasSearchedThisTurn &&
-      (survivor.actionsLeft > 0 || this.state.hasAvailableFreeSearch(survivor)) &&
-      !this.state.survivorNeedingLevelUp() &&
-      !this.state.zombies().some((zombie) => zombie.zoneId === zone.id)
-    );
-  }
-
   protected makeNoise(): void {
     this.state.makeNoise();
   }

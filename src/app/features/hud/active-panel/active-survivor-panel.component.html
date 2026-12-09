@@ -56,7 +56,17 @@
     } @else {
       <button class="action-button attack" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="attack()">Atacar{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
     }
-    <button class="action-button search" type="button" [disabled]="!state.canControlActiveSurvivor() || !canSearch()" (click)="search()">Buscar{{ searchIsFree() ? ' (Gratis)' : '' }}</button>
+    <button class="action-button search" type="button" [disabled]="!state.canSearchActiveSurvivor()" (click)="state.search()">Buscar{{ searchIsFree() ? ' (Gratis)' : '' }}</button>
+    @if (state.activeLogicalZoneHasClosedSearchChest()) {
+      <button
+        class="action-button chest"
+        type="button"
+        [disabled]="!state.canOpenSearchChest()"
+        (click)="state.openSearchChest()"
+      >
+        Abrir cofre
+      </button>
+    }
     @if (state.activeLogicalZoneHasObjective()) {
       <button class="action-button" type="button" [disabled]="!state.canInteractObjective()" (click)="state.interactObjective()">Recoger objetivo</button>
     }
