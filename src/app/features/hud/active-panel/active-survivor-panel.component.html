@@ -19,6 +19,19 @@
       }
     </span>
   </button>
+  @if (state.isSurvivorActionBlocked(state.activeSurvivorId()) ||
+       state.isSurvivorMovementBlocked(state.activeSurvivorId())) {
+    <p class="trap-status" role="status">
+      {{ state.isSurvivorActionBlocked(state.activeSurvivorId())
+        ? 'ATRAPADO: sin acciones hasta que tus compañeros te liberen.'
+        : 'INMOVILIZADO: no puedes moverte hasta resolver el reto.' }}
+    </p>
+  }
+  @if (state.activeSurvivorKeyItemIds().length > 0) {
+    <p class="key-item-status" role="status">
+      Objetos clave (ID): {{ state.activeSurvivorKeyItemIds().join(', ') }}
+    </p>
+  }
 
   <div class="equipment">
     <h4>Equipo equipado</h4>
@@ -106,10 +119,40 @@
     @if (state.activeLogicalZoneHasObjective()) {
       <button class="action-button" type="button" [disabled]="!state.canInteractObjective()" (click)="state.interactObjective()">Recoger objetivo</button>
     }
+    @if (state.canActivateStation(state.activeSurvivor().zoneId)) {
+      <button class="action-button station-action" type="button"
+        (click)="state.activateStation(state.activeSurvivor().zoneId)">
+        Activar Estación (1 acción)
+      </button>
+    }
+    @if (state.activeStationAtZone(state.activeSurvivor().zoneId); as station) {
+      <p class="station-status" role="status">
+        Estación activa: {{ station.objectiveConfig?.label ?? 'Estación' }}
+      </p>
+    }
+    @for (item of state.activeDroppedKeyItems(); track $index) {
+      <button class="action-button key-item-action" type="button"
+        [disabled]="!state.canPickUpDroppedKeyItem(item.itemId)"
+        (click)="state.pickUpDroppedKeyItem(item.itemId)">
+        Recoger {{ item.itemName }} (1 acción)
+      </button>
+    }
     @if (state.activeZoneMissionNote(); as note) {
       <button class="action-button" type="button" [disabled]="!state.canReadMissionNote()" (click)="state.readMissionNote()">
         Leer Nota #{{ note.noteNumber }}
       </button>
+    }
+    @for (trap of state.activeTrapsForSurvivor(); track trap.id) {
+      <div class="trap-challenge">
+        <p>{{ trap.description }} · Progreso {{ trap.progress }}/{{ trap.config.targetCount }}</p>
+        @if (trap.config.mechanism !== 'KILL_LINKED_FATTY' &&
+             trap.config.mechanism !== 'DISCARD_OR_WOUND') {
+          <button class="action-button trap-action" type="button"
+            [disabled]="!state.canResolveTrap(trap.id)" (click)="state.resolveTrap(trap.id)">
+            {{ trapActionLabel(trap) }}
+          </button>
+        }
+      </div>
     }
     @for (consumable of consumables(); track $index) {
       <button

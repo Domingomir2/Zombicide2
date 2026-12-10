@@ -127,8 +127,36 @@ Estructura recomendada dentro de `src/app/`:
       * `'UNLOCK_COLOR_BLUE'` / `'UNLOCK_COLOR_GREEN'`: Activa puertas y spawns de ese color.
       * `'SPAWN_BOSS_OR_HORDE'`: Genera una Abominación o grupo de zombis en la casilla de la nota o en un spawn designado.
       * `'REVEAL_NEXT_OBJECTIVE'`: Activa objetivos secundarios ocultos hasta ese momento.
+    * **Trampas Interactivas y Eventos de Jefe (`TrapChallenge` en `MissionNote`):** Además de efectos pasivos, una Nota (o carta de evento de habitación `#01`–`#08`) puede activar una **Trampa / Reto Táctico** sobre el superviviente activador o su zona lógica:
+    1. **Cierre Global de Puertas (`CLOSE_ALL_DOORS`):** Cierra todas las puertas abiertas del tablero (`isDoorOpen = false`), obligando a volver a abrirlas.
+    2. **Aparición de Jefe Final — Game Master (`SPAWN_GAME_MASTER`):** Genera un enemigo jefe (`isGameMaster: true`, 3 HP, requiere Daño 3 o Molotov) en la zona inicial de los supervivientes. Durante la Fase de Zombis, el *Game Master* tiene la habilidad especial de **abrir puertas cerradas** en su ruta (disparando las revelaciones y spawns de edificio normales). Si la nota incluye `'WIN_ON_GAME_MASTER_KILLED'`, abatirlo declara **`VICTORY`** de inmediato.
+    3. **Reto de Descarte o Herida (`DISCARD_EQUIPMENT_OR_WOUND`, ej. #08 La Balanza):** Exige descartar `N` cartas de equipo (ej. `4`) del inventario del superviviente; por cada carta que falte o no pueda descartar, recibe `1` herida automática.
+    4. **Superviviente Atrapado (`TRAP_ALLY_RESCUE`, ej. #01 Caja de Cristal):** Deja al superviviente activador inmovilizado con `0 acciones` por turno hasta que **otros supervivientes** en su misma zona lógica gasten `N` acciones acumuladas (ej. `4`) en la acción **"Liberar Compañero"**.
+    5. **Cerrojos con Tirada de Dado (`TRAP_SELF_LOCKS`, ej. #04 Casco):** Impide al superviviente realizar acciones de **Movimiento** hasta abrir `N` cerrojos (ej. `3`). Puede gastar `1 acción` en **"Forzar Cerrojo"** (`1d6`: con `4+` abre 1 cerrojo).
+    6. **Trampa de Zona con Riesgo de Herida (`TRAP_ZONE_DICE`, ej. #06 Alambre / #07 Pozo):** Habilita una acción especial en esa casilla (`1 acción` por intento) que tira `1d6`:
+       * *Modo Acumulativo (#06):* Requiere `3` acciones gastadas; cada acción tira `1d6` y con `1` inflige `1` herida.
+       * *Modo Búsqueda de Llave (#07):* Cualquier superviviente en la zona puede gastar `1 acción` tirando `1d6`: con `5+` resuelve la trampa, con `1` recibe `1` herida.
+    7. **Objetivo Vivo / Portador de Llave (`TRAP_KILL_SPAWNED_ZOMBIE`, ej. #05):** Genera un `FATTY` (Gordo) vinculado a la trampa en esa casilla; al eliminarlo en combate, la trampa queda resuelta.
   * **Salida Bloqueada Inicialmente (`startsLocked` en `EXIT`):** En misiones con Notas de evento, la zona `EXIT` puede configurarse como **cerrada al inicio (`isExitUnlocked: false`)**, mostrando un candado sobre el marcador de salida hasta que una `MissionNote` ejecute `'UNLOCK_EXIT'`.
   * **Objetivos Ruidosos por Turno (`emitsNoiseEachTurn`):** Opcionalmente, en el editor se puede marcar un objetivo para que genere automáticamente `+1 ficha de ruido` en su casilla al inicio de cada Fase de Zombis mientras siga sin recogerse (ej. teléfonos sonando).
+  * **Objetos de Misión Portables, Estaciones Interactivas (TV) y Cuenta Atrás (`MissionKeyItem` & `DoomsdayCountdown`):**
+    1. **Objetos Clave de Misión (`keyItemId` / `keyItemName`):** Un objetivo puede entregar un **Objeto de Misión** (ej. *"Cinta VHS Real"*). Mientras un superviviente lo porte:
+       * Si el superviviente cae (`hp <= 0`), el objeto clave queda **caído en su casilla (`droppedKeyItems`)** para que otro superviviente pueda recogerlo (`1 acción`), salvo que la misión indique que destruirlo provoca `DEFEAT` inmediata.
+    2. **Elección Táctica al Recoger Objetivo (`objectiveChoices`, ej. Carta #09):** Un objetivo puede ofrecer **2 opciones** en un modal al recogerlo:
+       * **Opción A (Conservar Objeto Clave):** Guarda el objeto clave en el superviviente para usarlo más adelante.
+       * **Opción B (Destruir / Usar Ahora):** Descarta el objeto para aplicar un efecto táctico inmediato, como **aturdir al Jefe / Abominación durante `N` Fases de Zombis** (`stunnedTurns = 3`, impidiendo que se active y congelando su temporizador).
+    3. **Estación Fija en Zona (`isFixedStation`, ej. Carta #06 El Televisor):** Al interactuar con este objetivo, otorga su XP pero **permanece fijo en el tablero** como punto de activación. Cuando un superviviente con el `requiredKeyItemId` llega a esa zona lógica y pulsa **"Activar / Reproducir (1 acción)"**, la estación pasa a estado **Activo (`isStationActive = true`)**. En cuanto exista **al menos 1 zombi** en esa zona lógica mientras la estación esté activa, se dispara automáticamente la nota vinculada (`triggerType: 'ON_STATION_WITH_ZOMBIE'`, ej. `NOTE #2`).
+    4. **Reloj de Cuenta Atrás y Evacuación Parcial (`START_COUNTDOWN_DIE` / `allowPartialExitVictory`, ej. NOTE #2):**
+       * Al activarse `'START_COUNTDOWN_DIE'`, aparece un **Dado de Cuenta Atrás (`1` a `6`, límite `7 turnos`)** en la cabecera del HUD que avanza `+1` al final de cada Fase de Zombis (salvo si el jefe está aturdido). Si el contador supera el máximo antes de evacuar, declara `DEFEAT` (*"Se agotó el tiempo de la maldición"*).
+       * Si `allowPartialExitVictory` está activo, la misión se gana al finalizar la Fase de Jugadores cuando **al menos 1 superviviente vivo** se encuentre en `EXIT` (sin exigir que lleguen todos).
+  * **Señuelos Remotos de Ruido y Jefes Únicos Reincidentes (`PLACE_REMOTE_NOISE` & `SPAWN_UNIQUE_BOSS_OR_ACTIVATE`):**
+    1. **Colocar Fichas de Ruido Remotas (`PLACE_REMOTE_NOISE`, ej. Carta #08 Modulador de Voz):** Al recoger un objetivo o leer una nota con `remoteNoiseTokens > 0` (ej. `5`), el tablero entra en modo selección de zona (sin requerir Línea de Visión ni rango) para que el jugador elija **cualquier casilla jugable** y añada allí `+N` fichas de ruido (`zone.noiseTokens += N`) para atraer o desviar a los zombis.
+    2. **Jefe Único con Activación Extra si ya está en Tablero (`SPAWN_UNIQUE_BOSS_OR_ACTIVATE`, ej. Carta #05 Killer Abomination):**
+       * Al activarse este efecto, el motor comprueba si ya hay en el tablero un zombi vivo con ese `uniqueBossId` (ej. `'killer_abomination'`, 3 HP, requiere Daño 3 o Molotov).
+       * **Si no está en el tablero:** Lo genera en la **Zona de Aparición #1** (`spawnOrder === 1`, o la primera `SPAWN_ZONE` disponible).
+       * **Si ya está vivo en el tablero:** En lugar de duplicarlo, ejecuta **1 Activación Extra inmediata** (ataca si comparte zona lógica con supervivientes o avanza 1 zona lógica hacia ellos).
+    3. **Victoria Evaluada al Final de la Fase de Jugadores (`evaluateExitAtEndOfPlayerPhase`, ej. NOTE #1):** Cuando esta regla esté activa en `MissionVictoryRules`, tras desbloquearse `EXIT` y cumplirse los objetivos, la victoria se declara al cerrar la **Fase de Jugadores** (cuando todos los supervivientes vivos se encuentren en `EXIT`), permitiendo terminar acciones pendientes antes de extraer.
+
 * **Mecánica de Vehículos / Coches (`Vehicle` — Coche de Policía y Deportivo):**
   * **Tipos de Vehículo (`VehicleType`):**
     * **Coche de Policía (`POLICE_CAR`):** Se puede buscar en él (si no hay zombis en su zona lógica) y solo permite robar armas/objetos estándar o especiales policiales (`Pistola`, `Escopeta`, `Rifle`, `Subfusil`, `Linterna`, `Munición`). Se puede conducir.
@@ -238,8 +266,8 @@ Estructura recomendada dentro de `src/app/`:
       * *Ballesta (Crossbow):* `0–2`, `1 dado`, `3+`, `Daño 2`, silenciosa (`isNoisy: false`).
     * **Objetos Especiales / Consumibles y Combinables:**
       * *Cóctel Molotov (Molotov):* `0–1`, consumible de 1 uso (`isConsumable: true`), elimina **todas** las entidades (zombis y supervivientes) en la zona objetivo, incluida la Abominación.
-      * *Botella de Cristal (Glass Bottle) + Gasolina (Gasoline):* Cartas combinables; si un superviviente tiene ambas en su inventario, puede combinarlas gratis en un **Cóctel Molotov**.
-      * *Agua / Comida Enlatada / Bolsa de Arroz (Water / Canned Food / Bag of Rice):* Consumibles que otorgan `+3 XP` al descartarlos (`xpOnConsume: 3`).
+      * *Botella de Cristal (Glass Bottle) + Gasolina (Gasoline):* Cartas combinables; si un superviviente tiene ambas en su inventario, puede combinarlas gratis (`0 acciones`) en un **Cóctel Molotov** (enviando ambas a `discardPile`). Si el Molotov resultante queda en la mochila y hay objetos en las manos, ofrece **reorganización gratuita (`0 acciones`)** para equiparlo.
+      * *Agua / Comida Enlatada / Bolsa de Arroz (Water / Canned Food / Bag of Rice):* Consumibles que otorgan `+3 XP` al descartarlos (`xpOnConsume: 3`, `1 acción`). Si se consumen desde una mano (`equipped`) y el superviviente tiene objetos en su mochila (`backpack`), abre automáticamente **reorganización gratuita (`0 acciones`)** para equipar un arma de la mochila.
       * *Linterna (Flashlight):* Pasiva en mano/mochila que permite robar `+1 carta adicional` al realizar la acción Buscar.
       * *Munición Abundante (Plenty of Ammo) / Cartuchos (Plenty of Shells):* Pasiva que permite repetir 1 vez las tiradas fallidas con armas de balas (`Pistola`, `Revólver`, `Subfusil`, `Rifle`, `Francotirador`) o escopetas (`Escopeta`, `Recortada`).
   * **Mazo de Armas Macarras (`PIMP_WEAPONS` — Cajas de Arma Macarra / Recompensas Especiales):**
@@ -276,8 +304,7 @@ Estructura recomendada dentro de `src/app/`:
   * **Resolución Especial del Cóctel Molotov (`isMolotov: true`):** El Cóctel Molotov **no tira dados ni requiere tirada de precisión**. Al lanzarlo sobre una zona válida en rango `0–1` (y Línea de Visión):
     1. Elimina **automáticamente e instantáneamente a TODOS los zombis** (`WALKER`, `RUNNER`, `FATTY` y **`ABOMINATION`**) situados en cualquier celda de la zona lógica objetivo (`BoardService.getLogicalZoneIds(targetZoneId, zones)`), otorgando la **XP completa** de todos ellos al superviviente lanzador.
     2. Elimina también a **cualquier superviviente** que se encuentre dentro de esa zona lógica objetivo (incluido el propio lanzador si se lanza en rango `0`, provocando `DEFEAT`).
-    3. Tras detonar, el Cóctel Molotov se elimina del inventario (`equipped` / `backpack`) del superviviente y se envía a `discardPile`.
-
+    3. Tras detonar, el Cóctel Molotov se elimina del inventario (`equipped` / `backpack`) del superviviente y se envía a `discardPile`. Si el superviviente sigue con vida y tiene objetos en su mochila (`backpack.some(item => item !== null)`), se abre automáticamente el modal de inventario en modo **Reorganización Gratuita (`0 acciones`)** para que pueda equipar libremente en la mano recién liberada un arma de su mochila.
 
 1. **Fase de Jugadores (Orden Configurable y Avance Automático de Turno):**
    * **Orden de Activación Configurable (`turnOrder`):** En el panel lateral **01 EQUIPO**, el jugador puede reordenar libremente el orden de activación de los supervivientes mediante botones de subir/bajar (`↑` / `↓`) o arrastrar y soltar (*drag & drop*), tanto al inicio de la ronda como entre turnos individuales (manteniendo fijos a los que ya finalizaron su turno).
@@ -527,7 +554,7 @@ Estructura recomendada dentro de `src/app/`:
   ```
 * **Misiones Personalizadas por Usuario (`user_missions`):**
   * Las **misiones predefinidas** del sistema (`is_predefined = true`) permanecen en el código fuente del cliente (garantizando el juego 100% local sin conexión) y se asocian automáticamente como copia base en la base de datos la primera vez que un usuario nuevo inicia sesión.
-  * Cada misión en base de datos está vinculada al usuario autenticado (`user_id` y `owner_email`). Las políticas RLS y RPC impiden modificar o eliminar registros marcados con `is_predefined = true`, permitiendo editar únicamente misiones creadas o clonadas por el usuario (`is_predefined = false`).
+  * Cada misión en base de datos está vinculada al usuario autenticado (`user_id` y `owner_email`). Los usuarios pueden actualizar únicamente sus propias misiones personalizadas; la sincronización oficial puede actualizar sus filas `is_predefined = true`, pero nunca eliminarlas ni cambiar el indicador `is_predefined`. Las misiones personalizadas (`is_predefined = false`) nunca se sobrescriben durante esa sincronización.
   ```sql
   create table public.user_missions (
     id uuid primary key default gen_random_uuid(),
@@ -562,6 +589,30 @@ Estructura recomendada dentro de `src/app/`:
     for update to authenticated
     using (user_id = auth.uid() and is_predefined = false)
     with check (user_id = auth.uid() and is_predefined = false);
+
+  -- La sincronización puede actualizar las definiciones oficiales propias
+  create policy user_missions_update_predefined_own on public.user_missions
+    for update to authenticated
+    using (user_id = auth.uid() and is_predefined = true)
+    with check (user_id = auth.uid() and is_predefined = true);
+
+  -- Impide convertir una misión personalizada en oficial, o viceversa
+  create or replace function public.prevent_user_mission_predefined_flag_change()
+  returns trigger
+  language plpgsql
+  set search_path = 'pg_catalog'
+  as $$
+  begin
+    if old.is_predefined is distinct from new.is_predefined then
+      raise exception 'user_mission_predefined_flag_is_immutable';
+    end if;
+    return new;
+  end;
+  $$;
+
+  create trigger user_missions_predefined_flag_immutable
+    before update of is_predefined on public.user_missions
+    for each row execute function public.prevent_user_mission_predefined_flag_change();
 
   -- Solo permite borrar misiones propias que NO sean predefinidas
   create policy user_missions_delete_custom_own on public.user_missions
@@ -866,6 +917,10 @@ export interface Zombie {
   type: ZombieType;
   zoneId: string;
   hp: number;
+  isGameMaster?: boolean;
+  linkedTrapId?: string;
+  uniqueBossId?: string;   // Identificador único de jefe reincidente (ej. 'killer_abomination')
+  bossDisplayName?: string;
 }
 
 // Añadir debajo de la interfaz Zombie en la Sección 4:
@@ -891,14 +946,52 @@ export type TacticalColor = 'RED' | 'BLUE' | 'GREEN';
 export type NoteTriggerType =
   | 'ON_ZONE_INTERACT'
   | 'ON_ALL_OBJECTIVES_COLLECTED'
-  | 'ON_COLOR_UNLOCKED';
+  | 'ON_COLOR_UNLOCKED'
+  | 'ON_STATION_WITH_ZOMBIE'; // Se dispara al instante cuando una estación activa (ej. TV) comparte zona con un zombi
 
 export type NoteEffectType =
   | 'UNLOCK_EXIT'
   | 'UNLOCK_COLOR_BLUE'
   | 'UNLOCK_COLOR_GREEN'
   | 'SPAWN_ABOMINATION'
-  | 'SPAWN_HORDE';
+  | 'SPAWN_HORDE'
+  | 'CLOSE_ALL_DOORS'
+  | 'SPAWN_GAME_MASTER'
+  | 'WIN_ON_GAME_MASTER_KILLED'
+  | 'TRIGGER_TRAP'
+  | 'START_COUNTDOWN_DIE'     // Inicia contador de turnos (1..6, derrota al pasar de 6)
+  | 'SPAWN_UNIQUE_BOSS_OR_ACTIVATE'; // Genera jefe único en Spawn #1 o le da 1 activación extra si ya existe
+
+
+export type TrapMechanismType =
+  | 'DISCARD_OR_WOUND'      // Carta #08: descartar N cartas o recibir 1 herida por cada faltante
+  | 'ALLY_ACTIONS_RESCUE'   // Carta #01: víctima sin acciones; aliados gastan N acciones para liberar
+  | 'SELF_ROLL_LOCKS'       // Carta #04: sin movimiento hasta sacar N éxitos (4+) en 1d6
+  | 'ZONE_ACTIONS_RISK'     // Carta #06: gastar N acciones; cada acción tira 1d6 (1 = 1 herida)
+  | 'ZONE_ROLL_KEY_RISK'    // Carta #07: aliados en zona tiran 1d6 (5+ = resuelto, 1 = 1 herida)
+  | 'KILL_LINKED_FATTY';    // Carta #05: genera 1 Gordo; al matarlo se resuelve la trampa
+
+export interface NoteTrapConfig {
+  mechanism: TrapMechanismType;
+  targetCount: number;        // ej. 4 cartas (#08), 4 acciones (#01), 3 cerrojos (#04), 3 acciones (#06)
+  successRollMin?: number;    // ej. 4 para 4+ (#04), 5 para 5+ (#07)
+  woundOnRollOne?: boolean;   // true para #06 y #07 (sacar 1 inflige 1 herida)
+  blocksMovement?: boolean;   // true para #04 y #01
+  blocksAllActions?: boolean; // true para #01
+}
+
+export interface ActiveTrapChallenge {
+  id: string;
+  noteId: string;
+  title: string;
+  description: string;
+  zoneId: string;
+  victimSurvivorId: string;
+  config: NoteTrapConfig;
+  progress: number;           // Acciones gastadas o cerrojos abiertos actuales
+  linkedZombieId?: string;    // ID del Gordo en #05
+  isSolved: boolean;
+}  
 
 export interface MissionNote {
   id: string;
@@ -910,6 +1003,12 @@ export interface MissionNote {
   targetZoneId?: string;       // Casilla donde aparece el icono NOTE (si triggerType === 'ON_ZONE_INTERACT')
   effects: NoteEffectType[];   // Efectos mecánicos al leerla (ej. ['UNLOCK_EXIT'])
   isTriggered?: boolean;       // true una vez leída en partida
+  trapConfig?: NoteTrapConfig;
+}
+
+export interface ObjectiveChoiceOption {
+  label: string;               // ej. "Conservar la Cinta VHS" o "Destruirla (Aturde al Jefe 3 turnos)"
+  actionType: 'KEEP_KEY_ITEM' | 'STUN_BOSS_3_TURNS' | 'UNLOCK_EXIT';
 }
 
 export interface ZoneObjectiveConfig {
@@ -919,14 +1018,33 @@ export interface ZoneObjectiveConfig {
   xpReward: number;
   rewardWeaponId?: string;
   countsTowardVictory: boolean;
-  emitsNoiseEachTurn?: boolean; // Si true, añade +1 ficha de ruido al inicio de cada Fase de Zombis mientras siga activo
+  emitsNoiseEachTurn?: boolean;
+  // Propiedades de ruido remoto y jefe único (Cartas #08 y #05):
+  remoteNoiseTokensToPlace?: number;      // ej. 5 (permite poner 5 fichas de ruido en cualquier zona)
+  spawnsUniqueBossId?: string;            // ej. 'killer_abomination' (crea en Spawn #1 o activa si ya existe)
+  spawnsUniqueBossName?: string;          // ej. 'La Abominación Asesina'
+  // Propiedades para escenarios narrativos tipo The Ring:
+  grantsKeyItemId?: string;
+  grantsKeyItemName?: string;
+  isFixedStation?: boolean;
+  requiredKeyItemIdToActivate?: string;
+  triggersNoteNumberOnZombie?: number;
+  choices?: [ObjectiveChoiceOption, ObjectiveChoiceOption];
+}
+
+export interface DroppedKeyItem {
+  itemId: string;
+  itemName: string;
+  zoneId: string;
 }
 
 export interface MissionVictoryRules {
-  collectAllObjectives: boolean;       // Por defecto true
-  activateAllSwitches?: boolean;       // Opcional: exigir accionar interruptores del mapa
-  requireAllSurvivorsAtExit: boolean;  // Por defecto true (llegar todos a EXIT tras objetivos)
-  randomizeBlueAndGreenObjectives?: boolean; // Sortea 1 Azul y 1 Verde al azar entre los objetivos rojos al iniciar
+  collectAllObjectives: boolean;
+  activateAllSwitches?: boolean;
+  requireAllSurvivorsAtExit: boolean;
+  allowPartialExitVictory?: boolean;
+  evaluateExitAtEndOfPlayerPhase?: boolean; // Evalúa victoria en EXIT al finalizar la Fase de Jugadores
+  randomizeBlueAndGreenObjectives?: boolean;
 }
 
 export interface Zone {
@@ -981,6 +1099,13 @@ export interface GameSnapshot {
   notes: MissionNote[];
   activeNoteModal: MissionNote | null; // Nota recién activada pendiente de leer/cerrar por los jugadores
   vehicles: Vehicle[];
+  activeTraps: ActiveTrapChallenge[];
+  survivorKeyItems: Record<string, string[]>; // survivorId -> array de keyItemIds que porta
+  droppedKeyItems: DroppedKeyItem[];          // Objetos clave caídos en el suelo si muere su portador
+  activeStations: Record<string, boolean>;    // zoneId -> true si la estación (ej. TV) está reproduciendo
+  bossStunnedTurns: number;                   // Turnos restantes de aturdimiento del Jefe/Abominación
+  countdownTurnRemaining: number | null;      // Contador activo (ej. 7 turnos) tras START_COUNTDOWN_DIE
+  pendingRemoteNoiseAmount: number | null; // > 0 mientras el jugador elige casilla para colocar ruido remoto
 }
 
 export interface PlayerAssignment {
@@ -1095,7 +1220,7 @@ export interface SupabaseGameRow {
   3. **Lobby Multijugador (`features/lobby/`):** Pantalla inicial donde el usuario inicia sesión, introduce su nombre y elige **Crear Nueva Partida** (muestra el código de sala generado con botón de copiar) o **Unirse con Código**, además de seleccionar qué superviviente(s) controla cada jugador.
     * **Roster de 8 Supervivientes Seleccionables:** Permitir que, al reclamar supervivientes en la sala o configurar el equipo de la misión, el jugador pueda elegir entre cualquiera de los **8 supervivientes del catálogo** (evitando duplicados en la misma partida) y ver una vista previa de su habilidad inicial Azul y su árbol de evolución antes de confirmar.
     * **Persistencia del Nombre del Jugador:** Al crear o unirse a una sala, guardar automáticamente el nombre introducido en `localStorage` (clave `dead_sector_last_player_name`, y opcionalmente por usuario `dead_sector_player_name_${userId}` o en `user_metadata` de Supabase Auth). Al cargar el Lobby o completar el inicio de sesión, precargar automáticamente el campo **"Tu Nombre"** con el último nombre guardado (o la parte anterior al `@` del email si aún no tiene nombre guardado).
-    * **Información de Supervivientes en Selector de Misión:** En el desplegable de selección de **Misión** del Lobby, cada opción debe mostrar junto al título y objetivo el **número exacto de supervivientes** que participan en esa misión (ej. `Sector 4 · Objetivo + salida (4 supervivientes)` o `Sector 1 · Tutorial (2 supervivientes)`), leyendo dinámicamente la longitud del array de supervivientes configurado en cada misión.
+    * **Información de Supervivientes en Selector de Misión:** En el desplegable de selección de **Misión** del Lobby, cada opción (tanto oficial como personalizada) debe mostrar un formato compacto y homogéneo sin desbordar el ancho del `<select>`: **`{{ mission.name }} · {{ shortObjectiveSummary }} ({{ mission.survivorCount }} supervivientes)`** (ej. `La Fábrica Química · 4 objetivos + salida (5 supervivientes)`), reservando `mission.description` y `mission.story` para el modal **Detalle de Misión**.
 
   4. **Restricción de Turno y UI Cooperativa:** Bloquear los controles de acción cuando el superviviente seleccionado pertenezca a otro jugador conectado y mostrar en el HUD quién controla cada superviviente y el indicador de estado de sincronización con la nube.
   5. **Layout y Cabecera Superior (UI):** La barra superior de cabecera debe tener altura suficiente (`min-height: 76px` o superior) y evitar `overflow: hidden` en sus contenedores de estado/sincronización, garantizando que el indicador de estado (`SINCRONIZADO`), el código de sala (`roomCode`) y el botón de volver al Lobby se muestren completos, sin recortes ni solapamientos respecto al tablero y los paneles laterales.
@@ -1148,6 +1273,13 @@ export interface SupabaseGameRow {
           * Incluir un botón **"Plantilla Base (3×3 / 6×6 / 9×9)"** que inicialice el tablero limpio con calles perimetrales conectadas y bloques interiores listos para calcar sobre una imagen de fondo (`boardBackgroundImage`), dibujando líneas guía sutiles cada **3 casillas** para marcar visualmente los límites entre módulos de loseta (tanto en `6×6` como en `9×9`).
           * Ajustar dinámicamente el ancho de celda en `BoardComponent` y `MissionEditorComponent` cuando `gridSize === 9` para que las 81 casillas quepan limpiamente en pantalla sin desbordar los paneles laterales.
           * Añadir un slider de **"Opacidad de celdas sobre fondo"** (`0.15` a `0.85`) en el editor para transparentar las casillas mientras se calcan muros, puertas y habitaciones sobre la foto de una loseta física.
+      * **Plantillas de Escenarios Temáticos Completos (`MISSION_SCENARIO_PRESETS`):** Además de las cuadrículas limpias de calco (`3×3`, `6×6`, `9×9`), incluir en el selector de plantillas del editor escenarios preconfigurados completos (listos para jugar, editar o clonar) que combinan edificios, puertas, spawns numerados, objetivos narrativos y notas de evento:
+            1. **Escenario 6×6 — "La Casa de la Cinta" (4 supervivientes):** Mansión de 4 losetas (`6×6`) con calle perimetral, entrada bloqueada al inicio (`exitStartsLocked: true`), objetivos de **Cinta VHS Real (#09)**, **Cinta Falsa (#07)** y **El Televisor (#06)** en el salón interior, más **Nota #1** y **Nota #2** con cuenta atrás de 7 turnos y evacuación parcial.
+            2. **Escenario 9×9 — "Noche de Halloween" (4–6 supervivientes):** Barrio amplio de 9 losetas (`9×9`) con múltiples edificios agrupados (`roomGroupId`), 3 zonas de aparición numeradas (`#1–#3`), objetivos rojos con sorteo de **Azul y Verde** (incluido **Modulador de Voz #08** y **Máscara Blanca #05**), puertas cerradas por color y **Nota #1** que abre la salida al recoger las llamadas.
+      * **Sincronización Diferencial y Botón "Actualizar Misiones Oficiales" (`MissionService` & `LobbyComponent`):**
+        * Al iniciar sesión y cargar `user_missions`, comparar el catálogo oficial estático contra los `mission_key` ya guardados en Supabase para ese `auth.uid()` e insertar automáticamente las misiones oficiales nuevas que falten (`upsert` con `onConflict: 'user_id,mission_key'`).
+        * Añadir en la cabecera de la pestaña **Oficiales** del catálogo de operaciones en `LobbyComponent` un botón **"🔄 Actualizar Misiones Oficiales"** que invoque `MissionService.syncOfficialMissions(overwriteExisting = true)`, sincronizando en la nube las misiones oficiales nuevas (o actualizando las definiciones oficiales `is_predefined = true` sin tocar jamás las misiones personalizadas `is_predefined = false`) y mostrando un aviso con el número de operaciones sincronizadas.
+
   13. **Objetivos Narrativos, Recompensas Especiales, Colores (`RED` / `BLUE` / `GREEN`) y Reglas de Victoria:**
       * **Catálogo de Cartas Ultrarrojas / Especiales (`Weapon`):** Añadir en el catálogo de equipo las cartas clásicas de recompensa de objetivo (*Cóctel Molotov*, *Bilis de Dragón*, *Escopeta Ultrarroja*, *Rifle de Francotirador Ultrarrojo*, *Katana Doble* y objetos de provisión).
       * **Panel de Configuración de Objetivos y Victoria en `MissionEditorComponent`:** Al seleccionar o colocar un objetivo en una casilla, permitir definir su **nombre narrativo** (ej. *"Vial de Suero"*, *"Provisiones"*), **XP otorgada**, **carta/arma de recompensa opcional**, si es **obligatorio para la victoria**, y activar el interruptor **"Sortear 1 objetivo Azul y 1 Verde al azar entre los objetivos rojos"**, además de configurar las condiciones de victoria (`collectAllObjectives`, `requireAllSurvivorsAtExit`).
@@ -1199,6 +1331,32 @@ export interface SupabaseGameRow {
         * Evaluar disparadores de notas automáticamente al recoger objetivos o al pulsar **"Leer Nota"** en una casilla `NOTE`.
         * Al activarse una nota, aplicar sus `effects` (`isExitUnlocked = true`, etc.) y abrir un modal táctico (`activeNoteModal`, sincronizado con todos los jugadores) que muestre la **imagen ilustrada (`noteImage`)** en grande si existe, el relato `storyText` y un resumen destacado de los efectos activados (ej. *"La Salida ya está abierta"*), exigiendo `isExitUnlocked === true` para declarar `VICTORY` en `EXIT`.
         * En `AiDirectorService`, al inicio de cada Fase de Zombis, sumar `+1 noiseTokens` en cualquier zona que tenga un objetivo sin recoger con `emitsNoiseEachTurn === true`.
+      * **Trampas Interactivas y Game Master en Notas (`MissionNote.trapConfig`):**
+        * En `MissionEditorComponent`, permitir añadir a cualquier nota los nuevos efectos (**Cerrar todas las puertas**, **Invocar Game Master**, **Victoria al matar al Game Master**) y configurar opcionalmente una **Trampa / Reto** eligiendo entre los 6 tipos (`DISCARD_OR_WOUND`, `ALLY_ACTIONS_RESCUE`, `SELF_ROLL_LOCKS`, `ZONE_ACTIONS_RISK`, `ZONE_ROLL_KEY_RISK`, `KILL_LINKED_FATTY`) con sus parámetros numéricos (`targetCount`, `successRollMin`, `woundOnRollOne`).
+        * En `GameStateService` y el panel de acciones del HUD, mostrar dinámicamente el botón de resolución de trampa cuando el superviviente activo esté afectado o en una zona con trampa sin resolver (ej. *"Forzar Cerrojo (4+)"*, *"Liberar Compañero"*, *"Buscar Llave (5+)"*, *"Cruzar Alambre"*), bloquear movimiento/acciones según corresponda y sincronizar `activeTraps` en Supabase.
+        * En `AiDirectorService`, permitir que los zombis con `isGameMaster: true` abran puertas cerradas en su camino (activando el spawn de edificio correspondiente).
+      * **Objetos Clave, Estaciones Fijas (TV) y Cuenta Atrás (`MissionNote` & `ZoneObjectiveConfig`):**
+        * En `MissionEditorComponent`, permitir configurar en un objetivo: **Otorgar Objeto Clave** (`grantsKeyItemId`/`Name`), **Elección A/B al recoger** (conservar objeto vs. aturdir jefe 3 turnos), **Estación Fija en zona** (`isFixedStation`, requiriendo un objeto clave para activarse y disparando una `NOTE #N` al coincidir con un zombi), y en las notas añadir el efecto **`START_COUNTDOWN_DIE` (Cuenta atrás de 7 turnos)** y la regla **`allowPartialExitVictory`**.
+        * En `GameStateService`, `AiDirectorService` y el HUD, gestionar el transporte/caída de objetos clave, el botón **"Reproducir / Activar Estación (1 acción)"**, la detección inmediata cuando un zombi entra en la zona lógica de una estación activa (disparando `NOTE #2`), el congelamiento de jefe durante `bossStunnedTurns > 0` y el widget de cuenta atrás en la cabecera superior.
+      * **Ruido Remoto, Jefe Único Reincidente y Victoria al Cierre de Fase (`ZoneObjectiveConfig` & `MissionNote`):**
+        * En `MissionEditorComponent`, permitir configurar en un objetivo: **Colocar N Fichas de Ruido Remotas** (`remoteNoiseTokensToPlace`, ej. `5`), **Invocar / Reactivar Jefe Único en Spawn #1** (`spawnsUniqueBossId` / `Name`), y en las reglas de victoria activar **"Evaluar salida al final de la Fase de Jugadores"** (`evaluateExitAtEndOfPlayerPhase`).
+        * En `GameStateService` y `AiDirectorService`, activar el selector de casilla del tablero cuando `pendingRemoteNoiseAmount() > 0` para sumar esas fichas de ruido donde haga clic el jugador, y resolver `SPAWN_UNIQUE_BOSS_OR_ACTIVATE` creando la Abominación única en `spawnOrder === 1` o ejecutando su activación inmediata si ya estaba viva.
+      * **Plantillas Rápidas de Objetivos y Notas Temáticas en el Editor (`MissionEditorComponent`):**
+        * Añadir en el panel de configuración de Objetivos y en el de Notas de Escenario un selector **"⚡ Cargar Plantilla Rápida"** con presets preconfigurados listos para usar:
+          * *Plantillas de Objetivo:*
+            1. **Estándar (+5 XP):** Objetivo básico obligatorio (`color: 'RED'`, `xpReward: 5`).
+            2. **Modulador de Voz (#08):** `+5 XP` y coloca `+5 fichas de ruido` en cualquier zona del tablero (`remoteNoiseTokensToPlace: 5`).
+            3. **Máscara Blanca / Jefe Único (#05):** `+5 XP`, invoca a *La Abominación Asesina* en Spawn #1 o le da 1 activación extra (`spawnsUniqueBossId: 'killer_abomination'`).
+            4. **Cinta VHS Maldita (#09):** `+5 XP`, elección A/B al recoger (conservar objeto clave `'cursed_tape'` o destruirla para aturdir al jefe 3 turnos).
+            5. **Televisor / Estación Fija (#06):** `+5 XP`, estación permanente (`isFixedStation: true`) que requiere `'cursed_tape'` y dispara `NOTE #2` al coincidir con un zombi.
+            6. **Suministros con Arma Macarra:** `+5 XP` y entrega un arma aleatoria o concreta del mazo Macarra (`isPimpWeapon: true`).
+          * *Plantillas de Nota de Escenario:*
+            1. **Apertura de Salida Clásica:** Desbloquea `EXIT` (`UNLOCK_EXIT`) y evalúa victoria al final de la Fase de Jugadores.
+            2. **Cuenta Atrás Maldita (7 turnos):** Abre `EXIT` (`UNLOCK_EXIT`), activa dado de cuenta atrás (`START_COUNTDOWN_DIE`) y permite evacuación parcial (`allowPartialExitVictory`).
+            3. **Protocolo Game Master:** Cierra todas las puertas (`CLOSE_ALL_DOORS`), invoca al *Game Master* (`SPAWN_GAME_MASTER`) y fija su muerte como victoria (`WIN_ON_GAME_MASTER_KILLED`).
+            4. **Trampa de Equipo (La Balanza / Casco / Caja):** Preconfigura la trampa interactiva seleccionada con sus valores estándar.
+
+
   19. **Mecánica de Vehículos / Coches (`Vehicle`, `BoardComponent`, `CombatService` & `GameStateService`):**
       * **Editor de Misiones (`MissionEditorComponent`):** Añadir herramienta para colocar **Coche de Policía (`POLICE_CAR`)** o **Deportivo Macarra (`PIMP_MOBILE`)** en cualquier casilla de tipo `STREET`.
       * **Renderizado Visual (`ZoneMarkerComponent` & `BoardComponent`):** Mostrar el icono SVG del coche en su casilla con indicador de ocupación (`Conductor / Pasajeros`) y ocultar/agrupar dentro del vehículo las fichas de los supervivientes que vayan montados.
@@ -1210,6 +1368,29 @@ export interface SupabaseGameRow {
   20. **Lista de Partidas Activas con Plazas Libres (`list_open_games` & `LobbyComponent`):**
       * **Servicio (`SupabaseSyncService`):** Implementar `fetchOpenGames()` invocando `supabase.rpc('list_open_games')` y guardando los resultados en un Signal `openGames = signal<OpenGameSummary[]>([])`.
       * **UI en `LobbyComponent`:** En la sección **"Unirse a Sala"** del Lobby (junto al input manual de código de 6 caracteres), mostrar un panel desplegable/lista **"Partidas Abiertas (Plazas Libres)"** con botón de **"Actualizar"**. Cada fila mostrará el código de sala (`room_code`), nombre de la misión, anfitrión, turno actual y plazas disponibles (`available_slots / total_survivors`), con un botón **"Unirse"** que invoque directamente `joinGame(room.room_code)` usando el nombre del jugador local.
+    21. **Catálogo Ampliado de Misiones Oficiales (8 Nuevas Operaciones 6×6 y 9×9):**
+      * Añadir **8 nuevas misiones oficiales predefinidas** (`isPredefined: true`) en `MissionService` (disponibles tanto en modo local como sembradas automáticamente para usuarios nuevos en Supabase), todas validadas con BFS (`MissionGeneratorService`), con historia narrativa en español (`story`) y aprovechando las distintas mecánicas del motor:
+        1. **Operación Puente Roto (`6×6`, 4 supervivientes):** Tablero irregular con zonas inaccesibles (`VOID`) formando un puente estrecho, 2 coches de policía (`POLICE_CAR`) en la avenida y extracción al otro lado tras recoger 3 cajas de munición.
+        2. **El Hospital Cuarentena (`6×6`, 4 supervivientes):** Gran complejo médico con salas agrupadas (`roomGroupId`), sorteo aleatorio de objetivo Azul y Verde (`randomizeBlueAndGreenObjectives`), puertas de seguridad Azul/Verde y objetivo narrativo *"Vial de Suero"* (`+10 XP`).
+        3. **La Casa de los Juegos (`6×6`, 4 supervivientes):** Mansión llena de habitaciones cerradas con trampas interactivas (`TRAP_SELF_LOCKS`, `TRAP_ALLY_RESCUE`, `TRAP_KILL_SPAWNED_ZOMBIE`) y una **Nota #1** que invoca al *Game Master* (`WIN_ON_GAME_MASTER_KILLED`).
+        4. **Última Emisión (`6×6`, 4 supervivientes):** Escenario narrativo con estación fija (*Torre de Radio*), cinta de transmisión, zombis atraídos por ruido y **Nota #2** con cuenta atrás de 7 turnos (`START_COUNTDOWN_DIE`) y evacuación parcial (`allowPartialExitVictory`).
+        5. **Autopista del Infierno (`9×9`, 5 supervivientes):** Avenida larga de 9×9 con 2 coches de policía y 1 **Deportivo Macarra (`PIMP_MOBILE`)**, 4 zonas de aparición numeradas (`#1–#4`) y 4 objetivos dispersos en edificios laterales.
+        6. **Noche de Halloween en el Suburbio (`9×9`, 6 supervivientes):** Barrio residencial amplio de 9×9 con 5 casas agrupadas (`roomGroupId`), objetivos ruidosos por turno (`emitsNoiseEachTurn`), *Modulador de Voz* (`+5 ruido remoto`), *Máscara Blanca* (Abominación única reincidente) y salida bloqueada hasta leer **Nota #1**.
+        7. **El Búnker Subterráneo (`9×9`, 4 supervivientes):** Complejo de alta seguridad con pasillos en L (rodeados de `VOID`), interruptores Azul y Verde (`switchColor`), Cajas de Arma Macarra (`hasSearchChest`) y doble compuerta hacia `EXIT`.
+        8. **Éxodo Total (`9×9`, 6 supervivientes):** Misión final épica en 9×9 con 3 plazas/edificios grandes agrupados, 4 spawns numerados, 5 objetivos obligatorios (incluyendo recompensas de *Cóctel Molotov* y *Rifle de Francotirador*) y evacuación masiva.
+        9. **El Centro Comercial Abandonado (`6×6`, 4 supervivientes):** Gran galería comercial dividida en 4 tiendas agrupadas (`roomGroupId`), 3 Cajas de Arma Macarra (`hasSearchChest`), 2 spawns numerados y extracción tras saquear 4 cajas de provisiones.
+        10. **Convoy Emboscado (`6×6`, 4 supervivientes):** Calle en forma de "L" rodeada de edificios en ruinas (`VOID`), 1 `POLICE_CAR` y 1 `PIMP_MOBILE` bloqueados entre barricadas, 3 objetivos de combustible/repuestos y huida en vehículo hacia `EXIT`.
+        11. **La Comisaría Sitiada (`6×6`, 4 supervivientes):** Edificio policial central con armería cerrada por **Puerta Azul**, sorteo de objetivo Azul/Verde, objetivo recompensa *Escopeta Ultrarroja* y resistencia hasta alcanzar la azotea (`EXIT`).
+        12. **El Pozo de las Sombras (`6×6`, 4 supervivientes):** Escenario de terror psicológico con trampas de zona (`ZONE_ROLL_KEY_RISK`, `ZONE_ACTIONS_RISK`, `DISCARD_OR_WOUND`), salida bloqueada al inicio y **Nota #1** que abre `EXIT` tras superar las pruebas.
+        13. **Frecuencia Maldita (`6×6`, 4 supervivientes):** Laboratorio con 2 cintas señuelo y 1 cinta maestra (`grantsKeyItemId`), **Estación Fija** (`isFixedStation`) que al atraer un zombi dispara **Nota #2** con cuenta atrás de 7 turnos (`START_COUNTDOWN_DIE`) y evacuación parcial.
+        14. **La Fábrica Química (`9×9`, 5 supervivientes):** Planta industrial de 9×9 con pasarelas estrechas sobre tanques (`VOID`), interruptores Azul y Verde (`switchColor`), 3 zonas de aparición y 4 viales de antídoto (`+10 XP` cada uno).
+        15. **El Campus Universitario (`9×9`, 6 supervivientes):** Cuatro facultades agrupadas (`roomGroupId`) conectadas por patios abiertos, 4 objetivos de investigación con sorteo Azul/Verde, recompensas de *Cóctel Molotov* y *Rifle de Francotirador*, y 4 spawns numerados.
+        16. **Noche de los Cuchillos Largos (`9×9`, 5 supervivientes):** Barrio residencial con objetivos ruidosos por turno (`emitsNoiseEachTurn`), *Modulador de Voz* (`+5 ruido remoto`), *Abominación Asesina* reincidente (`spawnsUniqueBossId`) y extracción al final de la Fase de Jugadores.
+        17. **El Aeródromo Olvidado (`9×9`, 6 supervivientes):** Pista de aterrizaje despejada de 9×9 con hangares agrupados, 2 `POLICE_CAR` para cruzar la pista atropellando hordas, 4 balizas de navegación y avioneta de escape en `EXIT`.
+        18. **La Cárcel de Alta Seguridad (`9×9`, 5 supervivientes):** Módulos de celdas agrupados, puertas de seguridad Azul y Verde controladas por interruptores remotos, trampa de celda cerrada (`ALLY_ACTIONS_RESCUE`), **Nota #1** que cierra todas las puertas (`CLOSE_ALL_DOORS`) e invoca al *Game Master*.
+        19. **El Metro Colapsado (`9×9`, 4 supervivientes):** Túneles subterráneos irregulares con muros de derrumbe (`VOID`), andenes agrupados, visibilidad reducida por puertas cerradas, 3 cajas de explosivos y salida a la superficie.
+        20. **Apocalipsis en Dead Sector (`9×9`, 6 supervivientes):** Escenario definitivo de 9×9 que combina 2 vehículos (`POLICE_CAR` + `PIMP_MOBILE`), 4 spawns numerados (`#1–#4`), sorteo de objetivos Azul/Verde, Cajas de Arma Macarra, 5 objetivos narrativos y extracción total del escuadrón.
+
 
 ---
 

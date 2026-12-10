@@ -26,6 +26,25 @@
   </div>
 }
 
+@if (state.pendingObjectiveChoice(); as choice) {
+  <div class="note-modal-backdrop">
+    <section class="note-modal-dialog" role="dialog" aria-modal="true"
+      aria-labelledby="objective-choice-title" aria-describedby="objective-choice-description">
+      <span class="note-modal-kicker">Decisión de objetivo</span>
+      <h2 id="objective-choice-title">Elige una opción</h2>
+      <p id="objective-choice-description">
+        {{ survivorName(choice.survivorId) }} debe decidir cómo continuar.
+      </p>
+      @for (option of choice.options; track $index) {
+        <button type="button" [disabled]="!state.canControlSurvivor(choice.survivorId)"
+          (click)="state.resolveObjectiveChoice($index)">
+          {{ $index === 0 ? 'A' : 'B' }} · {{ option.label }}
+        </button>
+      }
+    </section>
+  </div>
+}
+
 <app-inventory
   [open]="inventoryOpen() && state.canControlActiveSurvivor()"
   [pendingWeapon]="state.pendingFoundItem()"

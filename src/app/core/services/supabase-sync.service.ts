@@ -209,11 +209,30 @@ export class SupabaseSyncService {
   }
 
   async seedUserMissions(missions: UserMissionWrite[]): Promise<void> {
+    await this.upsertUserMissions(missions);
+  }
+
+  async upsertUserMissions(
+    missions: UserMissionWrite[],
+    overwriteExisting = false,
+  ): Promise<number> {
     await this.requireAuth();
-    const { error } = await this.supabase
+    if (missions.length === 0) return 0;
+    const updatedAt = new Date().toISOString();
+    const { data, error } = await this.supabase
       .from('user_missions')
-      .upsert(missions, { onConflict: 'user_id,mission_key', ignoreDuplicates: true });
-    if (error) throw new Error(this.rpcError(error, 'No se pudieron preparar las misiones oficiales.'));
+      .upsert(
+        missions.map((mission) => ({ ...mission, updated_at: updatedAt })),
+        {
+          onConflict: 'user_id,mission_key',
+          ignoreDuplicates: !overwriteExisting,
+        },
+      )
+      .select('mission_key');
+    if (error) {
+      throw new Error(this.rpcError(error, 'No se pudieron sincronizar las misiones oficiales.'));
+    }
+    return data?.length ?? 0;
   }
 
   async insertUserMission(mission: UserMissionWrite): Promise<UserMissionRow> {

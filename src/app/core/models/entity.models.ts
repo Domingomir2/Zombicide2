@@ -231,6 +231,10 @@ export interface Zombie {
   type: ZombieType;
   zoneId: string;
   hp: number;
+  isGameMaster?: boolean;
+  linkedTrapId?: string;
+  uniqueBossId?: string;
+  bossDisplayName?: string;
 }
 
 export interface ZombieStats {

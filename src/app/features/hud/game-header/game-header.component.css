@@ -16,6 +16,12 @@
 .turn-status .danger-yellow b { color:#f2d13d; }
 .turn-status .danger-orange b { color:#ff9b45; }
 .turn-status .danger-red b { color:var(--danger); }
+.countdown-status { display:flex; flex-direction:column; justify-content:center; min-width:94px; height:40px; padding:0 10px; border:1px solid #d0935a; background:#271d17; }
+.countdown-status span { color:#e7ad70; font-size:9px; text-transform:uppercase; letter-spacing:.12em; }
+.countdown-status b { margin-top:3px; color:#ffd29b; font-family:'Barlow Condensed',sans-serif; font-size:16px; text-transform:uppercase; }
+.boss-stun-status { display:flex; flex-direction:column; justify-content:center; min-width:82px; height:40px; padding:0 9px; border:1px solid #70a68e; background:#17251e; }
+.boss-stun-status span { color:#9ee0bd; font-size:8px; text-transform:uppercase; letter-spacing:.1em; }
+.boss-stun-status b { margin-top:3px; color:#c2f0d7; font-family:'Barlow Condensed',sans-serif; font-size:15px; text-transform:uppercase; }
 .cloud-status { display:grid!important; grid-template-columns:minmax(78px,1fr) auto; flex-direction:unset!important; align-items:center; gap:8px; }
 .cloud-status b { color:var(--acid); }
 .cloud-status.cloud-error b { color:var(--danger); }

@@ -1,7 +1,15 @@
-import { Component, computed, inject, input, OnInit, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, OnInit, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { TacticalColor, Zone, ZoneObjectiveConfig, ZoneType } from '../../core/models/board.models';
-import { WEAPON_CATALOG } from '../../core/models/card.models';
+import type {
+  NoteTrapConfig,
+  ObjectiveChoiceOption,
+  TacticalColor,
+  TrapMechanismType,
+  Zone,
+  ZoneObjectiveConfig,
+  ZoneType,
+} from '../../core/models/board.models';
+import { PIMP_WEAPONS, WEAPON_CATALOG } from '../../core/models/card.models';
 import type {
   MissionNote,
   MissionVictoryRules,
@@ -12,7 +20,11 @@ import type {
 } from '../../core/models/game.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
-import { MissionGeneratorService, type MissionGridSize } from '../../core/services/mission-generator.service';
+import {
+  MISSION_SCENARIO_PRESETS,
+  MissionGeneratorService,
+  type MissionGridSize,
+} from '../../core/services/mission-generator.service';
 import { MissionService } from '../../core/services/mission.service';
 import {
   MissionStoryAiService,
@@ -32,12 +44,136 @@ type ObjectiveColorMode = TacticalColor | 'RANDOM';
 type SwitchColorMode = Exclude<TacticalColor, 'RED'> | 'NONE';
 type Edge = MissionEditorEdge;
 type ConnectionState = 'open' | 'door' | 'wall';
+type ObjectivePreset = { id: string; label: string; config: ZoneObjectiveConfig };
+type NotePreset = {
+  id: string;
+  label: string;
+  title: string;
+  effects: NoteEffectType[];
+  trapConfig?: NoteTrapConfig;
+  victoryRules?: Partial<MissionVictoryRules>;
+};
 const isTacticalColor = (value: string): value is TacticalColor =>
   value === 'RED' || value === 'BLUE' || value === 'GREEN';
+const CLEAN_MAP_TEMPLATES: ReadonlyArray<{
+  id: string;
+  label: string;
+  gridSize: MissionGridSize;
+}> = [
+  { id: 'CLEAN_3X3', label: 'Cuadrícula limpia 3×3', gridSize: 3 },
+  { id: 'CLEAN_6X6', label: 'Cuadrícula limpia 6×6', gridSize: 6 },
+  { id: 'CLEAN_8X8', label: 'Cuadrícula limpia 8×8', gridSize: 8 },
+  { id: 'CLEAN_9X9', label: 'Cuadrícula limpia 9×9', gridSize: 9 },
+];
+
+export const OBJECTIVE_PRESETS: readonly ObjectivePreset[] = [
+  {
+    id: 'standard',
+    label: 'Estándar +5 XP',
+    config: { label: 'Objetivo estándar', icon: '🎯', color: 'RED', xpReward: 5, countsTowardVictory: true },
+  },
+  {
+    id: 'remote-noise',
+    label: 'Modulador de Voz — Ruido Remoto',
+    config: {
+      label: 'Modulador de Voz', icon: '🎙️', color: 'RED', xpReward: 5,
+      countsTowardVictory: true, remoteNoiseTokensToPlace: 5,
+    },
+  },
+  {
+    id: 'unique-boss',
+    label: 'Máscara Blanca — Jefe Único en Spawn #1',
+    config: {
+      label: 'Máscara Blanca', icon: '🎭', color: 'RED', xpReward: 5,
+      countsTowardVictory: true, spawnsUniqueBossId: 'killer_abomination',
+      spawnsUniqueBossName: 'La Abominación Asesina',
+    },
+  },
+  {
+    id: 'cursed-tape',
+    label: 'Cinta VHS — Elección Conservar/Aturdir',
+    config: {
+      label: 'Cinta VHS Maldita', icon: '📼', color: 'RED', xpReward: 5,
+      countsTowardVictory: true, grantsKeyItemId: 'cursed_tape',
+      grantsKeyItemName: 'Cinta VHS Maldita',
+      choices: [
+        { label: 'Conservar la Cinta VHS', actionType: 'KEEP_KEY_ITEM' },
+        { label: 'Destruirla y aturdir al jefe', actionType: 'STUN_BOSS_3_TURNS' },
+      ],
+    },
+  },
+  {
+    id: 'fixed-station',
+    label: 'Televisor — Estación Fija',
+    config: {
+      label: 'Televisor', icon: '📺', color: 'RED', xpReward: 5,
+      countsTowardVictory: true, isFixedStation: true,
+      requiredKeyItemIdToActivate: 'cursed_tape', triggersNoteNumberOnZombie: 2,
+    },
+  },
+  {
+    id: 'pimp-weapon',
+    label: 'Alijo de Arma Macarra',
+    config: {
+      label: 'Alijo de Arma Macarra', icon: '🔫', color: 'RED', xpReward: 5,
+      countsTowardVictory: true, rewardWeaponId: PIMP_WEAPONS[0].id,
+    },
+  },
+];
+
+export const NOTE_PRESETS: readonly NotePreset[] = [
+  {
+    id: 'classic-exit',
+    label: 'Apertura de Salida Clásica',
+    title: 'Apertura de Salida Clásica',
+    effects: ['UNLOCK_EXIT'],
+    victoryRules: { evaluateExitAtEndOfPlayerPhase: true, allowPartialExitVictory: false },
+  },
+  {
+    id: 'cursed-countdown',
+    label: 'Cuenta Atrás Maldita 7 Turnos',
+    title: 'Cuenta Atrás Maldita',
+    effects: ['UNLOCK_EXIT', 'START_COUNTDOWN_DIE'],
+    victoryRules: { evaluateExitAtEndOfPlayerPhase: true, allowPartialExitVictory: true },
+  },
+  {
+    id: 'game-master',
+    label: 'Protocolo Game Master',
+    title: 'Protocolo Game Master',
+    effects: ['CLOSE_ALL_DOORS', 'SPAWN_GAME_MASTER', 'WIN_ON_GAME_MASTER_KILLED'],
+  },
+  {
+    id: 'la-balanza',
+    label: 'Trampa La Balanza',
+    title: 'La Balanza',
+    effects: ['TRIGGER_TRAP'],
+    trapConfig: { mechanism: 'DISCARD_OR_WOUND', targetCount: 4 },
+  },
+  {
+    id: 'casco-cerrojos',
+    label: 'Trampa Casco de Cerrojos',
+    title: 'Casco de Cerrojos',
+    effects: ['TRIGGER_TRAP'],
+    trapConfig: {
+      mechanism: 'SELF_ROLL_LOCKS', targetCount: 3, successRollMin: 4, blocksMovement: true,
+    },
+  },
+  {
+    id: 'caja-cristal',
+    label: 'Trampa Caja de Cristal',
+    title: 'Caja de Cristal',
+    effects: ['TRIGGER_TRAP'],
+    trapConfig: {
+      mechanism: 'ALLY_ACTIONS_RESCUE', targetCount: 4,
+      blocksMovement: true, blocksAllActions: true,
+    },
+  },
+];
 
 @Component({
   selector: 'app-mission-editor',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ZoneMarkerComponent, MissionEditorJsonControlsComponent, MissionBriefingModalComponent],
   templateUrl: './mission-editor.component.html',
   styleUrl: './mission-editor.component.css',
@@ -72,10 +208,15 @@ export class MissionEditorComponent implements OnInit {
   protected readonly switchColorMode = signal<SwitchColorMode>('BLUE');
   protected readonly selectedObjectiveZoneId = signal('');
   protected readonly rewardWeapons = WEAPON_CATALOG;
+  protected readonly cleanMapTemplates = CLEAN_MAP_TEMPLATES;
+  protected readonly scenarioPresets = MISSION_SCENARIO_PRESETS;
+  protected readonly objectivePresets = OBJECTIVE_PRESETS;
+  protected readonly notePresets = NOTE_PRESETS;
   protected readonly noteTriggers: NoteTriggerType[] = [
     'ON_ZONE_INTERACT',
     'ON_ALL_OBJECTIVES_COLLECTED',
     'ON_COLOR_UNLOCKED',
+    'ON_STATION_WITH_ZOMBIE',
   ];
   protected readonly noteEffects: NoteEffectType[] = [
     'UNLOCK_EXIT',
@@ -83,7 +224,22 @@ export class MissionEditorComponent implements OnInit {
     'UNLOCK_COLOR_GREEN',
     'SPAWN_ABOMINATION',
     'SPAWN_HORDE',
+    'CLOSE_ALL_DOORS',
+    'SPAWN_GAME_MASTER',
+    'WIN_ON_GAME_MASTER_KILLED',
+    'TRIGGER_TRAP',
+    'START_COUNTDOWN_DIE',
+    'SPAWN_UNIQUE_BOSS_OR_ACTIVATE',
   ];
+  protected readonly trapMechanisms: TrapMechanismType[] = [
+    'DISCARD_OR_WOUND',
+    'ALLY_ACTIONS_RESCUE',
+    'SELF_ROLL_LOCKS',
+    'ZONE_ACTIONS_RISK',
+    'ZONE_ROLL_KEY_RISK',
+    'KILL_LINKED_FATTY',
+  ];
+  protected readonly trapTemplates = [1, 2, 3, 4, 5, 6, 7, 8];
   protected readonly objectiveZones = computed(() =>
     this.draft()?.zones.filter((zone) => zone.hasObjective) ?? [],
   );
@@ -174,9 +330,35 @@ export class MissionEditorComponent implements OnInit {
     this.selectedObjectiveZoneId.set((event.target as HTMLSelectElement).value);
   }
 
+  protected applyObjectivePreset(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const preset = OBJECTIVE_PRESETS.find((candidate) => candidate.id === select.value);
+    select.value = '';
+    const zone = this.selectedObjectiveZone();
+    const draft = this.draft();
+    if (!preset || !zone || !draft) return;
+    this.updateDraft({
+      zones: draft.zones.map((candidate) =>
+        candidate.id === zone.id
+          ? {
+              ...candidate,
+              objectiveColor: preset.config.color,
+              randomizeObjectiveColor: false,
+              objectiveConfig: structuredClone(preset.config),
+            }
+          : candidate,
+      ),
+    });
+  }
+
   protected updateObjectiveLabel(event: Event): void {
     const label = (event.target as HTMLInputElement).value;
     this.updateSelectedObjective({ label });
+  }
+
+  protected updateObjectiveIcon(event: Event): void {
+    const icon = (event.target as HTMLInputElement).value.trim() || undefined;
+    this.updateSelectedObjective({ icon });
   }
 
   protected updateObjectiveXp(event: Event): void {
@@ -221,6 +403,71 @@ export class MissionEditorComponent implements OnInit {
     this.updateSelectedObjective({
       emitsNoiseEachTurn: (event.target as HTMLInputElement).checked,
     });
+  }
+
+  protected updateObjectiveRemoteNoise(event: Event): void {
+    const value = Number((event.target as HTMLInputElement).value);
+    this.updateSelectedObjective({
+      remoteNoiseTokensToPlace:
+        Number.isInteger(value) && value > 0 && value <= 50 ? value : undefined,
+    });
+  }
+
+  protected updateObjectiveUniqueBoss(
+    field: 'spawnsUniqueBossId' | 'spawnsUniqueBossName',
+    event: Event,
+  ): void {
+    const value = (event.target as HTMLInputElement).value.trim() || undefined;
+    this.updateSelectedObjective({ [field]: value });
+  }
+
+  protected updateObjectiveKeyItem(field: 'grantsKeyItemId' | 'grantsKeyItemName' | 'requiredKeyItemIdToActivate', event: Event): void {
+    const value = (event.target as HTMLInputElement).value.trim() || undefined;
+    this.updateSelectedObjective({ [field]: value });
+  }
+
+  protected updateObjectiveStation(event: Event): void {
+    const isFixedStation = (event.target as HTMLInputElement).checked;
+    this.updateSelectedObjective({
+      isFixedStation,
+      ...(isFixedStation ? {} : {
+        requiredKeyItemIdToActivate: undefined,
+        triggersNoteNumberOnZombie: undefined,
+      }),
+    });
+  }
+
+  protected updateObjectiveStationNote(event: Event): void {
+    const value = Number((event.target as HTMLInputElement).value);
+    this.updateSelectedObjective({
+      triggersNoteNumberOnZombie: Number.isInteger(value) && value > 0 ? value : undefined,
+    });
+  }
+
+  protected updateObjectiveChoices(event: Event): void {
+    this.updateSelectedObjective({
+      choices: (event.target as HTMLInputElement).checked
+        ? [
+            { label: 'Conservar el objeto clave', actionType: 'KEEP_KEY_ITEM' },
+            { label: 'Aturdir al jefe', actionType: 'STUN_BOSS_3_TURNS' },
+          ]
+        : undefined,
+    });
+  }
+
+  protected updateObjectiveChoice(
+    index: 0 | 1,
+    field: 'label' | 'actionType',
+    event: Event,
+  ): void {
+    const config = this.selectedObjectiveConfig();
+    if (!config?.choices) return;
+    const value = field === 'label'
+      ? (event.target as HTMLInputElement).value
+      : (event.target as HTMLSelectElement).value as ObjectiveChoiceOption['actionType'];
+    const choices: [ObjectiveChoiceOption, ObjectiveChoiceOption] = structuredClone(config.choices);
+    choices[index] = { ...choices[index], [field]: value };
+    this.updateSelectedObjective({ choices });
   }
 
   protected updateExitStartsLocked(event: Event): void {
@@ -283,6 +530,35 @@ export class MissionEditorComponent implements OnInit {
   ): void {
     const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
     this.updateNote(noteId, { [field]: value });
+  }
+
+  protected applyNotePreset(noteId: string, event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const preset = NOTE_PRESETS.find((candidate) => candidate.id === select.value);
+    select.value = '';
+    const draft = this.draft();
+    if (!preset || !draft?.notes.some((note) => note.id === noteId)) return;
+    this.updateDraft({
+      notes: draft.notes.map((note) => note.id === noteId
+        ? {
+            ...note,
+            title: preset.title,
+            effects: [...preset.effects],
+            trapConfig: preset.trapConfig ? { ...preset.trapConfig } : undefined,
+            remoteNoiseTokensToPlace: undefined,
+            spawnsUniqueBossId: undefined,
+            spawnsUniqueBossName: undefined,
+          }
+        : note),
+      ...(preset.victoryRules
+        ? {
+            victoryRules: {
+              ...(draft.victoryRules ?? DEFAULT_MISSION_VICTORY_RULES),
+              ...preset.victoryRules,
+            },
+          }
+        : {}),
+    });
   }
 
   protected updateNoteTrigger(noteId: string, event: Event): void {
@@ -376,7 +652,32 @@ export class MissionEditorComponent implements OnInit {
     const effects = checked
       ? [...new Set([...note.effects, effect])]
       : note.effects.filter((candidate) => candidate !== effect);
-    this.updateNote(noteId, { effects });
+    this.updateNote(noteId, {
+      effects,
+      ...(checked && effect === 'SPAWN_UNIQUE_BOSS_OR_ACTIVATE'
+        ? {
+            spawnsUniqueBossId: note.spawnsUniqueBossId ?? 'killer_abomination',
+            spawnsUniqueBossName: note.spawnsUniqueBossName ?? 'La Abominación Asesina',
+          }
+        : {}),
+    });
+  }
+
+  protected updateNoteRemoteNoise(noteId: string, event: Event): void {
+    const value = Number((event.target as HTMLInputElement).value);
+    this.updateNote(noteId, {
+      remoteNoiseTokensToPlace:
+        Number.isInteger(value) && value > 0 && value <= 50 ? value : undefined,
+    });
+  }
+
+  protected updateNoteUniqueBoss(
+    noteId: string,
+    field: 'spawnsUniqueBossId' | 'spawnsUniqueBossName',
+    event: Event,
+  ): void {
+    const value = (event.target as HTMLInputElement).value.trim() || undefined;
+    this.updateNote(noteId, { [field]: value });
   }
 
   protected noteEffectLabel(effect: NoteEffectType): string {
@@ -386,8 +687,106 @@ export class MissionEditorComponent implements OnInit {
       UNLOCK_COLOR_GREEN: 'Desbloquear el color verde',
       SPAWN_ABOMINATION: 'Aparece una Abominación',
       SPAWN_HORDE: 'Aparece una horda',
+      CLOSE_ALL_DOORS: 'Cerrar todas las puertas',
+      SPAWN_GAME_MASTER: 'Invocar al Game Master',
+      WIN_ON_GAME_MASTER_KILLED: 'Victoria al derrotar al Game Master',
+      TRIGGER_TRAP: 'Activar el reto configurado',
+      START_COUNTDOWN_DIE: 'Iniciar cuenta atrás de 7 turnos',
+      SPAWN_UNIQUE_BOSS_OR_ACTIVATE: 'Invocar o reactivar al jefe único',
     };
     return labels[effect];
+  }
+
+  protected trapMechanismLabel(mechanism: TrapMechanismType): string {
+    const labels: Record<TrapMechanismType, string> = {
+      DISCARD_OR_WOUND: 'Descartar equipo o recibir heridas',
+      ALLY_ACTIONS_RESCUE: 'Rescate por compañeros',
+      SELF_ROLL_LOCKS: 'Forzar cerrojos',
+      ZONE_ACTIONS_RISK: 'Trampa de zona acumulativa',
+      ZONE_ROLL_KEY_RISK: 'Buscar llave con tirada',
+      KILL_LINKED_FATTY: 'Eliminar al Gordo vinculado',
+    };
+    return labels[mechanism];
+  }
+
+  protected updateTrapMechanism(noteId: string, event: Event): void {
+    const mechanism = (event.target as HTMLSelectElement).value;
+    if (!this.trapMechanisms.includes(mechanism as TrapMechanismType)) return;
+    const config = this.defaultTrapConfig(mechanism as TrapMechanismType);
+    this.saveTrapConfig(noteId, config);
+  }
+
+  protected updateTrapNumber(
+    noteId: string,
+    field: 'targetCount' | 'successRollMin',
+    event: Event,
+  ): void {
+    const note = this.draft()?.notes.find((candidate) => candidate.id === noteId);
+    const value = Number((event.target as HTMLInputElement).value);
+    if (!note?.trapConfig || !Number.isInteger(value)) return;
+    const config = {
+      ...note.trapConfig,
+      [field]: Math.max(1, Math.min(field === 'successRollMin' ? 6 : 20, value)),
+    };
+    this.saveTrapConfig(noteId, config);
+  }
+
+  protected updateTrapRisk(noteId: string, event: Event): void {
+    const note = this.draft()?.notes.find((candidate) => candidate.id === noteId);
+    if (!note?.trapConfig) return;
+    this.saveTrapConfig(noteId, {
+      ...note.trapConfig,
+      woundOnRollOne: (event.target as HTMLInputElement).checked,
+    });
+  }
+
+  protected setTrapTemplate(noteId: string, number: number): void {
+    const templates: Record<number, NoteTrapConfig> = {
+      1: { mechanism: 'ALLY_ACTIONS_RESCUE', targetCount: 4, blocksMovement: true, blocksAllActions: true },
+      2: { mechanism: 'ZONE_ACTIONS_RISK', targetCount: 2, woundOnRollOne: true },
+      3: { mechanism: 'DISCARD_OR_WOUND', targetCount: 2 },
+      4: { mechanism: 'SELF_ROLL_LOCKS', targetCount: 3, successRollMin: 4, blocksMovement: true },
+      5: { mechanism: 'KILL_LINKED_FATTY', targetCount: 1 },
+      6: { mechanism: 'ZONE_ACTIONS_RISK', targetCount: 3, woundOnRollOne: true },
+      7: { mechanism: 'ZONE_ROLL_KEY_RISK', targetCount: 1, successRollMin: 5, woundOnRollOne: true },
+      8: { mechanism: 'DISCARD_OR_WOUND', targetCount: 4 },
+    };
+    const config = templates[number];
+    if (config) this.saveTrapConfig(noteId, config);
+  }
+
+  protected removeTrapConfig(noteId: string): void {
+    const note = this.draft()?.notes.find((candidate) => candidate.id === noteId);
+    if (!note) return;
+    this.updateNote(noteId, {
+      trapConfig: undefined,
+      effects: note.effects.filter((effect) => effect !== 'TRIGGER_TRAP'),
+    });
+  }
+
+  private defaultTrapConfig(mechanism: TrapMechanismType): NoteTrapConfig {
+    return {
+      mechanism,
+      targetCount: 1,
+      ...(mechanism === 'SELF_ROLL_LOCKS'
+        ? { successRollMin: 4, blocksMovement: true }
+        : mechanism === 'ZONE_ROLL_KEY_RISK'
+          ? { successRollMin: 5, woundOnRollOne: true }
+          : mechanism === 'ZONE_ACTIONS_RISK'
+            ? { successRollMin: 4, woundOnRollOne: true }
+            : mechanism === 'ALLY_ACTIONS_RESCUE'
+              ? { blocksMovement: true, blocksAllActions: true }
+              : {}),
+    };
+  }
+
+  private saveTrapConfig(noteId: string, config: NoteTrapConfig): void {
+    const note = this.draft()?.notes.find((candidate) => candidate.id === noteId);
+    if (!note) return;
+    this.updateNote(noteId, {
+      trapConfig: config,
+      effects: [...new Set([...note.effects, 'TRIGGER_TRAP' as const])],
+    });
   }
 
   protected updateVictoryRule(
@@ -404,24 +803,70 @@ export class MissionEditorComponent implements OnInit {
     });
   }
 
-  protected clearMapForTracing(): void {
+  protected applyMapTemplate(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const presetId = select.value;
+    select.value = '';
+    const cleanTemplate = this.cleanMapTemplates.find((template) => template.id === presetId);
+    if (cleanTemplate) {
+      this.loadCleanMapTemplate(cleanTemplate.gridSize);
+      return;
+    }
+    const scenario = this.generator.getScenarioPreset(presetId);
+    if (!scenario) {
+      this.error.set('La plantilla de mapa seleccionada no está disponible.');
+      return;
+    }
+    if (!this.draft()) return;
+    this.activeTool.set('STREET');
+    this.selectedGroupZoneIds.set([]);
+    this.activeSurvivor.set(0);
+    this.updateDraft({
+      name: scenario.name,
+      description: scenario.description,
+      story: scenario.story ?? '',
+      objective: scenario.objective,
+      difficulty: scenario.difficulty,
+      survivorCount: scenario.survivorCount,
+      gridSize: scenario.gridSize,
+      zones: structuredClone(scenario.zones),
+      initialSurvivors: [],
+      initialVehicles: [],
+      startingZoneId: scenario.startingZoneId,
+      initialSurvivorPositions: [...scenario.initialSurvivorPositions],
+      notes: structuredClone(scenario.notes),
+      victoryRules: structuredClone(scenario.victoryRules),
+      exitStartsLocked: scenario.exitStartsLocked,
+      boardBackgroundImage: undefined,
+    });
+    this.error.set('');
+    this.statusMessage.set(`Plantilla «${scenario.name}» cargada. Puedes editarla antes de guardar.`);
+  }
+
+  private loadCleanMapTemplate(gridSize: MissionGridSize): void {
     const draft = this.draft();
     if (!draft) return;
-    const zones = this.generator.createBlankZones(draft.gridSize as MissionGridSize);
+    const zones = this.generator.createBlankZones(gridSize);
     const startingZoneId = zones[0]?.id ?? '';
     this.activeTool.set('STREET');
     this.selectedGroupZoneIds.set([]);
+    this.activeSurvivor.set(0);
     this.updateDraft({
+      gridSize,
       zones,
+      initialSurvivors: [],
       initialVehicles: [],
       startingZoneId,
       initialSurvivorPositions: Array.from(
         { length: draft.survivorCount },
         () => startingZoneId,
       ),
+      notes: [],
+      victoryRules: structuredClone(DEFAULT_MISSION_VICTORY_RULES),
+      exitStartsLocked: false,
     });
     this.error.set('');
-    this.statusMessage.set('Plantilla de calco lista. Pinta la salida y los elementos de la misión.');
+    this.statusMessage.set(`Cuadrícula limpia ${gridSize}×${gridSize} lista para calcar.`);
   }
 
   protected updateText(event: Event, field: 'name' | 'description' | 'story'): void {

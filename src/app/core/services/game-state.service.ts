@@ -1,5 +1,12 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import type { TacticalColor, Zone } from '../models/board.models';
+import type {
+  ActiveTrapChallenge,
+  DroppedKeyItem,
+  NoteTrapConfig,
+  TacticalColor,
+  TrapMechanismType,
+  Zone,
+} from '../models/board.models';
 import {
   AXE,
   CROWBAR,
@@ -27,6 +34,7 @@ import type {
   MissionMeta,
   MissionNote,
   NoteEffectType,
+  PendingObjectiveChoice,
   PendingDamageAssignment,
   TargetingMode,
   UnlockedColors,
@@ -330,6 +338,15 @@ export class GameStateService {
   readonly notes = signal<MissionNote[]>([]);
   readonly activeNoteModal = signal<ActiveMissionNote | null>(null);
   readonly pendingNoteModals = signal<ActiveMissionNote[]>([]);
+  readonly activeTraps = signal<ActiveTrapChallenge[]>([]);
+  readonly survivorKeyItems = signal<Record<string, string[]>>({});
+  readonly droppedKeyItems = signal<DroppedKeyItem[]>([]);
+  readonly activeStations = signal<Record<string, boolean>>({});
+  readonly collectedStationObjectiveZoneIds = signal<string[]>([]);
+  readonly bossStunnedTurns = signal(0);
+  readonly countdownTurnRemaining = signal<number | null>(null);
+  readonly pendingObjectiveChoice = signal<PendingObjectiveChoice | null>(null);
+  readonly pendingRemoteNoiseAmount = signal<number | null>(null);
   readonly zombieStock = signal<Record<ZombieType, number>>({
     WALKER: 20,
     RUNNER: 12,
@@ -360,6 +377,7 @@ export class GameStateService {
   ]);
   private lastRosterOutcome: 'VICTORY' | 'DEFEAT' | null = null;
   private pendingDamageResolver: (() => void) | null = null;
+  private uniqueBossActivationHandler: ((zombieId: string) => Promise<void>) | null = null;
 
   constructor() {
     this.loadSavedSurvivorProfiles();
@@ -378,6 +396,15 @@ export class GameStateService {
         notes: this.notes(),
         activeNoteModal: this.activeNoteModal(),
         pendingNoteModals: this.pendingNoteModals(),
+        activeTraps: this.activeTraps(),
+        survivorKeyItems: this.survivorKeyItems(),
+        droppedKeyItems: this.droppedKeyItems(),
+        activeStations: this.activeStations(),
+        collectedStationObjectiveZoneIds: this.collectedStationObjectiveZoneIds(),
+        bossStunnedTurns: this.bossStunnedTurns(),
+        countdownTurnRemaining: this.countdownTurnRemaining(),
+        pendingObjectiveChoice: this.pendingObjectiveChoice(),
+        pendingRemoteNoiseAmount: this.pendingRemoteNoiseAmount(),
         zombieStock: this.zombieStock(),
         zones: this.zones(),
         survivors: this.survivors(),
@@ -417,7 +444,9 @@ export class GameStateService {
     );
     return this.canControlSurvivor(survivor.id) &&
       survivor.hp > 0 &&
+      this.pendingRemoteNoiseAmount() === null &&
       survivor.actionsLeft > 0 &&
+      !this.isSurvivorActionBlocked(survivor.id) &&
       this.survivorNeedingLevelUp() === null &&
       !this.hasPendingInventoryReorganization() &&
       this.targetingMode() === null &&
@@ -451,12 +480,16 @@ export class GameStateService {
     this.activeNoteModal.set(next ?? null);
     this.pendingNoteModals.set(remaining);
     this.markLocalMutation();
+    this.evaluateVictory();
   }
 
   readonly activeSurvivor = computed(
     () =>
       this.survivors().find((survivor) => survivor.id === this.activeSurvivorId()) ??
       this.survivors()[0],
+  );
+  readonly activeSurvivorKeyItemIds = computed(
+    () => this.survivorKeyItems()[this.activeSurvivorId()] ?? [],
   );
   readonly activeLogicalZoneHasObjective = computed(() => {
     const logicalZoneIds = new Set(
@@ -600,6 +633,7 @@ export class GameStateService {
 
   hasAvailableFreeSearch(survivor: Survivor): boolean {
     return (
+      !this.isSurvivorActionBlocked(survivor.id) &&
       survivor.unlockedSkills.some((skill) => skill.id === 'FREE_SEARCH') &&
       !survivor.turnBonuses.freeSearchUsed &&
       !survivor.hasSearchedThisTurn
@@ -608,6 +642,7 @@ export class GameStateService {
 
   hasAvailableFreeMove(survivor: Survivor): boolean {
     return (
+      !this.isSurvivorActionBlocked(survivor.id) &&
       survivor.unlockedSkills.some((skill) => skill.id === 'FREE_MOVE_ACTION') &&
       !survivor.turnBonuses.freeMoveUsed
     );
@@ -616,9 +651,11 @@ export class GameStateService {
   hasAvailableActions(survivor: Survivor): boolean {
     if (
       survivor.hp <= 0 ||
+      this.isSurvivorActionBlocked(survivor.id) ||
       survivor.hasEndedTurn === true ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING' ||
+      this.pendingObjectiveChoice() !== null ||
       this.hasPendingInventoryReorganization()
     ) return false;
 
@@ -654,6 +691,8 @@ export class GameStateService {
   private canSearch(survivor: Survivor): boolean {
     return this.canControlSurvivor(survivor.id) &&
       survivor.hp > 0 &&
+      this.pendingObjectiveChoice() === null &&
+      !this.isSurvivorActionBlocked(survivor.id) &&
       survivor.hasEndedTurn !== true &&
       !survivor.hasSearchedThisTurn &&
       (survivor.actionsLeft > 0 || this.hasAvailableFreeSearch(survivor)) &&
@@ -716,6 +755,7 @@ export class GameStateService {
     return survivor !== undefined &&
       survivor.id === this.activeSurvivorId() &&
       this.canControlSurvivor(survivorId) &&
+      this.pendingRemoteNoiseAmount() === null &&
       survivor.hp > 0 &&
       survivor.hasEndedTurn !== true &&
       survivor.actionsLeft >= actionCost &&
@@ -927,6 +967,7 @@ export class GameStateService {
   }
 
   availableFreeAttackBonus(survivor: Survivor, weapon: Weapon): FreeAttackBonus | null {
+    if (this.isSurvivorActionBlocked(survivor.id)) return null;
     const skills = survivor.unlockedSkills.map((skill) => skill.id);
     if (
       weapon.range[1] === 0 &&
@@ -946,6 +987,7 @@ export class GameStateService {
   }
 
   availableFreeActionCount(survivor: Survivor): number {
+    if (this.isSurvivorActionBlocked(survivor.id)) return 0;
     const skills = survivor.unlockedSkills.map((skill) => skill.id);
     const hasWeaponInRange = (isRanged: boolean) =>
       survivor.equipped.some(
@@ -1003,7 +1045,9 @@ export class GameStateService {
     const rules = this.mission()?.victoryRules ?? DEFAULT_MISSION_VICTORY_RULES;
     const objectiveDone = !rules.collectAllObjectives ||
       !this.zones().some(
-        (zone) => zone.hasObjective && zone.objectiveConfig?.countsTowardVictory !== false,
+        (zone) => zone.hasObjective &&
+          zone.objectiveConfig?.isFixedStation !== true &&
+          zone.objectiveConfig?.countsTowardVictory !== false,
       );
     const switchesDone = !rules.activateAllSwitches ||
       !this.zones().some((zone) => zone.switchColor && zone.switchActivated !== true);
@@ -1037,6 +1081,152 @@ export class GameStateService {
       logicalZoneIds.has(note.targetZoneId),
     ) ?? null;
   });
+
+  readonly activeDroppedKeyItems = computed(() => {
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(this.activeSurvivor().zoneId, this.zones()),
+    );
+    return this.droppedKeyItems().filter((item) => logicalZoneIds.has(item.zoneId));
+  });
+
+  hasMissionKeyItem(survivorId: string, itemId: string): boolean {
+    return this.survivorKeyItems()[survivorId]?.includes(itemId) === true;
+  }
+
+  registerUniqueBossActivationHandler(
+    handler: (zombieId: string) => Promise<void>,
+  ): void {
+    this.uniqueBossActivationHandler = handler;
+  }
+
+  placeRemoteNoise(zoneId: string): boolean {
+    const amount = this.pendingRemoteNoiseAmount();
+    const zone = this.zones().find((candidate) =>
+      candidate.id === zoneId && candidate.type !== 'VOID',
+    );
+    if (amount === null || amount <= 0 || !zone || !this.canControlActiveSurvivor()) {
+      return false;
+    }
+    this.zones.update((zones) => zones.map((candidate) =>
+      candidate.id === zoneId
+        ? { ...candidate, noiseTokens: candidate.noiseTokens + amount }
+        : candidate,
+    ));
+    this.pendingRemoteNoiseAmount.set(null);
+    this.addCombatLog(`Se colocan ${amount} fichas de ruido en la zona ${zoneId.replace('z-', '')}.`);
+    this.markLocalMutation();
+    return true;
+  }
+
+  readonly activeTrapsForSurvivor = computed(() => {
+    const survivor = this.activeSurvivor();
+    return this.activeTraps().filter((trap) =>
+      !trap.isSolved &&
+      (trap.victimSurvivorId === survivor.id ||
+        this.boardService.areSameLogicalZone(trap.zoneId, survivor.zoneId, this.zones())),
+    );
+  });
+
+  isSurvivorMovementBlocked(survivorId: string): boolean {
+    return this.activeTraps().some((trap) =>
+      !trap.isSolved &&
+      trap.victimSurvivorId === survivorId &&
+      (trap.config.blocksMovement === true ||
+        trap.config.mechanism === 'SELF_ROLL_LOCKS'),
+    );
+  }
+
+  isSurvivorActionBlocked(survivorId: string): boolean {
+    return this.activeTraps().some((trap) =>
+      !trap.isSolved &&
+      trap.victimSurvivorId === survivorId &&
+      (trap.config.blocksAllActions === true ||
+        trap.config.mechanism === 'ALLY_ACTIONS_RESCUE'),
+    );
+  }
+
+  canResolveTrap(trapId: string): boolean {
+    const trap = this.activeTraps().find((candidate) =>
+      candidate.id === trapId && !candidate.isSolved,
+    );
+    const survivor = this.activeSurvivor();
+    if (
+      !trap ||
+      !survivor ||
+      this.pendingRemoteNoiseAmount() !== null ||
+      this.pendingObjectiveChoice() !== null ||
+      !this.canControlSurvivor(survivor.id) ||
+      survivor.hp <= 0 ||
+      survivor.actionsLeft < 1 ||
+      survivor.hasEndedTurn === true ||
+      this.phase() !== 'PLAYERS' ||
+      this.status() !== 'PLAYING' ||
+      this.survivorNeedingLevelUp() !== null ||
+      this.hasPendingInventoryReorganization()
+    ) return false;
+    const sharesTrapZone = this.boardService.areSameLogicalZone(
+      survivor.zoneId,
+      trap.zoneId,
+      this.zones(),
+    );
+    switch (trap.config.mechanism) {
+      case 'ALLY_ACTIONS_RESCUE':
+        return survivor.id !== trap.victimSurvivorId && sharesTrapZone;
+      case 'SELF_ROLL_LOCKS':
+        return survivor.id === trap.victimSurvivorId && sharesTrapZone;
+      case 'ZONE_ACTIONS_RISK':
+      case 'ZONE_ROLL_KEY_RISK':
+        return sharesTrapZone;
+      default:
+        return false;
+    }
+  }
+
+  resolveTrap(trapId: string): boolean {
+    const trap = this.activeTraps().find((candidate) =>
+      candidate.id === trapId && !candidate.isSolved,
+    );
+    if (!trap || !this.canResolveTrap(trapId)) return false;
+    const survivor = this.activeSurvivor();
+    const mechanism = trap.config.mechanism;
+    if (!this.spendAction(survivor.id, this.trapActionLabel(mechanism))) return false;
+
+    const roll = mechanism === 'ALLY_ACTIONS_RESCUE'
+      ? null
+      : Math.floor(Math.random() * 6) + 1;
+    let progress = trap.progress;
+    let isSolved = false;
+    if (mechanism === 'ALLY_ACTIONS_RESCUE') {
+      progress += 1;
+      isSolved = progress >= trap.config.targetCount;
+    } else if (mechanism === 'SELF_ROLL_LOCKS') {
+      if (roll !== null && roll >= (trap.config.successRollMin ?? 4)) progress += 1;
+      isSolved = progress >= trap.config.targetCount;
+    } else if (mechanism === 'ZONE_ACTIONS_RISK') {
+      if (roll !== null && roll >= (trap.config.successRollMin ?? 4)) progress += 1;
+      isSolved = progress >= trap.config.targetCount;
+    } else if (mechanism === 'ZONE_ROLL_KEY_RISK') {
+      if (roll !== null && roll >= (trap.config.successRollMin ?? 5)) progress += 1;
+      isSolved = progress >= trap.config.targetCount;
+    }
+
+    this.activeTraps.update((traps) => traps.map((candidate) =>
+      candidate.id === trapId ? { ...candidate, progress, isSolved } : candidate,
+    ));
+    if (
+      (mechanism === 'ZONE_ACTIONS_RISK' || mechanism === 'ZONE_ROLL_KEY_RISK') &&
+      trap.config.woundOnRollOne === true &&
+      roll === 1
+    ) {
+      this.damageSurvivor(survivor.id, 1, `la trampa «${trap.title}»`);
+    }
+    this.addCombatLog(
+      `${survivor.name} ${this.trapActionLabel(mechanism).toLowerCase()}${roll === null ? '' : `: dado ${roll}`}, progreso ${progress}/${trap.config.targetCount}${isSolved ? ' — reto resuelto' : ''}.`,
+    );
+    this.markLocalMutation();
+    this.advanceIfNoActionsRemain(survivor.id);
+    return true;
+  }
 
   startMission(mission: Mission, includePlayableRoster = false): void {
     this.resetGame();
@@ -1122,6 +1312,18 @@ export class GameStateService {
     this.isExitUnlocked.set(!mission.exitStartsLocked);
     this.activeNoteModal.set(null);
     this.pendingNoteModals.set([]);
+    this.activeTraps.set([]);
+    this.survivorKeyItems.set({});
+    this.droppedKeyItems.set([]);
+    this.activeStations.set({});
+    this.collectedStationObjectiveZoneIds.set([]);
+    this.bossStunnedTurns.set(0);
+    this.countdownTurnRemaining.set(null);
+    this.pendingObjectiveChoice.set(null);
+    this.pendingRemoteNoiseAmount.set(null);
+    this.objectiveCollected.set(!this.zones().some((zone) =>
+      zone.hasObjective && zone.objectiveConfig?.isFixedStation !== true,
+    ));
     const playableZoneIds = new Set(
       this.zones()
         .filter((zone) => zone.type !== 'VOID')
@@ -1423,6 +1625,8 @@ export class GameStateService {
     const survivor = this.activeSurvivor();
     if (
       !survivor ||
+      this.pendingRemoteNoiseAmount() !== null ||
+      this.pendingObjectiveChoice() !== null ||
       survivor.hp <= 0 ||
       survivor.hasEndedTurn === true ||
       !this.canControlSurvivor(survivor.id) ||
@@ -1494,6 +1698,7 @@ export class GameStateService {
           !logicalZoneIds.includes(targetZoneId) ||
           !this.zombies().some((zombie) => zombie.zoneId === targetZoneId))) ||
       !this.canControlSurvivor(survivor.id) ||
+      this.pendingRemoteNoiseAmount() !== null ||
       this.hasPendingInventoryReorganization() ||
       (
         survivor.actionsLeft < 1 &&
@@ -1670,6 +1875,7 @@ export class GameStateService {
       item?.isConsumable === true &&
       (item.xpOnConsume ?? 0) > 0 &&
       survivor.hp > 0 &&
+      survivor.actionsLeft >= 1 &&
       !survivor.hasEndedTurn &&
       this.canControlSurvivor(survivorId) &&
       survivorId === this.activeSurvivorId() &&
@@ -1685,15 +1891,22 @@ export class GameStateService {
   useConsumable(survivorId: string, weaponId: string): boolean {
     if (!this.canUseConsumable(survivorId, weaponId)) return false;
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
-    const item = survivor
-      ? [...survivor.equipped, ...survivor.backpack].find((weapon) => weapon?.id === weaponId)
-      : null;
+    const equippedItem = survivor?.equipped.find((weapon) => weapon?.id === weaponId) ?? null;
+    const item = equippedItem ??
+      survivor?.backpack.find((weapon) => weapon?.id === weaponId) ??
+      null;
     if (!survivor || !item?.xpOnConsume) return false;
 
-    this.recordActionSnapshot(`consumir ${item.name}`);
+    const consumedFromEquipped = equippedItem !== null;
+    if (!this.spendAction(survivorId, `consumir ${item.name}`)) return false;
     if (!this.discardInventoryItem(survivorId, weaponId)) return false;
     this.addExperience(survivorId, item.xpOnConsume);
     this.addCombatLog(`${survivor.name} consume ${item.name} y gana ${item.xpOnConsume} XP.`);
+    const updatedSurvivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    const openedReorganization = consumedFromEquipped &&
+      updatedSurvivor?.backpack.some((weapon) => weapon !== null) === true &&
+      this.openFreeInventoryReorganization(survivorId);
+    if (!openedReorganization) this.completeSurvivorAction(survivorId);
     return true;
   }
 
@@ -1748,6 +1961,29 @@ export class GameStateService {
     );
     this.discardPile.update((pile) => [...pile, bottle, gasoline]);
     this.addCombatLog(`${survivor.name} fabrica un Cóctel Molotov sin gastar acciones.`);
+    const molotovInBackpack = freeSlot >= 2;
+    const hasEquippedItems = nextInventory
+      .slice(0, 2)
+      .some((weapon) => weapon !== null);
+    const openedReorganization = molotovInBackpack &&
+      hasEquippedItems &&
+      this.openFreeInventoryReorganization(survivorId);
+    if (!openedReorganization) this.markLocalMutation();
+    return true;
+  }
+
+  openFreeInventoryReorganization(survivorId: string): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (
+      !survivor ||
+      survivor.hp <= 0 ||
+      survivorId !== this.activeSurvivorId() ||
+      this.status() !== 'PLAYING' ||
+      this.hasPendingInventoryReorganization() ||
+      !this.canControlSurvivor(survivorId)
+    ) return false;
+
+    this.isFreeInventoryReorg.set(true);
     this.markLocalMutation();
     return true;
   }
@@ -1765,6 +2001,10 @@ export class GameStateService {
       !survivor ||
       this.isSurvivorInVehicle(survivorId) ||
       !this.canControlSurvivor(survivorId) ||
+      this.pendingRemoteNoiseAmount() !== null ||
+      this.pendingObjectiveChoice() !== null ||
+      this.isSurvivorMovementBlocked(survivorId) ||
+      this.isSurvivorActionBlocked(survivorId) ||
       this.survivorNeedingLevelUp() !== null ||
       this.hasPendingInventoryReorganization() ||
       this.phase() !== 'PLAYERS' ||
@@ -1832,13 +2072,17 @@ export class GameStateService {
     );
     return this.canControlSurvivor(survivor.id) &&
       survivor.hp > 0 &&
+      this.pendingRemoteNoiseAmount() === null &&
       survivor.actionsLeft > 0 &&
+      this.pendingObjectiveChoice() === null &&
       this.survivorNeedingLevelUp() === null &&
       !this.hasPendingInventoryReorganization() &&
       this.targetingMode() === null &&
       this.phase() === 'PLAYERS' &&
       this.status() === 'PLAYING' &&
-      zones.some((zone) => logicalZoneIds.has(zone.id) && zone.hasObjective) &&
+      zones.some((zone) => logicalZoneIds.has(zone.id) && zone.hasObjective &&
+        (zone.objectiveConfig?.isFixedStation !== true ||
+          !this.collectedStationObjectiveZoneIds().includes(zone.id))) &&
       !this.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId));
   }
 
@@ -1859,6 +2103,10 @@ export class GameStateService {
       xpReward: 0,
       countsTowardVictory: true,
     };
+    const isFixedStation = config.isFixedStation === true;
+    const stationAlreadyCollected = this.collectedStationObjectiveZoneIds()
+      .includes(objectiveZone.id);
+    if (isFixedStation && stationAlreadyCollected) return false;
     const color = config.color;
     const rewardWeapon = config.rewardWeaponId
       ? WEAPON_CATALOG.find((weapon) => weapon.id === config.rewardWeaponId)
@@ -1869,11 +2117,17 @@ export class GameStateService {
     }
     const wasUnlocked = color !== 'RED' && this.unlockedColors()[color];
     this.recordActionSnapshot('recoger un objetivo');
-    this.zones.update((zones) =>
-      zones.map((zone) =>
-        zone.id === objectiveZone.id ? { ...zone, hasObjective: false } : zone,
-      ),
-    );
+    if (isFixedStation) {
+      this.collectedStationObjectiveZoneIds.update((ids) =>
+        ids.includes(objectiveZone.id) ? ids : [...ids, objectiveZone.id],
+      );
+    } else {
+      this.zones.update((zones) =>
+        zones.map((zone) =>
+          zone.id === objectiveZone.id ? { ...zone, hasObjective: false } : zone,
+        ),
+      );
+    }
     this.survivors.update((survivors) =>
       survivors.map((candidate) =>
         candidate.id === survivor.id
@@ -1881,7 +2135,9 @@ export class GameStateService {
           : candidate,
       ),
     );
-    this.objectiveCollected.set(!this.zones().some((zone) => zone.hasObjective));
+    this.objectiveCollected.set(!this.zones().some((zone) =>
+      zone.hasObjective && zone.objectiveConfig?.isFixedStation !== true,
+    ));
     this.addCombatLog(
       `${config.label} (${this.tacticalColorName(color)}) recuperado por ${survivor.name}.`,
     );
@@ -1890,6 +2146,23 @@ export class GameStateService {
       this.addCombatLog(`${survivor.name} obtiene ${config.xpReward} XP.`);
     }
     if (rewardWeapon) this.grantObjectiveReward(survivor.id, rewardWeapon);
+    this.queueRemoteNoiseTokens(config.remoteNoiseTokensToPlace);
+    if (config.spawnsUniqueBossId) {
+      this.spawnOrActivateUniqueBoss(
+        config.spawnsUniqueBossId,
+        config.spawnsUniqueBossName,
+      );
+    }
+    if (config.choices) {
+      this.pendingObjectiveChoice.set({
+        survivorId: survivor.id,
+        itemId: config.grantsKeyItemId,
+        itemName: config.grantsKeyItemName,
+        options: structuredClone(config.choices),
+      });
+    } else if (config.grantsKeyItemId) {
+      this.grantMissionKeyItem(survivor.id, config.grantsKeyItemId, config.grantsKeyItemName);
+    }
     if (color !== 'RED') {
       this.unlockedColors.update((unlocked) => ({ ...unlocked, [color]: true }));
       if (!wasUnlocked) this.logColorActivation(color);
@@ -1905,6 +2178,167 @@ export class GameStateService {
     return true;
   }
 
+  resolveObjectiveChoice(optionIndex: number): boolean {
+    const pending = this.pendingObjectiveChoice();
+    const option = pending?.options[optionIndex];
+    if (
+      !pending ||
+      !option ||
+      pending.survivorId !== this.activeSurvivorId() ||
+      !this.canControlSurvivor(pending.survivorId)
+    ) return false;
+    switch (option.actionType) {
+      case 'KEEP_KEY_ITEM':
+        if (pending.itemId) {
+          this.grantMissionKeyItem(pending.survivorId, pending.itemId, pending.itemName);
+        }
+        break;
+      case 'STUN_BOSS_3_TURNS':
+        this.bossStunnedTurns.update((turns) => Math.max(turns, 3));
+        this.addCombatLog('El jefe queda aturdido durante 3 fases de zombis.');
+        break;
+      case 'UNLOCK_EXIT':
+        this.isExitUnlocked.set(true);
+        this.addCombatLog('La salida ha sido desbloqueada.');
+        break;
+    }
+    this.pendingObjectiveChoice.set(null);
+    this.markLocalMutation();
+    this.evaluateVictory();
+    this.advanceIfNoActionsRemain(pending.survivorId);
+    return true;
+  }
+
+  canActivateStation(zoneId: string): boolean {
+    const survivor = this.activeSurvivor();
+    const zoneIds = new Set(this.boardService.getLogicalZoneIds(zoneId, this.zones()));
+    const station = this.zones().find((zone) =>
+      zoneIds.has(zone.id) && zone.objectiveConfig?.isFixedStation === true,
+    );
+    return Boolean(
+      station &&
+      this.collectedStationObjectiveZoneIds().includes(station.id) &&
+      station.objectiveConfig?.requiredKeyItemIdToActivate &&
+      this.hasMissionKeyItem(survivor.id, station.objectiveConfig.requiredKeyItemIdToActivate) &&
+      this.boardService.areSameLogicalZone(survivor.zoneId, station.id, this.zones()) &&
+      this.activeStations()[station.id] !== true &&
+      this.canControlSurvivor(survivor.id) &&
+      survivor.hp > 0 &&
+      !this.isSurvivorActionBlocked(survivor.id) &&
+      survivor.actionsLeft > 0 &&
+      survivor.hasEndedTurn !== true &&
+      this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING' &&
+      this.pendingObjectiveChoice() === null &&
+      this.survivorNeedingLevelUp() === null &&
+      !this.hasPendingInventoryReorganization()
+    );
+  }
+
+  activeStationAtZone(zoneId: string): Zone | null {
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(zoneId, this.zones()),
+    );
+    return this.zones().find((zone) =>
+      logicalZoneIds.has(zone.id) &&
+      zone.objectiveConfig?.isFixedStation === true &&
+      this.activeStations()[zone.id] === true,
+    ) ?? null;
+  }
+
+  activateStation(zoneId: string): boolean {
+    if (!this.canActivateStation(zoneId)) return false;
+    const survivor = this.activeSurvivor();
+    const station = this.zones().find((zone) =>
+      this.boardService.areSameLogicalZone(zone.id, zoneId, this.zones()) &&
+      zone.objectiveConfig?.isFixedStation === true,
+    );
+    if (!station || !this.spendAction(survivor.id, 'activar una estación')) return false;
+    this.activeStations.update((stations) => ({ ...stations, [station.id]: true }));
+    this.addCombatLog(`${survivor.name} activa la estación «${station.objectiveConfig?.label ?? 'Estación'}».`);
+    this.evaluateStationZombieTriggers(station.id);
+    this.advanceIfNoActionsRemain(survivor.id);
+    return true;
+  }
+
+  canPickUpDroppedKeyItem(itemId: string): boolean {
+    const survivor = this.activeSurvivor();
+    return this.activeDroppedKeyItems().some((item) => item.itemId === itemId) &&
+      this.canControlSurvivor(survivor.id) &&
+      survivor.hp > 0 &&
+      !this.isSurvivorActionBlocked(survivor.id) &&
+      survivor.actionsLeft > 0 &&
+      survivor.hasEndedTurn !== true &&
+      this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING' &&
+      this.pendingObjectiveChoice() === null &&
+      !this.hasPendingInventoryReorganization();
+  }
+
+  pickUpDroppedKeyItem(itemId: string): boolean {
+    if (!this.canPickUpDroppedKeyItem(itemId)) return false;
+    const survivor = this.activeSurvivor();
+    const item = this.activeDroppedKeyItems().find((candidate) => candidate.itemId === itemId);
+    if (!item || !this.spendAction(survivor.id, `recoger ${item.itemName}`)) return false;
+    this.droppedKeyItems.update((items) => items.filter((candidate) => candidate !== item));
+    this.grantMissionKeyItem(survivor.id, item.itemId, item.itemName);
+    this.addCombatLog(`${survivor.name} recoge «${item.itemName}».`);
+    this.advanceIfNoActionsRemain(survivor.id);
+    return true;
+  }
+
+  private grantMissionKeyItem(survivorId: string, itemId: string, itemName?: string): void {
+    this.survivorKeyItems.update((items) => ({
+      ...items,
+      [survivorId]: [...new Set([...(items[survivorId] ?? []), itemId])],
+    }));
+    this.addCombatLog(
+      `${this.survivors().find((survivor) => survivor.id === survivorId)?.name ?? 'El superviviente'} obtiene el objeto clave «${itemName ?? itemId}».`,
+    );
+  }
+
+  private dropMissionKeyItems(survivor: Survivor): void {
+    const items = this.survivorKeyItems()[survivor.id] ?? [];
+    if (items.length === 0) return;
+    const itemNames = new Map(
+      this.zones().flatMap((zone) =>
+        zone.objectiveConfig?.grantsKeyItemId
+          ? [[zone.objectiveConfig.grantsKeyItemId, zone.objectiveConfig.grantsKeyItemName ?? zone.objectiveConfig.grantsKeyItemId] as const]
+          : [],
+      ),
+    );
+    this.droppedKeyItems.update((dropped) => [
+      ...dropped,
+      ...items.map((itemId) => ({
+        itemId,
+        itemName: itemNames.get(itemId) ?? itemId,
+        zoneId: survivor.zoneId,
+      })),
+    ]);
+    this.survivorKeyItems.update((keyItems) => ({ ...keyItems, [survivor.id]: [] }));
+    this.addCombatLog(`${survivor.name} deja caer sus objetos clave.`);
+  }
+
+  evaluateStationZombieTriggers(zoneId?: string): void {
+    const stationZones = this.zones().filter((zone) =>
+      zone.objectiveConfig?.isFixedStation === true &&
+      this.activeStations()[zone.id] === true &&
+      (zoneId === undefined || this.boardService.areSameLogicalZone(zoneId, zone.id, this.zones())) &&
+      this.zombies().some((zombie) =>
+        this.boardService.areSameLogicalZone(zone.id, zombie.zoneId, this.zones()),
+      ),
+    );
+    for (const station of stationZones) {
+      const noteNumber = station.objectiveConfig?.triggersNoteNumberOnZombie;
+      const note = this.notes().find((candidate) =>
+        candidate.noteNumber === noteNumber &&
+        candidate.triggerType === 'ON_STATION_WITH_ZOMBIE' &&
+        candidate.isTriggered !== true,
+      );
+      if (note) this.triggerMissionNote(note.id, station.id);
+    }
+  }
+
   canActivateSwitch(): boolean {
     const survivor = this.activeSurvivor();
     const zones = this.zones();
@@ -1914,6 +2348,7 @@ export class GameStateService {
     );
     return this.canControlSurvivor(survivor.id) &&
       survivor.hp > 0 &&
+      this.pendingRemoteNoiseAmount() === null &&
       survivor.actionsLeft > 0 &&
       this.survivorNeedingLevelUp() === null &&
       !this.hasPendingInventoryReorganization() &&
@@ -1961,6 +2396,8 @@ export class GameStateService {
     const survivor = this.activeSurvivor();
     if (
       !survivor ||
+      this.pendingRemoteNoiseAmount() !== null ||
+      this.pendingObjectiveChoice() !== null ||
       !this.canControlSurvivor(survivor.id) ||
       this.survivorNeedingLevelUp() !== null ||
       this.hasPendingInventoryReorganization() ||
@@ -2043,6 +2480,44 @@ export class GameStateService {
     return roomsToProcess.map((zone) => zone.id);
   }
 
+  openDoorForGameMaster(sourceZoneId: string, targetZoneId: string): string[] | null {
+    const zonesBeforeOpening = this.zones();
+    const source = zonesBeforeOpening.find((zone) => zone.id === sourceZoneId);
+    const target = zonesBeforeOpening.find((zone) => zone.id === targetZoneId);
+    const connection = source?.connections.find((candidate) =>
+      candidate.targetZoneId === targetZoneId && candidate.hasDoor && !candidate.isDoorOpen,
+    );
+    if (!source || !target || !connection) return null;
+    const openedZones = this.boardService.openDoor(
+      zonesBeforeOpening,
+      sourceZoneId,
+      targetZoneId,
+      this.unlockedColors(),
+    );
+    if (openedZones === zonesBeforeOpening) return null;
+
+    const connectedRooms = target.type === 'BUILDING'
+      ? this.boardService.getConnectedOpenRooms(targetZoneId, openedZones)
+      : [];
+    const roomsToReveal = new Set(connectedRooms.flatMap((room) =>
+      this.boardService.getLogicalZoneIds(room.id, openedZones)
+        .filter((zoneId) => openedZones.some((zone) =>
+          zone.id === zoneId && zone.type === 'BUILDING',
+        )),
+    ));
+    if (source.type === 'STREET' && target.type === 'BUILDING') {
+      for (const zone of this.boardService.getEntireBuildingZones(targetZoneId, openedZones)) {
+        roomsToReveal.add(zone.id);
+      }
+    }
+    this.zones.set(openedZones.map((zone) =>
+      roomsToReveal.has(zone.id) ? { ...zone, isRevealed: true } : zone,
+    ));
+    this.addCombatLog(`El Game Master abre una puerta hacia ${targetZoneId}.`);
+    this.markLocalMutation();
+    return Array.from(roomsToReveal);
+  }
+
   spendAction(
     survivorId: string,
     actionDescription = 'realizar una acción',
@@ -2058,11 +2533,15 @@ export class GameStateService {
       freeBonus !== null &&
       actionDescription.startsWith('atacar con ') &&
       survivor !== undefined &&
+      !this.isSurvivorActionBlocked(survivorId) &&
       survivor.unlockedSkills.some((skill) => skill.id === bonusSkill[freeBonus]) &&
       !survivor.turnBonuses[freeBonus];
     if (
       !survivor ||
+      this.pendingRemoteNoiseAmount() !== null ||
+      this.pendingObjectiveChoice() !== null ||
       !this.canControlSurvivor(survivorId) ||
+      this.isSurvivorActionBlocked(survivorId) ||
       (!usesFreeAttack && survivor.actionsLeft < 1) ||
       this.survivorNeedingLevelUp() !== null ||
       this.hasPendingInventoryReorganization() ||
@@ -2465,6 +2944,8 @@ export class GameStateService {
 
   beginZombiePhase(): boolean {
     if (
+      this.pendingObjectiveChoice() !== null ||
+      this.pendingRemoteNoiseAmount() !== null ||
       this.survivorNeedingLevelUp() ||
       this.hasPendingInventoryReorganization() ||
       this.pendingDamage() !== null ||
@@ -2472,9 +2953,12 @@ export class GameStateService {
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING'
     ) return false;
+    this.evaluateVictory();
+    if (this.status() !== 'PLAYING') return false;
     this.cancelTargeting();
     this.actionHistory.set([]);
     this.phase.set('ZOMBIES');
+    this.evaluateStationZombieTriggers();
     this.markLocalMutation();
     return true;
   }
@@ -2509,6 +2993,17 @@ export class GameStateService {
     this.notes.set(structuredClone(snapshot.notes));
     this.activeNoteModal.set(structuredClone(snapshot.activeNoteModal));
     this.pendingNoteModals.set(structuredClone(snapshot.pendingNoteModals ?? []));
+    this.activeTraps.set(structuredClone(snapshot.activeTraps ?? []));
+    this.survivorKeyItems.set(structuredClone(snapshot.survivorKeyItems));
+    this.droppedKeyItems.set(structuredClone(snapshot.droppedKeyItems));
+    this.activeStations.set(structuredClone(snapshot.activeStations));
+    this.collectedStationObjectiveZoneIds.set(
+      structuredClone(snapshot.collectedStationObjectiveZoneIds),
+    );
+    this.bossStunnedTurns.set(snapshot.bossStunnedTurns);
+    this.countdownTurnRemaining.set(snapshot.countdownTurnRemaining);
+    this.pendingObjectiveChoice.set(structuredClone(snapshot.pendingObjectiveChoice));
+    this.pendingRemoteNoiseAmount.set(snapshot.pendingRemoteNoiseAmount);
     this.missionMeta.set(structuredClone(snapshot.missionMeta));
     this.status.set(
       this.restoreOutcome(snapshot.status, this.survivors(), snapshot.defeatReason),
@@ -2535,6 +3030,7 @@ export class GameStateService {
         zombieIndex === index ? { ...zombie, zoneId: targetZoneId } : zombie,
       );
     });
+    this.evaluateStationZombieTriggers(targetZoneId);
   }
 
   updateZombieHp(zombieId: string, zoneId: string, hp: number): boolean {
@@ -2553,15 +3049,25 @@ export class GameStateService {
   }
 
   removeZombie(zombieId: string, zoneId: string): Zombie | null {
-    let removed: Zombie | null = null;
-    this.zombies.update((zombies) => {
-      const index = zombies.findIndex(
-        (zombie) => zombie.id === zombieId && zombie.zoneId === zoneId,
-      );
-      if (index < 0) return zombies;
-      removed = zombies[index];
-      return [...zombies.slice(0, index), ...zombies.slice(index + 1)];
-    });
+    const removed = this.zombies().find(
+      (zombie) => zombie.id === zombieId && zombie.zoneId === zoneId,
+    );
+    if (!removed) return null;
+    this.zombies.update((zombies) =>
+      zombies.filter((zombie) => zombie.id !== zombieId || zombie.zoneId !== zoneId),
+    );
+    if (removed.isGameMaster === true && this.notes().some((note) =>
+      note.isTriggered === true && note.effects.includes('WIN_ON_GAME_MASTER_KILLED'),
+    )) {
+      this.status.set('VICTORY');
+      this.addCombatLog('¡Victoria! El Game Master ha sido derrotado.');
+    }
+    if (removed.linkedTrapId) {
+      this.activeTraps.update((traps) => traps.map((trap) =>
+        trap.id === removed.linkedTrapId ? { ...trap, isSolved: true } : trap,
+      ));
+      this.addCombatLog('El Gordo vinculado cae: la trampa queda resuelta.');
+    }
     return removed;
   }
 
@@ -2586,6 +3092,7 @@ export class GameStateService {
     );
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
     if (survivor && survivor.hp <= 0) {
+      this.dropMissionKeyItems(survivor);
       this.declareDefeat(survivor, cause);
     } else {
       this.evaluateVictory();
@@ -2738,13 +3245,29 @@ export class GameStateService {
   }
 
   evaluateVictory(): void {
-    if (this.status() !== 'PLAYING') return;
+    if (this.status() !== 'PLAYING' || this.pendingObjectiveChoice() !== null) return;
+    const victoryRules = this.mission()?.victoryRules ?? DEFAULT_MISSION_VICTORY_RULES;
+    if (
+      victoryRules.evaluateExitAtEndOfPlayerPhase === true &&
+      (victoryRules.requireAllSurvivorsAtExit || victoryRules.allowPartialExitVictory) &&
+      (this.phase() !== 'PLAYERS' || !this.allSurvivorsFinished())
+    ) return;
     const progress = this.victoryProgress();
+    const partialExit = this.mission()?.victoryRules?.allowPartialExitVictory === true &&
+      this.phase() === 'PLAYERS' &&
+      this.allSurvivorsFinished() &&
+      this.survivors().some((survivor) =>
+        survivor.hp > 0 &&
+        this.zones().some((zone) =>
+          zone.type === 'EXIT' &&
+          this.boardService.areSameLogicalZone(survivor.zoneId, zone.id, this.zones()),
+        ),
+      );
     if (
       progress.exitUnlocked &&
       progress.objectiveDone &&
       progress.switchesDone &&
-      progress.survivorsAtExit
+      (progress.survivorsAtExit || partialExit)
     ) {
       this.status.set('VICTORY');
       this.addCombatLog('¡Victoria! Se han cumplido las condiciones de la misión.');
@@ -2775,6 +3298,22 @@ export class GameStateService {
     this.phase.set('FINAL');
     this.actionHistory.set([]);
 
+    const bossWasStunned = this.bossStunnedTurns() > 0;
+    if (bossWasStunned) {
+      this.bossStunnedTurns.update((turns) => Math.max(0, turns - 1));
+    } else if (this.countdownTurnRemaining() !== null) {
+      const remaining = Math.max(0, (this.countdownTurnRemaining() ?? 1) - 1);
+      this.countdownTurnRemaining.set(remaining);
+      if (remaining === 0) {
+        const reason = 'Derrota: se agotó el tiempo de la maldición.';
+        this.defeatReason.set(reason);
+        this.status.set('DEFEAT');
+        this.addCombatLog(reason);
+        this.markLocalMutation();
+        return;
+      }
+    }
+
     this.zones.update((zones) =>
       zones.map((zone) => ({ ...zone, noiseTokens: 0 })),
     );
@@ -2782,9 +3321,9 @@ export class GameStateService {
     this.survivors.update((survivors) =>
       survivors.map((survivor) => ({
         ...survivor,
-        actionsLeft: survivor.maxActions,
+        actionsLeft: this.isSurvivorActionBlocked(survivor.id) ? 0 : survivor.maxActions,
         hasSearchedThisTurn: false,
-        hasEndedTurn: survivor.hp <= 0,
+        hasEndedTurn: survivor.hp <= 0 || this.isSurvivorActionBlocked(survivor.id),
         turnBonuses: createTurnBonuses(),
         stats: {
           ...survivor.stats,
@@ -2830,6 +3369,15 @@ export class GameStateService {
       notes: this.notes(),
       activeNoteModal: this.activeNoteModal(),
       pendingNoteModals: this.pendingNoteModals(),
+      activeTraps: this.activeTraps(),
+      survivorKeyItems: this.survivorKeyItems(),
+      droppedKeyItems: this.droppedKeyItems(),
+      activeStations: this.activeStations(),
+      collectedStationObjectiveZoneIds: this.collectedStationObjectiveZoneIds(),
+      bossStunnedTurns: this.bossStunnedTurns(),
+      countdownTurnRemaining: this.countdownTurnRemaining(),
+      pendingObjectiveChoice: this.pendingObjectiveChoice(),
+      pendingRemoteNoiseAmount: this.pendingRemoteNoiseAmount(),
       equipmentDeck: this.equipmentDeck(),
       discardPile: this.discardPile(),
       combatLog: this.combatLog(),
@@ -2878,6 +3426,17 @@ export class GameStateService {
     this.notes.set(structuredClone(saved.notes ?? saved.mission?.notes ?? []));
     this.activeNoteModal.set(structuredClone(saved.activeNoteModal ?? null));
     this.pendingNoteModals.set(structuredClone(saved.pendingNoteModals ?? []));
+    this.activeTraps.set(structuredClone(saved.activeTraps ?? []));
+    this.survivorKeyItems.set(structuredClone(saved.survivorKeyItems ?? {}));
+    this.droppedKeyItems.set(structuredClone(saved.droppedKeyItems ?? []));
+    this.activeStations.set(structuredClone(saved.activeStations ?? {}));
+    this.collectedStationObjectiveZoneIds.set(
+      structuredClone(saved.collectedStationObjectiveZoneIds ?? []),
+    );
+    this.bossStunnedTurns.set(saved.bossStunnedTurns ?? 0);
+    this.countdownTurnRemaining.set(saved.countdownTurnRemaining ?? null);
+    this.pendingObjectiveChoice.set(structuredClone(saved.pendingObjectiveChoice ?? null));
+    this.pendingRemoteNoiseAmount.set(saved.pendingRemoteNoiseAmount ?? null);
     this.equipmentDeck.set(saved.equipmentDeck);
     this.discardPile.set(saved.discardPile ?? []);
     this.combatLog.set(saved.combatLog);
@@ -2956,6 +3515,13 @@ export class GameStateService {
     survivors: Survivor[],
     savedReason?: string,
   ): GameStatus {
+    if (
+      status === 'DEFEAT' &&
+      savedReason === 'Derrota: se agotó el tiempo de la maldición.'
+    ) {
+      this.defeatReason.set(savedReason);
+      return 'DEFEAT';
+    }
     const fallenSurvivor = survivors.find((survivor) => survivor.hp <= 0);
     if (status === 'DEFEAT' && !fallenSurvivor) {
       this.defeatReason.set(null);
@@ -2986,6 +3552,58 @@ export class GameStateService {
 
   private tacticalColorName(color: TacticalColor): string {
     return { RED: 'rojo', BLUE: 'azul', GREEN: 'verde' }[color];
+  }
+
+  private queueRemoteNoiseTokens(amount?: number): void {
+    if (typeof amount !== 'number' || !Number.isInteger(amount) || amount <= 0) return;
+    this.pendingRemoteNoiseAmount.update((current) => (current ?? 0) + amount);
+  }
+
+  private spawnOrActivateUniqueBoss(bossId: string, bossName?: string): string {
+    const id = bossId.trim();
+    if (!id) return 'El identificador del jefe único no es válido.';
+    const displayName = bossName?.trim() || id;
+    const existing = this.zombies().find((zombie) =>
+      zombie.uniqueBossId === id && zombie.hp > 0,
+    );
+    if (existing) {
+      if (this.bossStunnedTurns() > 0) {
+        const message = `${displayName} sigue aturdido; se omite su activación extra.`;
+        this.addCombatLog(message);
+        return message;
+      }
+      this.addCombatLog(`${displayName} ya está en el tablero: obtiene una activación extra.`);
+      const handler = this.uniqueBossActivationHandler;
+      if (!handler) {
+        const message = `No se pudo ejecutar la activación inmediata de ${displayName}.`;
+        this.addCombatLog(message);
+        return message;
+      }
+      void handler(existing.id).catch((error: unknown) => {
+        const details = error instanceof Error ? error.message : 'error desconocido';
+        this.addCombatLog(`Error al activar a ${displayName}: ${details}`);
+        this.markLocalMutation();
+      });
+      return `Activación extra de ${displayName}.`;
+    }
+
+    const spawnZone = this.zones().find((zone) =>
+      zone.isSpawnZone && zone.spawnOrder === 1,
+    ) ?? this.zones().find((zone) => zone.isSpawnZone);
+    if (!spawnZone || !this.spawnMissionZombie('ABOMINATION', spawnZone.id, {
+      hp: 3,
+      uniqueBossId: id,
+      bossDisplayName: displayName,
+    })) {
+      const message = !spawnZone
+        ? `No hay una zona de aparición para invocar a ${displayName}.`
+        : `No quedan miniaturas de Abominación para invocar a ${displayName}.`;
+      this.addCombatLog(message);
+      return message;
+    }
+    const message = `${displayName} aparece en ${spawnZone.id}.`;
+    this.addCombatLog(message);
+    return message;
   }
 
   private missionMetaFrom(mission: Mission | null): MissionMeta | null {
@@ -3045,7 +3663,9 @@ export class GameStateService {
   }
 
   private evaluateAutomaticMissionNotes(sourceZoneId?: string): void {
-    const allObjectivesCollected = !this.zones().some((zone) => zone.hasObjective);
+    const allObjectivesCollected = !this.zones().some((zone) =>
+      zone.hasObjective && zone.objectiveConfig?.isFixedStation !== true,
+    );
     const unlockedColors = this.unlockedColors();
     const readyNotes = this.notes().filter((note) =>
       note.isTriggered !== true &&
@@ -3062,15 +3682,20 @@ export class GameStateService {
       candidate.id === noteId && candidate.isTriggered !== true,
     );
     if (!note) return false;
+    const effects = note.trapConfig && !note.effects.includes('TRIGGER_TRAP')
+      ? [...note.effects, 'TRIGGER_TRAP' as const]
+      : note.effects;
     this.notes.update((notes) => notes.map((candidate) =>
-      candidate.id === noteId ? { ...candidate, isTriggered: true } : candidate,
+      candidate.id === noteId ? { ...candidate, effects, isTriggered: true } : candidate,
     ));
+    this.queueRemoteNoiseTokens(note.remoteNoiseTokensToPlace);
     this.addCombatLog(`NOTA #${note.noteNumber}: ${note.title}.`);
-    const activatedEffectMessages = note.effects.map((effect) =>
+    const activatedEffectMessages = effects.map((effect) =>
       this.applyMissionNoteEffect(effect, note, sourceZoneId),
     );
     const triggeredNote: ActiveMissionNote = {
       ...note,
+      effects,
       isTriggered: true,
       activatedEffectMessages,
     };
@@ -3130,7 +3755,151 @@ export class GameStateService {
         this.addCombatLog(message);
         return message;
       }
+      case 'CLOSE_ALL_DOORS': {
+        const closedDoorEdges = new Set<string>();
+        this.zones.update((zones) => zones.map((zone) => ({
+          ...zone,
+          connections: zone.connections.map((connection) => {
+            if (!connection.hasDoor || !connection.isDoorOpen) return connection;
+            closedDoorEdges.add([zone.id, connection.targetZoneId].sort().join(':'));
+            return { ...connection, isDoorOpen: false };
+          }),
+        })));
+        const closedDoors = closedDoorEdges.size;
+        const message = `Se cierran ${closedDoors} ${closedDoors === 1 ? 'puerta' : 'puertas'} del tablero.`;
+        this.addCombatLog(message);
+        return message;
+      }
+      case 'SPAWN_GAME_MASTER': {
+        const zoneId = this.mission()?.startingZoneId ??
+          this.survivors().find((survivor) => survivor.hp > 0)?.zoneId ??
+          this.noteEffectZoneId(note, sourceZoneId);
+        if (!zoneId || !this.spawnMissionZombie('ABOMINATION', zoneId, { isGameMaster: true, hp: 3 })) {
+          const message = 'No quedan miniaturas de Abominación para invocar al Game Master.';
+          this.addCombatLog(message);
+          return message;
+        }
+        const message = `El Game Master aparece en la zona inicial ${zoneId}.`;
+        this.addCombatLog(message);
+        return message;
+      }
+      case 'WIN_ON_GAME_MASTER_KILLED':
+        return 'Derrotar al Game Master otorgará la victoria.';
+      case 'TRIGGER_TRAP':
+        return this.activateMissionTrap(note, sourceZoneId);
+      case 'START_COUNTDOWN_DIE':
+        this.countdownTurnRemaining.set(7);
+        this.addCombatLog('La cuenta atrás de la maldición comienza: quedan 7 turnos.');
+        return 'Cuenta atrás iniciada: 7 turnos.';
+      case 'SPAWN_UNIQUE_BOSS_OR_ACTIVATE': {
+        const bossId = note.spawnsUniqueBossId ?? 'killer_abomination';
+        const bossName = note.spawnsUniqueBossName ?? 'La Abominación Asesina';
+        return this.spawnOrActivateUniqueBoss(bossId, bossName);
+      }
     }
+  }
+
+  private activateMissionTrap(note: MissionNote, sourceZoneId?: string): string {
+    const config = note.trapConfig;
+    if (!config) return 'La nota no tiene una trampa configurada.';
+    const victim = this.activeSurvivor();
+    const zoneId = sourceZoneId ?? victim.zoneId;
+    const challenge: ActiveTrapChallenge = {
+      id: crypto.randomUUID(),
+      noteId: note.id,
+      title: note.title,
+      description: this.trapDescription(config),
+      zoneId,
+      victimSurvivorId: victim.id,
+      config: structuredClone(config),
+      progress: 0,
+      isSolved: false,
+    };
+
+    if (config.mechanism === 'DISCARD_OR_WOUND') {
+      const discarded: Weapon[] = [];
+      let remaining = Math.max(0, config.targetCount);
+      this.survivors.update((survivors) => survivors.map((survivor) => {
+        if (survivor.id !== victim.id) return survivor;
+        const equipped = survivor.equipped.map((item) => {
+          if (!item || remaining <= 0) return item;
+          discarded.push(item);
+          remaining -= 1;
+          return null;
+        }) as [Weapon | null, Weapon | null];
+        const backpack = survivor.backpack.map((item) => {
+          if (!item || remaining <= 0) return item;
+          discarded.push(item);
+          remaining -= 1;
+          return null;
+        });
+        return { ...survivor, equipped, backpack };
+      }));
+      this.discardPile.update((pile) => [...pile, ...discarded]);
+      challenge.progress = discarded.length;
+      challenge.isSolved = true;
+      const missingCards = Math.max(0, config.targetCount - discarded.length);
+      if (missingCards > 0) {
+        this.damageSurvivor(victim.id, missingCards, `la trampa «${note.title}»`);
+      }
+      this.addCombatLog(
+        `${victim.name} descarta ${discarded.length} cartas; recibe ${missingCards} ${missingCards === 1 ? 'herida' : 'heridas'} por las cartas que faltan.`,
+      );
+    } else if (config.mechanism === 'KILL_LINKED_FATTY') {
+      const linkedZombieId = crypto.randomUUID();
+      if (this.consumeZombieMiniature('FATTY')) {
+        const zombie: Zombie = {
+          id: linkedZombieId,
+          type: 'FATTY',
+          zoneId,
+          hp: 2,
+          linkedTrapId: challenge.id,
+        };
+        this.zombies.update((zombies) => [...zombies, zombie]);
+        challenge.linkedZombieId = linkedZombieId;
+        this.addCombatLog(`Un Gordo aparece en ${zoneId}, vinculado a la trampa.`);
+      } else {
+        challenge.isSolved = true;
+        this.addCombatLog('No quedan miniaturas de Gordo; no se puede activar la trampa.');
+      }
+    } else if (config.blocksAllActions || config.mechanism === 'ALLY_ACTIONS_RESCUE') {
+      this.survivors.update((survivors) => survivors.map((survivor) =>
+        survivor.id === victim.id
+          ? { ...survivor, actionsLeft: 0, hasEndedTurn: true }
+          : survivor,
+      ));
+      this.addCombatLog(`${victim.name} queda atrapado y no puede realizar acciones.`);
+    }
+
+    this.activeTraps.update((traps) => [...traps, challenge]);
+    this.markLocalMutation();
+    return challenge.isSolved
+      ? `Reto «${note.title}» resuelto.`
+      : `Se activa la trampa «${note.title}»: ${challenge.description}`;
+  }
+
+  private trapDescription(config: NoteTrapConfig): string {
+    const descriptions: Record<TrapMechanismType, string> = {
+      DISCARD_OR_WOUND: `Descarta hasta ${config.targetCount} cartas o recibe heridas por las que falten.`,
+      ALLY_ACTIONS_RESCUE: `Compañeros en la misma zona deben gastar ${config.targetCount} acciones para liberarte.`,
+      SELF_ROLL_LOCKS: `Abre ${config.targetCount} cerrojos con tiradas de ${config.successRollMin ?? 4}+.`,
+      ZONE_ACTIONS_RISK: `Realiza ${config.targetCount} intentos; cada tirada de 1 causa una herida.`,
+      ZONE_ROLL_KEY_RISK: `Encuentra ${config.targetCount} llaves con tiradas de ${config.successRollMin ?? 5}+.`,
+      KILL_LINKED_FATTY: 'Elimina al Gordo vinculado para resolver la trampa.',
+    };
+    return descriptions[config.mechanism];
+  }
+
+  private trapActionLabel(mechanism: TrapMechanismType): string {
+    const labels: Record<TrapMechanismType, string> = {
+      DISCARD_OR_WOUND: 'Resolver descarte',
+      ALLY_ACTIONS_RESCUE: 'liberar compañero',
+      SELF_ROLL_LOCKS: 'forzar cerrojo',
+      ZONE_ACTIONS_RISK: 'cruzar la trampa',
+      ZONE_ROLL_KEY_RISK: 'buscar llave',
+      KILL_LINKED_FATTY: 'eliminar al Gordo vinculado',
+    };
+    return labels[mechanism];
   }
 
   private noteEffectZoneId(note: MissionNote, sourceZoneId?: string): string | null {
@@ -3144,7 +3913,11 @@ export class GameStateService {
     ].find((zoneId) => zoneId && zones.some((zone) => zone.id === zoneId)) ?? null;
   }
 
-  private spawnMissionZombie(type: ZombieType, zoneId: string): boolean {
+  private spawnMissionZombie(
+    type: ZombieType,
+    zoneId: string,
+    overrides: Partial<Zombie> = {},
+  ): boolean {
     if (!this.consumeZombieMiniature(type)) return false;
     this.zombies.update((zombies) => [
       ...zombies,
@@ -3153,8 +3926,10 @@ export class GameStateService {
         type,
         zoneId,
         hp: type === 'FATTY' ? 2 : type === 'ABOMINATION' ? 3 : 1,
+        ...overrides,
       },
     ]);
+    this.evaluateStationZombieTriggers(zoneId);
     return true;
   }
 
@@ -3167,6 +3942,7 @@ export class GameStateService {
       notes: this.notes(),
       activeNoteModal: this.activeNoteModal(),
       pendingNoteModals: this.pendingNoteModals(),
+      activeTraps: this.activeTraps(),
       equipmentDeck: this.equipmentDeck(),
       discardPile: this.discardPile(),
       combatLog: this.combatLog().map((entry) => entry.message),
@@ -3184,6 +3960,14 @@ export class GameStateService {
       pendingFoundChoices: this.pendingFoundChoices(),
       boardBackgroundImage: this.mission()?.boardBackgroundImage,
       vehicles: this.vehicles(),
+      survivorKeyItems: this.survivorKeyItems(),
+      droppedKeyItems: this.droppedKeyItems(),
+      activeStations: this.activeStations(),
+      collectedStationObjectiveZoneIds: this.collectedStationObjectiveZoneIds(),
+      bossStunnedTurns: this.bossStunnedTurns(),
+      countdownTurnRemaining: this.countdownTurnRemaining(),
+      pendingObjectiveChoice: this.pendingObjectiveChoice(),
+      pendingRemoteNoiseAmount: this.pendingRemoteNoiseAmount(),
     });
     this.actionHistory.update((history) => [...history, snapshot]);
     this.markLocalMutation();
@@ -3206,6 +3990,15 @@ export class GameStateService {
     this.notes.set([]);
     this.activeNoteModal.set(null);
     this.pendingNoteModals.set([]);
+    this.activeTraps.set([]);
+    this.survivorKeyItems.set({});
+    this.droppedKeyItems.set([]);
+    this.activeStations.set({});
+    this.collectedStationObjectiveZoneIds.set([]);
+    this.bossStunnedTurns.set(0);
+    this.countdownTurnRemaining.set(null);
+    this.pendingObjectiveChoice.set(null);
+    this.pendingRemoteNoiseAmount.set(null);
     this.mission.set(null);
     this.missionMeta.set(null);
     this.zombieStock.set({
@@ -3246,6 +4039,7 @@ export class GameStateService {
       survivorId !== this.activeSurvivorId() ||
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING' ||
+      this.pendingRemoteNoiseAmount() !== null ||
       this.survivorNeedingLevelUp() ||
       this.hasPendingInventoryReorganization() ||
       this.targetingMode() ||
@@ -3265,6 +4059,7 @@ export class GameStateService {
     this.turnOrder.set(order);
     if (this.activateNextPendingSurvivor() !== null) return;
     this.activeSurvivorId.set(survivorId);
+    this.evaluateVictory();
     this.markLocalMutation();
   }
 
@@ -3272,6 +4067,7 @@ export class GameStateService {
     if (
       this.phase() !== 'PLAYERS' ||
       this.status() !== 'PLAYING' ||
+      this.pendingRemoteNoiseAmount() !== null ||
       this.survivorNeedingLevelUp() ||
       this.hasPendingInventoryReorganization() ||
       this.targetingMode() ||
@@ -3324,6 +4120,15 @@ export class GameStateService {
         notes?: MissionNote[];
         activeNoteModal?: ActiveMissionNote | null;
         pendingNoteModals?: ActiveMissionNote[];
+        activeTraps?: ActiveTrapChallenge[];
+        survivorKeyItems?: Record<string, string[]>;
+        droppedKeyItems?: DroppedKeyItem[];
+        activeStations?: Record<string, boolean>;
+        collectedStationObjectiveZoneIds?: string[];
+        bossStunnedTurns?: number;
+        countdownTurnRemaining?: number | null;
+        pendingObjectiveChoice?: PendingObjectiveChoice | null;
+        pendingRemoteNoiseAmount?: number | null;
         zombieStock: Record<ZombieType, number>;
         zones: Zone[];
         survivors: Survivor[];
@@ -3351,6 +4156,17 @@ export class GameStateService {
       this.notes.set(structuredClone(saved.notes ?? saved.mission?.notes ?? []));
       this.activeNoteModal.set(structuredClone(saved.activeNoteModal ?? null));
       this.pendingNoteModals.set(structuredClone(saved.pendingNoteModals ?? []));
+      this.activeTraps.set(structuredClone(saved.activeTraps ?? []));
+      this.survivorKeyItems.set(structuredClone(saved.survivorKeyItems ?? {}));
+      this.droppedKeyItems.set(structuredClone(saved.droppedKeyItems ?? []));
+      this.activeStations.set(structuredClone(saved.activeStations ?? {}));
+      this.collectedStationObjectiveZoneIds.set(
+        structuredClone(saved.collectedStationObjectiveZoneIds ?? []),
+      );
+      this.bossStunnedTurns.set(saved.bossStunnedTurns ?? 0);
+      this.countdownTurnRemaining.set(saved.countdownTurnRemaining ?? null);
+      this.pendingObjectiveChoice.set(structuredClone(saved.pendingObjectiveChoice ?? null));
+      this.pendingRemoteNoiseAmount.set(saved.pendingRemoteNoiseAmount ?? null);
       this.zombieStock.set(saved.zombieStock);
       const restoredZones = this.missionGenerator.hydrateMapMarkers(saved.zones);
       const playableZoneIds = new Set(

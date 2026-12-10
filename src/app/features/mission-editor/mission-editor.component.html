@@ -112,7 +112,20 @@
         </button>
       }
       <button type="button" class="random-button" (click)="generateBase()">Generar base aleatoria</button>
-      <button type="button" class="template-button" (click)="clearMapForTracing()">Limpiar / Plantilla de Calco</button>
+      <select class="map-template-select" aria-label="Plantillas de mapa"
+        (change)="applyMapTemplate($event)">
+        <option value="">Cargar plantilla de mapa...</option>
+        <optgroup label="Cuadrículas limpias">
+          @for (template of cleanMapTemplates; track template.id) {
+            <option [value]="template.id">{{ template.label }}</option>
+          }
+        </optgroup>
+        <optgroup label="Escenarios completos">
+          @for (preset of scenarioPresets; track preset.id) {
+            <option [value]="preset.id">{{ preset.label }}</option>
+          }
+        </optgroup>
+      </select>
     </div>
     <div class="tactical-color-controls" aria-label="Configuración de colores tácticos">
       <label>Puertas
@@ -139,7 +152,16 @@
     </div>
     @if (objectiveZones().length > 0) {
       <section class="objective-config" aria-label="Configuración narrativa de objetivos">
-        <h3>Objetivos narrativos</h3>
+        <div class="quick-template-header">
+          <h3>Objetivos narrativos</h3>
+          <select aria-label="Aplicar plantilla rápida al objetivo seleccionado"
+            (change)="applyObjectivePreset($event)">
+            <option value="">⚡ Aplicar plantilla rápida...</option>
+            @for (preset of objectivePresets; track preset.id) {
+              <option [value]="preset.id">{{ preset.label }}</option>
+            }
+          </select>
+        </div>
         <label>Objetivo a editar
           <select [value]="selectedObjectiveZone()?.id ?? ''" (change)="selectObjective($event)">
             @for (zone of objectiveZones(); track zone.id) {
@@ -149,6 +171,9 @@
         </label>
         <label>Nombre
           <input maxlength="64" [value]="selectedObjectiveConfig()?.label ?? ''" (input)="updateObjectiveLabel($event)" />
+        </label>
+        <label>Icono (máx. 8 caracteres)
+          <input maxlength="8" [value]="selectedObjectiveConfig()?.icon ?? ''" (input)="updateObjectiveIcon($event)" />
         </label>
         <label>XP otorgada
           <input type="number" min="0" max="25" step="1"
@@ -177,6 +202,63 @@
             (change)="updateObjectiveNoise($event)" />
           Emite ruido cada turno mientras siga sin recoger
         </label>
+        <label>Fichas de ruido remoto al recoger (1–50)
+          <input type="number" min="1" max="50"
+            [value]="selectedObjectiveConfig()?.remoteNoiseTokensToPlace ?? ''"
+            (change)="updateObjectiveRemoteNoise($event)" />
+        </label>
+        <label>ID del jefe único al recoger
+          <input maxlength="80" [value]="selectedObjectiveConfig()?.spawnsUniqueBossId ?? ''"
+            (input)="updateObjectiveUniqueBoss('spawnsUniqueBossId', $event)" />
+        </label>
+        <label>Nombre del jefe único
+          <input maxlength="80" [value]="selectedObjectiveConfig()?.spawnsUniqueBossName ?? ''"
+            (input)="updateObjectiveUniqueBoss('spawnsUniqueBossName', $event)" />
+        </label>
+        <label>Identificador del objeto clave
+          <input maxlength="80" [value]="selectedObjectiveConfig()?.grantsKeyItemId ?? ''"
+            (input)="updateObjectiveKeyItem('grantsKeyItemId', $event)" />
+        </label>
+        <label>Nombre del objeto clave
+          <input maxlength="80" [value]="selectedObjectiveConfig()?.grantsKeyItemName ?? ''"
+            (input)="updateObjectiveKeyItem('grantsKeyItemName', $event)" />
+        </label>
+        <label class="checkbox-control">
+          <input type="checkbox" [checked]="selectedObjectiveConfig()?.isFixedStation ?? false"
+            (change)="updateObjectiveStation($event)" />
+          Estación fija (permanece en el mapa tras recogerla)
+        </label>
+        @if (selectedObjectiveConfig()?.isFixedStation) {
+          <label>Objeto clave necesario para activar
+            <input maxlength="80" [value]="selectedObjectiveConfig()?.requiredKeyItemIdToActivate ?? ''"
+              (input)="updateObjectiveKeyItem('requiredKeyItemIdToActivate', $event)" />
+          </label>
+          <label>Número de nota que se dispara con zombis
+            <input type="number" min="1" [value]="selectedObjectiveConfig()?.triggersNoteNumberOnZombie ?? ''"
+              (change)="updateObjectiveStationNote($event)" />
+          </label>
+        }
+        <label class="checkbox-control">
+          <input type="checkbox" [checked]="!!selectedObjectiveConfig()?.choices"
+            (change)="updateObjectiveChoices($event)" />
+          Ofrecer elección A/B al recoger
+        </label>
+        @if (selectedObjectiveConfig()?.choices; as choices) {
+          @for (choice of choices; track $index) {
+            <label>Opción {{ $index === 0 ? 'A' : 'B' }}
+              <input maxlength="80" [value]="choice.label"
+                (input)="updateObjectiveChoice($index === 0 ? 0 : 1, 'label', $event)" />
+            </label>
+            <label>Efecto de la opción {{ $index === 0 ? 'A' : 'B' }}
+              <select [value]="choice.actionType"
+                (change)="updateObjectiveChoice($index === 0 ? 0 : 1, 'actionType', $event)">
+                <option value="KEEP_KEY_ITEM">Conservar el objeto clave</option>
+                <option value="STUN_BOSS_3_TURNS">Aturdir al jefe 3 turnos</option>
+                <option value="UNLOCK_EXIT">Desbloquear la salida</option>
+              </select>
+            </label>
+          }
+        }
       </section>
     }
     <section class="victory-rules" aria-label="Notas de escenario">
@@ -184,7 +266,16 @@
       <button type="button" class="quiet-button" (click)="addNote()">Añadir Nota</button>
       @for (note of mission.notes; track note.id) {
         <article class="objective-config">
-          <h4>NOTA #{{ note.noteNumber }}</h4>
+          <div class="quick-template-header">
+            <h4>NOTA #{{ note.noteNumber }}</h4>
+            <select [attr.aria-label]="'Aplicar plantilla rápida a la nota ' + note.noteNumber"
+              (change)="applyNotePreset(note.id, $event)">
+              <option value="">⚡ Aplicar plantilla rápida...</option>
+              @for (preset of notePresets; track preset.id) {
+                <option [value]="preset.id">{{ preset.label }}</option>
+              }
+            </select>
+          </div>
           <label>Título
             <input maxlength="64" [value]="note.title" (input)="updateNoteText(note.id, 'title', $event)" />
           </label>
@@ -220,11 +311,16 @@
               </div>
             }
           </div>
+          <label>Fichas de ruido remoto al leer (1–50)
+            <input type="number" min="1" max="50" [value]="note.remoteNoiseTokensToPlace ?? ''"
+              (change)="updateNoteRemoteNoise(note.id, $event)" />
+          </label>
           <label>Disparador
             <select [value]="note.triggerType" (change)="updateNoteTrigger(note.id, $event)">
               <option value="ON_ZONE_INTERACT">Al leer en la casilla</option>
               <option value="ON_ALL_OBJECTIVES_COLLECTED">Al recoger todos los objetivos</option>
               <option value="ON_COLOR_UNLOCKED">Al desbloquear un color</option>
+              <option value="ON_STATION_WITH_ZOMBIE">Al haber un zombi en una estación activa</option>
             </select>
           </label>
           @if (note.triggerType === 'ON_ZONE_INTERACT') {
@@ -253,6 +349,60 @@
               </label>
             }
           </fieldset>
+          @if (note.effects.includes('SPAWN_UNIQUE_BOSS_OR_ACTIVATE')) {
+            <label>ID del jefe único
+              <input maxlength="80" [value]="note.spawnsUniqueBossId ?? 'killer_abomination'"
+                (input)="updateNoteUniqueBoss(note.id, 'spawnsUniqueBossId', $event)" />
+            </label>
+            <label>Nombre del jefe único
+              <input maxlength="80" [value]="note.spawnsUniqueBossName ?? 'La Abominación Asesina'"
+                (input)="updateNoteUniqueBoss(note.id, 'spawnsUniqueBossName', $event)" />
+            </label>
+          }
+          <section class="trap-config" aria-label="Configuración de trampa">
+            <h5>Trampa interactiva</h5>
+            <div class="trap-templates">
+              @for (template of trapTemplates; track template) {
+                <button type="button" class="quiet-button"
+                  (click)="setTrapTemplate(note.id, template)">#{{ template < 10 ? '0' + template : template }}</button>
+              }
+            </div>
+            @if (note.trapConfig; as trap) {
+              <label>Mecánica
+                <select [value]="trap.mechanism" (change)="updateTrapMechanism(note.id, $event)">
+                  @for (mechanism of trapMechanisms; track mechanism) {
+                    <option [value]="mechanism">{{ trapMechanismLabel(mechanism) }}</option>
+                  }
+                </select>
+              </label>
+              <label>Objetivo (cantidad)
+                <input type="number" min="1" max="20" [value]="trap.targetCount"
+                  (change)="updateTrapNumber(note.id, 'targetCount', $event)" />
+              </label>
+              @if (trap.mechanism === 'SELF_ROLL_LOCKS' ||
+                   trap.mechanism === 'ZONE_ACTIONS_RISK' ||
+                   trap.mechanism === 'ZONE_ROLL_KEY_RISK') {
+                <label>Éxito mínimo (1d6)
+                  <input type="number" min="2" max="6" [value]="trap.successRollMin ?? 4"
+                    (change)="updateTrapNumber(note.id, 'successRollMin', $event)" />
+                </label>
+              }
+              @if (trap.mechanism === 'ZONE_ACTIONS_RISK' || trap.mechanism === 'ZONE_ROLL_KEY_RISK') {
+                <label class="checkbox-control">
+                  <input type="checkbox" [checked]="trap.woundOnRollOne === true"
+                    (change)="updateTrapRisk(note.id, $event)" />
+                  Recibir 1 herida si sale 1
+                </label>
+              }
+              <button type="button" class="delete-button" (click)="removeTrapConfig(note.id)">
+                Quitar trampa
+              </button>
+            } @else {
+              <button type="button" class="quiet-button" (click)="setTrapTemplate(note.id, 1)">
+                Añadir trampa
+              </button>
+            }
+          </section>
           <button type="button" class="delete-button" (click)="removeNote(note.id)">Eliminar Nota</button>
         </article>
       }
@@ -278,6 +428,16 @@
         <input type="checkbox" [checked]="mission.victoryRules?.requireAllSurvivorsAtExit ?? true"
           (change)="updateVictoryRule($event, 'requireAllSurvivorsAtExit')" />
         Exigir que todos los supervivientes vivos lleguen a Salida (EXIT)
+      </label>
+      <label class="checkbox-control">
+        <input type="checkbox" [checked]="mission.victoryRules?.allowPartialExitVictory ?? false"
+          (change)="updateVictoryRule($event, 'allowPartialExitVictory')" />
+        Permitir victoria parcial al terminar la fase de jugadores
+      </label>
+      <label class="checkbox-control">
+        <input type="checkbox" [checked]="mission.victoryRules?.evaluateExitAtEndOfPlayerPhase ?? false"
+          (change)="updateVictoryRule($event, 'evaluateExitAtEndOfPlayerPhase')" />
+        Evaluar la salida al finalizar la fase de jugadores
       </label>
       <label class="checkbox-control">
         <input type="checkbox" [checked]="mission.victoryRules?.randomizeBlueAndGreenObjectives ?? false"

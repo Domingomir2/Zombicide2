@@ -177,6 +177,8 @@
 }
 
 .lobby-field select {
+  width: 100%;
+  max-width: 100%;
   min-height: 42px;
   padding: 0 12px;
   border: 1px solid #3b433d;
@@ -185,6 +187,7 @@
   background: #111512;
   color: #e4e9e1;
   font: 500 11px 'IBM Plex Mono', monospace;
+  text-overflow: ellipsis;
 }
 
 .lobby-field select:focus {
