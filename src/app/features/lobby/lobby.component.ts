@@ -38,12 +38,21 @@ export class LobbyComponent implements OnInit {
   private readonly missionService = inject(MissionService);
   protected readonly missions = this.missionService.missionCatalog;
   protected readonly missionCatalogTab = signal<'OFFICIAL' | 'CUSTOM'>('OFFICIAL');
-  protected readonly officialMissions = computed(
-    () => this.missions().filter((mission) => mission.isPredefined === true),
-  );
-  protected readonly customMissions = computed(
-    () => this.missions().filter((mission) => mission.isPredefined === false),
-  );
+  protected readonly missionSearchQuery = signal('');
+  protected readonly officialMissions = computed(() => {
+    const query = this.normalizeMissionSearch(this.missionSearchQuery());
+    return this.missions().filter((mission) =>
+      mission.isPredefined === true &&
+      (!query || this.normalizeMissionSearch(`${mission.name} ${mission.description}`).includes(query)),
+    );
+  });
+  protected readonly customMissions = computed(() => {
+    const query = this.normalizeMissionSearch(this.missionSearchQuery());
+    return this.missions().filter((mission) =>
+      mission.isPredefined === false &&
+      (!query || this.normalizeMissionSearch(`${mission.name} ${mission.description}`).includes(query)),
+    );
+  });
   protected readonly playerName = signal('');
   private readonly playerNameEdited = signal(false);
   protected readonly showMissionEditor = signal(false);
@@ -178,6 +187,14 @@ export class LobbyComponent implements OnInit {
   protected showMissionDetails(mission: MissionDefinition): void {
     this.selectCatalogMission(mission);
     this.missionBriefingOpen.set(true);
+  }
+
+  protected updateMissionSearch(event: Event): void {
+    this.missionSearchQuery.set((event.target as HTMLInputElement).value);
+  }
+
+  protected clearMissionSearch(): void {
+    this.missionSearchQuery.set('');
   }
 
   protected closeMissionEditor(): void {
@@ -544,6 +561,12 @@ export class LobbyComponent implements OnInit {
 
   private messageFor(error: unknown): string {
     return error instanceof Error ? error.message : 'No se pudo completar la operación de sala.';
+  }
+
+  private normalizeMissionSearch(value: string): string {
+    return value.trim().toLocaleLowerCase('es-ES')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
   }
 
   private selectedMission(): MissionDefinition {

@@ -142,6 +142,18 @@
             <button type="button" class="mission-create" [disabled]="busy()" (click)="createMission()">Nueva Misión</button>
           }
         </div>
+        <div class="mission-search">
+          <input
+            type="search"
+            aria-label="Buscar operación por nombre"
+            placeholder="Buscar operación por nombre..."
+            [value]="missionSearchQuery()"
+            (input)="updateMissionSearch($event)"
+          />
+          @if (missionSearchQuery()) {
+            <button type="button" aria-label="Limpiar búsqueda" (click)="clearMissionSearch()">✕</button>
+          }
+        </div>
         <div class="mission-catalog-tabs" role="tablist" aria-label="Tipo de misión">
           <button
             type="button"
@@ -200,7 +212,13 @@
             </article>
           } @empty {
             <p class="mission-catalog-empty">
-              {{ missionCatalogTab() === 'OFFICIAL' ? 'No hay misiones oficiales disponibles.' : 'Todavía no tienes misiones personalizadas.' }}
+              {{
+                missionSearchQuery().trim()
+                  ? 'No se encontraron misiones con ese nombre'
+                  : missionCatalogTab() === 'OFFICIAL'
+                    ? 'No hay misiones oficiales disponibles.'
+                    : 'Todavía no tienes misiones personalizadas.'
+              }}
             </p>
           }
         </div>
