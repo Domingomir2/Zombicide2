@@ -259,6 +259,18 @@
             [disabled]="busy() || !isAuthenticated() || !sync.isConfigured() || !playerName().trim() || roomCodeInput().length !== 6"
             (click)="joinRoom()"
           >Unirse con Código</button>
+          @if (isAuthenticated() && sync.isConfigured()) {
+            @defer (on idle) {
+              <app-lobby-open-games
+                [playerName]="playerName()"
+                [busy]="busy()"
+                (joinRequested)="joinGame($event)"
+                (loadError)="handleOpenGamesError($event)"
+              />
+            } @placeholder {
+              <p class="open-games-loading" role="status">Cargando partidas disponibles…</p>
+            }
+          }
         </div>
       </div>
 

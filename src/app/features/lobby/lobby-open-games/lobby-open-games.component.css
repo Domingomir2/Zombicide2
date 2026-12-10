@@ -1,0 +1,99 @@
+.open-games-panel {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid #343d34;
+  background: #121713;
+}
+
+.open-games-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.open-games-heading h3 {
+  margin: 0;
+  color: #a2ad96;
+  font: 9px 'IBM Plex Mono', monospace;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.open-games-refresh,
+.open-game-join {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid #687365;
+  background: #202620;
+  color: #d8ddd7;
+  font: 8px 'IBM Plex Mono', monospace;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.open-games-refresh:disabled,
+.open-game-join:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.open-games-list {
+  display: grid;
+  max-height: 190px;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.open-game {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px;
+  border: 1px solid #303830;
+}
+
+.open-game-details {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  color: #89948a;
+  font-size: 9px;
+}
+
+.open-game-details strong {
+  overflow: hidden;
+  color: #d8ddd7;
+  font: 700 12px 'Barlow Condensed', sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-game-join {
+  flex: 0 0 auto;
+  border-color: #d5ef63;
+  color: #d5ef63;
+}
+
+.open-games-empty {
+  margin: 0;
+  color: #89948a;
+  font-size: 10px;
+}
+
+@media (max-width: 560px) {
+  .open-games-heading {
+    align-items: flex-start;
+  }
+
+  .open-games-heading h3 {
+    line-height: 1.5;
+  }
+}

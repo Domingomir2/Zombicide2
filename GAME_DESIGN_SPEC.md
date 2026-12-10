@@ -626,6 +626,27 @@ Estructura recomendada dentro de `src/app/`:
       grant execute on function public.delete_finished_game(uuid) to authenticated;
 
      ```
+  * **Explorador de Salas Públicas con Plazas Libres (`list_open_games`):**
+  * Para que cualquier usuario autenticado pueda descubrir partidas activas que aún tengan supervivientes sin reclamar sin relajar el RLS de `public.games`, se expone la RPC `list_open_games()` (`SECURITY DEFINER`), que devuelve exclusivamente salas activas (`currentPhase` en `'PLAYER_PHASE'` o `'ZOMBIE_PHASE'`) donde el número de supervivientes reclamados sea menor que el total de supervivientes de la misión:
+  ```sql
+  create or replace function public.list_open_games()
+  returns table (
+    game_id uuid,
+    room_code text,
+    mission_name text,
+    turn_number int,
+    total_survivors int,
+    claimed_survivors int,
+    available_slots int,
+    host_name text,
+    updated_at timestamptz
+  )
+  language plpgsql security definer set search_path = public as \[ begin if auth.uid() is null then raise exception 'not_authenticated'; end if;      return query select g.id as game_id, g.room_code, coalesce(g.state -> 'missionMeta' ->> 'name', 'Misión Táctica') as mission_name, coalesce((g.state ->> 'turnNumber')::int, 1) as turn_number, jsonb_array_length(coalesce(g.state -> 'survivors', '[]'::jsonb)) as total_survivors, coalesce(( select sum(coalesce(array_length(gp.controlled_survivor_ids, 1), 0))::int from public.game_players gp where gp.game_id = g.id ), 0) as claimed_survivors, ( jsonb_array_length(coalesce(g.state -> 'survivors', '[]'::jsonb)) - coalesce(( select sum(coalesce(array_length(gp.controlled_survivor_ids, 1), 0))::int from public.game_players gp where gp.game_id = g.id ), 0) )::int as available_slots, coalesce(( select gp.player_name from public.game_players gp where gp.game_id = g.id and gp.user_id = g.created_by limit 1 ), 'Anfitrión') as host_name, g.updated_at from public.games g where coalesce(g.state ->> 'currentPhase', 'PLAYER_PHASE') in ('PLAYER_PHASE', 'ZOMBIE_PHASE') and ( jsonb_array_length(coalesce(g.state -> 'survivors', '[]'::jsonb)) - coalesce(( select sum(coalesce(array_length(gp.controlled_survivor_ids, 1), 0))::int from public.game_players gp where gp.game_id = g.id ), 0) ) > 0 order by g.updated_at desc limit 20; end; \];
+
+  revoke all on function public.list_open_games() from public;
+  grant execute on function public.list_open_games() to authenticated;
+  ```
+
 
 
 ---
@@ -659,6 +680,18 @@ export interface Weapon {
   xpOnConsume?: number;           // +3 XP para Agua / Comida / Arroz
   ammoType?: AmmoType;            // Para sinergia con Munición Abundante / Cartuchos
   utilityEffect?: 'EXTRA_SEARCH_CARD' | 'REROLL_BULLETS' | 'REROLL_SHELLS' | 'COMBINE_GASOLINE' | 'COMBINE_BOTTLE';
+}
+
+export interface OpenGameSummary {
+  game_id: string;
+  room_code: string;
+  mission_name: string;
+  turn_number: number;
+  total_survivors: number;
+  claimed_survivors: number;
+  available_slots: number;
+  host_name: string;
+  updated_at: string;
 }
 
 export type SkillId =
@@ -1169,7 +1202,9 @@ export interface SupabaseGameRow {
         * Habilitar **Subir al Coche**, **Bajar del Coche** y **Cambiar a Conductor** (`1 acción`).
         * Habilitar **Conducir (1–2 zonas)** para el conductor (`1 acción`), moviendo el coche + ocupantes por calles conectadas, resolviendo tiradas de atropello (`4+` elimina zombis excepto Abominación y suma XP al conductor; `4+` hiere supervivientes a pie en la ruta) y generando `+1 ficha de ruido`.
         * En `AiDirectorService`, ignorar a los supervivientes que estén montados dentro de un coche al asignar heridas de zombis (aunque siguen contando como `+1` de ruido para atraer zombis).
-
+  20. **Lista de Partidas Activas con Plazas Libres (`list_open_games` & `LobbyComponent`):**
+      * **Servicio (`SupabaseSyncService`):** Implementar `fetchOpenGames()` invocando `supabase.rpc('list_open_games')` y guardando los resultados en un Signal `openGames = signal<OpenGameSummary[]>([])`.
+      * **UI en `LobbyComponent`:** En la sección **"Unirse a Sala"** del Lobby (junto al input manual de código de 6 caracteres), mostrar un panel desplegable/lista **"Partidas Abiertas (Plazas Libres)"** con botón de **"Actualizar"**. Cada fila mostrará el código de sala (`room_code`), nombre de la misión, anfitrión, turno actual y plazas disponibles (`available_slots / total_survivors`), con un botón **"Unirse"** que invoque directamente `joinGame(room.room_code)` usando el nombre del jugador local.
 
 
 ---

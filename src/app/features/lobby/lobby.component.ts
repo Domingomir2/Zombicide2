@@ -12,6 +12,7 @@ import {
   type MissionBriefingData,
 } from '../hud/mission-briefing-modal/mission-briefing-modal.component';
 import { LobbyLeaderboardComponent } from './lobby-leaderboard/lobby-leaderboard.component';
+import { LobbyOpenGamesComponent } from './lobby-open-games/lobby-open-games.component';
 import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor-card.component';
 
 @Component({
@@ -19,6 +20,7 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
   standalone: true,
   imports: [
     LobbyLeaderboardComponent,
+    LobbyOpenGamesComponent,
     LobbySurvivorCardComponent,
     MissionEditorComponent,
     MissionBriefingModalComponent,
@@ -234,6 +236,7 @@ export class LobbyComponent implements OnInit {
     try {
       await this.sync.auth.signOut();
       this.isAuthenticated.set(false);
+      this.sync.openGames.set([]);
       await this.refreshMissions();
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -443,6 +446,11 @@ export class LobbyComponent implements OnInit {
   }
 
   protected async joinRoom(): Promise<void> {
+    await this.joinGame(this.roomCodeInput());
+  }
+
+  protected async joinGame(roomCode: string): Promise<void> {
+    if (this.busy()) return;
     this.errorMessage.set('');
     const name = this.normalizedPlayerName();
     if (!name) return;
@@ -450,12 +458,16 @@ export class LobbyComponent implements OnInit {
     this.busy.set(true);
     this.survivorProgressChoices.set({});
     try {
-      await this.sync.joinRoom(this.roomCodeInput(), name);
+      await this.sync.joinGame(roomCode, name);
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected handleOpenGamesError(error: unknown): void {
+    this.errorMessage.set(this.messageFor(error));
   }
 
   protected async enterGame(): Promise<void> {

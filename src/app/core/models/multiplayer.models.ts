@@ -61,6 +61,18 @@ export type UserMissionWrite = Omit<
   'id' | 'created_at' | 'updated_at'
 >;
 
+export interface OpenGameSummary {
+  game_id: string;
+  room_code: string;
+  mission_name: string;
+  turn_number: number;
+  total_survivors: number;
+  claimed_survivors: number;
+  available_slots: number;
+  host_name: string;
+  updated_at: string;
+}
+
 export interface PlayerAssignment {
   playerId: string;
   playerName: string;

@@ -1,0 +1,36 @@
+<section class="open-games-panel" aria-labelledby="open-games-heading">
+  <div class="open-games-heading">
+    <h3 id="open-games-heading">Partidas Activas con Plazas Libres</h3>
+    <button
+      type="button"
+      class="open-games-refresh"
+      [disabled]="loading() || !sync.isConfigured()"
+      (click)="refresh()"
+    >{{ loading() ? 'Actualizando…' : 'Actualizar' }}</button>
+  </div>
+  @if (loading()) {
+    <p class="open-games-empty" role="status">Cargando partidas disponibles…</p>
+  } @else if (loadFailed()) {
+    <p class="open-games-empty" role="alert">No se pudieron cargar las partidas. Pulsa «Actualizar» para volver a intentarlo.</p>
+  } @else if (sync.openGames().length === 0) {
+    <p class="open-games-empty">No hay partidas con plazas libres.</p>
+  } @else {
+    <ul class="open-games-list">
+      @for (room of sync.openGames(); track room.game_id) {
+        <li class="open-game">
+          <div class="open-game-details">
+            <strong>{{ room.mission_name }}</strong>
+            <span>Código: {{ room.room_code }} · Anfitrión: {{ room.host_name }}</span>
+            <span>Turno {{ room.turn_number }} · {{ room.available_slots }}/{{ room.total_survivors }} libres</span>
+          </div>
+          <button
+            type="button"
+            class="open-game-join"
+            [disabled]="busy() || !playerName().trim() || !sync.isConfigured()"
+            (click)="joinRequested.emit(room.room_code)"
+          >{{ busy() ? 'Entrando…' : 'Entrar' }}</button>
+        </li>
+      }
+    </ul>
+  }
+</section>
