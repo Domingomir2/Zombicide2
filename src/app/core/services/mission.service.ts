@@ -157,34 +157,111 @@ const PREDEFINED_MISSIONS: MissionDefinition[] = [
 export class MissionService {
   private readonly sync = inject(SupabaseSyncService);
   private readonly generator = inject(MissionGeneratorService);
-
-  readonly predefinedMissions = structuredClone(PREDEFINED_MISSIONS);
+  private officialMissions: MissionDefinition[] | null = null;
   readonly missionCatalog = signal<MissionDefinition[]>(structuredClone(PREDEFINED_MISSIONS));
 
   async loadMissions(): Promise<MissionDefinition[]> {
+    const officialMissions = await this.getOfficialMissions();
     const identity = await this.sync.initializeAuth();
     const userId = identity.userId;
     if (!userId) {
       const missions = [
-        ...structuredClone(PREDEFINED_MISSIONS),
+        ...structuredClone(officialMissions),
         ...this.readLocalMissions('local'),
       ];
       this.missionCatalog.set(structuredClone(missions));
       return missions;
     }
 
-    let rows = await this.sync.loadUserMissions();
-    if (rows.length === 0) {
-      const email = identity.email;
-      if (!email) throw new Error('La cuenta no tiene un email para inicializar sus misiones.');
-      await this.sync.seedUserMissions(PREDEFINED_MISSIONS.map((mission) =>
-        this.toWriteRow(mission, userId, email),
-      ));
-      rows = await this.sync.loadUserMissions();
-    }
-    const missions = rows.map((row) => this.fromRow(row));
-    this.missionCatalog.set(structuredClone(missions));
+    const { missions } = await this.syncOfficialMissionsForUser(
+      officialMissions,
+      userId,
+      identity.email,
+      false,
+    );
     return missions;
+  }
+
+  async loadPredefinedMissions(): Promise<MissionDefinition[]> {
+    return structuredClone(await this.getOfficialMissions());
+  }
+
+  async syncOfficialMissions(overwriteExisting = false): Promise<number> {
+    const officialMissions = await this.getOfficialMissions();
+    const identity = await this.sync.initializeAuth();
+    if (!identity.userId) {
+      throw new Error('Inicia sesión para sincronizar las misiones oficiales.');
+    }
+    const { synchronizedCount } = await this.syncOfficialMissionsForUser(
+      officialMissions,
+      identity.userId,
+      identity.email,
+      overwriteExisting,
+    );
+    return synchronizedCount;
+  }
+
+  private async syncOfficialMissionsForUser(
+    officialMissions: MissionDefinition[],
+    userId: string,
+    email: string | null,
+    overwriteExisting: boolean,
+  ): Promise<{ synchronizedCount: number; missions: MissionDefinition[] }> {
+    const existingRows = await this.sync.loadUserMissions();
+    const existingByKey = new Map(existingRows.map((row) => [row.mission_key, row]));
+    const missingMissions = officialMissions.filter(
+      (mission) => !existingByKey.has(mission.missionKey),
+    );
+    const officialUpdates = overwriteExisting
+      ? officialMissions.flatMap((mission) => {
+          const existing = existingByKey.get(mission.missionKey);
+          return existing?.is_predefined
+            ? [this.toWriteRow(mission, userId, existing.owner_email)]
+            : [];
+        })
+      : [];
+
+    let synchronizedCount = 0;
+    if (missingMissions.length > 0) {
+      const ownerEmail = email ?? existingRows[0]?.owner_email;
+      if (!ownerEmail) {
+        throw new Error('La cuenta no tiene un email para sincronizar las misiones oficiales nuevas.');
+      }
+      synchronizedCount += await this.sync.upsertUserMissions(
+        missingMissions.map((mission) => this.toWriteRow(mission, userId, ownerEmail)),
+      );
+    }
+    if (officialUpdates.length > 0) {
+      synchronizedCount += await this.sync.upsertUserMissions(officialUpdates, true);
+    }
+
+    const missions = (await this.sync.loadUserMissions()).map((row) => this.fromRow(row));
+    this.missionCatalog.set(structuredClone(missions));
+    return { synchronizedCount, missions };
+  }
+
+  private async getOfficialMissions(): Promise<MissionDefinition[]> {
+    if (!this.officialMissions) {
+      const [
+        { createAdditionalOfficialMissions },
+        { createOfficialMissionsPackTwo },
+        { createOfficialMissionsPackThree },
+      ] = await Promise.all([
+        import('./official-missions.data'),
+        import('../data/official-missions-pack2.data'),
+        import('../data/official-missions-pack3.data'),
+      ]);
+      const additionalMissions = [
+        ...createAdditionalOfficialMissions(this.generator),
+        ...createOfficialMissionsPackTwo(this.generator),
+        ...createOfficialMissionsPackThree(this.generator),
+      ];
+      for (const mission of additionalMissions) {
+        this.validateMissionNotes(mission.notes, mission.zones);
+      }
+      this.officialMissions = [...structuredClone(PREDEFINED_MISSIONS), ...additionalMissions];
+    }
+    return this.officialMissions;
   }
 
   toGameMission(definition: MissionDefinition): Mission {

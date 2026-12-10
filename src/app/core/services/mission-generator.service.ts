@@ -1,10 +1,70 @@
 import { Injectable } from '@angular/core';
-import type { TacticalColor, Zone } from '../models/board.models';
+import type { TacticalColor, Zone, ZoneObjectiveConfig } from '../models/board.models';
 import { WEAPON_CATALOG } from '../models/card.models';
-import type { Mission } from '../models/game.models';
+import type {
+  Mission,
+  MissionNote,
+  MissionVictoryRules,
+  NoteEffectType,
+} from '../models/game.models';
 
 export type MissionGridSize = 3 | 6 | 8 | 9;
 const WEAPON_IDS = new Set(WEAPON_CATALOG.map((weapon) => weapon.id));
+
+export const MISSION_SCENARIO_PRESETS = [
+  { id: 'TAPE_HOUSE_6X6', label: 'Escenario 6×6: La Casa de la Cinta' },
+  { id: 'HALLOWEEN_NIGHT_9X9', label: 'Escenario 9×9: Noche de Halloween' },
+] as const;
+
+export interface MissionScenarioPreset extends Mission {
+  gridSize: MissionGridSize;
+  survivorCount: number;
+  zones: Zone[];
+  startingZoneId: string;
+  initialSurvivorPositions: string[];
+  victoryRules: MissionVictoryRules;
+  exitStartsLocked: boolean;
+  notes: MissionNote[];
+}
+
+type ScenarioCell = readonly [x: number, y: number];
+
+interface ScenarioRoom {
+  id: string;
+  cells: ScenarioCell[];
+}
+
+interface ScenarioObjective {
+  cell: ScenarioCell;
+  config: ZoneObjectiveConfig;
+  randomizeColor?: boolean;
+}
+
+interface ScenarioSpawn {
+  cell: ScenarioCell;
+  color: TacticalColor;
+}
+
+interface ScenarioDoorColor {
+  first: ScenarioCell;
+  second: ScenarioCell;
+  color: TacticalColor;
+}
+
+interface ScenarioMapOptions {
+  gridSize: MissionGridSize;
+  startingCell: ScenarioCell;
+  exitCell: ScenarioCell;
+  rooms: ScenarioRoom[];
+  objectives: ScenarioObjective[];
+  spawns: ScenarioSpawn[];
+  doorColors?: ScenarioDoorColor[];
+}
+
+type ScenarioDetails = Omit<
+  MissionScenarioPreset,
+  'zones' | 'startingZoneId' | 'initialSurvivorPositions'
+>;
 
 export interface MissionGenerationOptions {
   gridSize: MissionGridSize;
@@ -123,6 +183,17 @@ export class MissionGeneratorService {
       zones: hydratedZones,
       startingZoneId,
     };
+  }
+
+  getScenarioPreset(presetId: string): MissionScenarioPreset | null {
+    switch (presetId) {
+      case 'TAPE_HOUSE_6X6':
+        return this.createTapeHouseScenario();
+      case 'HALLOWEEN_NIGHT_9X9':
+        return this.createHalloweenScenario();
+      default:
+        return null;
+    }
   }
 
   createBlankZones(gridSize: MissionGridSize): Zone[] {
@@ -375,6 +446,277 @@ export class MissionGeneratorService {
     ) {
       throw new Error('La cantidad de supervivientes debe estar entre 2 y 6.');
     }
+  }
+
+  private createTapeHouseScenario(): MissionScenarioPreset {
+    const victoryRules: MissionVictoryRules = {
+      collectAllObjectives: true,
+      activateAllSwitches: false,
+      requireAllSurvivorsAtExit: true,
+      allowPartialExitVictory: true,
+      evaluateExitAtEndOfPlayerPhase: true,
+      randomizeBlueAndGreenObjectives: false,
+    };
+    const realTape: ZoneObjectiveConfig = {
+      label: 'La Cinta Real (#09)',
+      icon: '📼',
+      color: 'RED',
+      xpReward: 5,
+      countsTowardVictory: true,
+      grantsKeyItemId: 'cursed_tape',
+      grantsKeyItemName: 'Cinta VHS Real',
+    };
+    const fakeTape: ZoneObjectiveConfig = {
+      label: 'Cinta Falsa (#07)',
+      icon: '📼',
+      color: 'RED',
+      xpReward: 5,
+      countsTowardVictory: true,
+    };
+    const television: ZoneObjectiveConfig = {
+      label: 'El Televisor (#06)',
+      icon: '📺',
+      color: 'RED',
+      xpReward: 5,
+      countsTowardVictory: true,
+      isFixedStation: true,
+      requiredKeyItemIdToActivate: 'cursed_tape',
+      triggersNoteNumberOnZombie: 2,
+    };
+    const details: ScenarioDetails = {
+      id: 'scenario-tape-house-6x6',
+      name: 'La Casa de la Cinta',
+      description: 'Explora la mansión, encuentra la cinta real y escapa antes de que termine la cuenta atrás.',
+      story: 'Una cinta maldita aguarda en la mansión.',
+      objective: 'Recupera la Cinta Real, identifica la falsa y llega a la salida.',
+      difficulty: 'ORANGE',
+      survivorCount: 4,
+      gridSize: 6,
+      victoryRules,
+      exitStartsLocked: true,
+      notes: [
+        {
+          id: 'tape-house-note-1',
+          noteNumber: 1,
+          title: 'La salida se desbloquea',
+          storyText: 'Al reunir los objetivos, el cierre de emergencia de la entrada se libera.',
+          triggerType: 'ON_ALL_OBJECTIVES_COLLECTED',
+          effects: ['UNLOCK_EXIT'],
+        },
+        {
+          id: 'tape-house-note-2',
+          noteNumber: 2,
+          title: 'La cinta despierta la cuenta atrás',
+          storyText: 'Un zombi alcanza el televisor. La cinta empieza a girar: quedan siete turnos.',
+          triggerType: 'ON_STATION_WITH_ZOMBIE',
+          effects: ['START_COUNTDOWN_DIE'],
+        },
+      ],
+    };
+    return this.buildScenario(details, {
+      gridSize: 6,
+      startingCell: [0, 0],
+      exitCell: [5, 5],
+      rooms: [
+        { id: 'tape-house-living-room', cells: [[1, 1], [2, 1], [1, 2], [2, 2]] },
+        { id: 'tape-house-screening-room', cells: [[3, 1], [4, 1], [3, 2], [4, 2]] },
+        { id: 'tape-house-bedroom', cells: [[1, 3], [2, 3], [1, 4], [2, 4]] },
+        { id: 'tape-house-storage-room', cells: [[3, 3], [4, 3], [3, 4], [4, 4]] },
+      ],
+      objectives: [
+        { cell: [2, 2], config: realTape },
+        { cell: [3, 2], config: fakeTape },
+        { cell: [3, 3], config: television },
+      ],
+      spawns: [
+        { cell: [0, 2], color: 'RED' },
+        { cell: [5, 2], color: 'RED' },
+      ],
+    });
+  }
+
+  private createHalloweenScenario(): MissionScenarioPreset {
+    const objective = (
+      config: ZoneObjectiveConfig,
+      cell: ScenarioCell,
+    ): ScenarioObjective => ({ cell, config, randomizeColor: true });
+    const objectiveConfig = (
+      label: string,
+      icon: string,
+      extra: Partial<ZoneObjectiveConfig> = {},
+    ): ZoneObjectiveConfig => ({
+      label,
+      icon,
+      color: 'RED',
+      xpReward: 5,
+      countsTowardVictory: true,
+      ...extra,
+    });
+    const victoryRules: MissionVictoryRules = {
+      collectAllObjectives: true,
+      activateAllSwitches: false,
+      requireAllSurvivorsAtExit: true,
+      allowPartialExitVictory: false,
+      evaluateExitAtEndOfPlayerPhase: true,
+      randomizeBlueAndGreenObjectives: true,
+    };
+    const details: ScenarioDetails = {
+      id: 'scenario-halloween-night-9x9',
+      name: 'Noche de Halloween',
+      description: 'Busca las llamadas en el barrio, sobrevive a las apariciones y abre la salida.',
+      story: 'El barrio pide ayuda en plena noche de Halloween.',
+      objective: 'Recoge todas las llamadas y alcanza la salida.',
+      difficulty: 'ORANGE',
+      survivorCount: 4,
+      gridSize: 9,
+      victoryRules,
+      exitStartsLocked: true,
+      notes: [
+        {
+          id: 'halloween-note-1',
+          noteNumber: 1,
+          title: 'Las llamadas han sido atendidas',
+          storyText: 'Todas las llamadas del barrio están localizadas. La salida de emergencia queda abierta.',
+          triggerType: 'ON_ALL_OBJECTIVES_COLLECTED',
+          effects: ['UNLOCK_EXIT'],
+        },
+      ],
+    };
+    return this.buildScenario(details, {
+      gridSize: 9,
+      startingCell: [4, 0],
+      exitCell: [8, 8],
+      rooms: [
+        { id: 'halloween-haunted-house', cells: [[1, 1], [2, 1], [1, 2], [2, 2]] },
+        { id: 'halloween-church', cells: [[6, 1], [7, 1], [6, 2], [7, 2]] },
+        { id: 'halloween-market', cells: [[1, 6], [2, 6], [1, 7], [2, 7]] },
+        { id: 'halloween-funeral-home', cells: [[6, 6], [7, 6], [6, 7], [7, 7]] },
+      ],
+      objectives: [
+        objective(objectiveConfig('Llamada de auxilio', '☎️'), [1, 1]),
+        objective(objectiveConfig('Llamada de auxilio', '☎️'), [7, 1]),
+        objective(objectiveConfig('Modulador de Voz (#08)', '🎙️', {
+          remoteNoiseTokensToPlace: 5,
+        }), [1, 6]),
+        objective(objectiveConfig('Máscara Blanca (#05)', '🎭', {
+          spawnsUniqueBossId: 'killer_abomination',
+          spawnsUniqueBossName: 'La Abominación Asesina',
+        }), [7, 6]),
+      ],
+      spawns: [
+        { cell: [0, 4], color: 'RED' },
+        { cell: [8, 4], color: 'BLUE' },
+        { cell: [4, 8], color: 'GREEN' },
+      ],
+      doorColors: [
+        { first: [0, 2], second: [1, 2], color: 'BLUE' },
+        { first: [7, 2], second: [8, 2], color: 'GREEN' },
+      ],
+    });
+  }
+
+  private buildScenario(
+    details: ScenarioDetails,
+    mapOptions: ScenarioMapOptions,
+  ): MissionScenarioPreset {
+    const zones = this.createScenarioZones(mapOptions);
+    const startingZoneId = this.zoneId(...mapOptions.startingCell);
+    const initialSurvivorPositions = Array.from(
+      { length: details.survivorCount },
+      () => startingZoneId,
+    );
+    this.validateMissionMap(zones, startingZoneId, initialSurvivorPositions);
+    return {
+      ...details,
+      zones,
+      startingZoneId,
+      initialSurvivorPositions,
+    };
+  }
+
+  private createScenarioZones(options: ScenarioMapOptions): Zone[] {
+    const roomIds = new Map(
+      options.rooms.flatMap((room) =>
+        room.cells.map((cell) => [this.zoneId(...cell), room.id] as const),
+      ),
+    );
+    const objectives = new Map(
+      options.objectives.map((objective) => [this.zoneId(...objective.cell), objective]),
+    );
+    const spawns = new Map(
+      options.spawns.map((spawn) => [this.zoneId(...spawn.cell), spawn]),
+    );
+    const exitZoneId = this.zoneId(...options.exitCell);
+    const zones: Zone[] = Array.from({ length: options.gridSize ** 2 }, (_, index) => {
+      const x = index % options.gridSize;
+      const y = Math.floor(index / options.gridSize);
+      const id = this.zoneId(x, y);
+      const roomGroupId = roomIds.get(id);
+      const isBuilding = roomGroupId !== undefined;
+      const objective = objectives.get(id);
+      const spawn = spawns.get(id);
+      return {
+        id,
+        x,
+        y,
+        type: id === exitZoneId ? 'EXIT' : isBuilding ? 'BUILDING' : 'STREET',
+        noiseTokens: 0,
+        hasObjective: objective !== undefined,
+        ...(objective
+          ? {
+              objectiveConfig: structuredClone(objective.config),
+              objectiveColor: objective.config.color,
+              randomizeObjectiveColor: objective.randomizeColor ?? false,
+            }
+          : {}),
+        isSpawnZone: spawn !== undefined,
+        ...(spawn ? { spawnColor: spawn.color } : {}),
+        ...(isBuilding
+          ? {
+              roomGroupId,
+              hasSearchChest: true,
+              isChestSearched: false,
+              isRevealed: false,
+              hasSpawned: false,
+            }
+          : {}),
+        connections: [],
+      };
+    });
+    for (const zone of zones) {
+      zone.connections = zones
+        .filter((neighbor) => this.areOrthogonallyAdjacent(zone, neighbor))
+        .map((neighbor) => {
+          const bothBuildings = zone.type === 'BUILDING' && neighbor.type === 'BUILDING';
+          const onlyOneIsBuilding =
+            (zone.type === 'BUILDING') !== (neighbor.type === 'BUILDING');
+          const hasDoor = onlyOneIsBuilding ||
+            (bothBuildings && zone.roomGroupId !== neighbor.roomGroupId);
+          const doorColor = hasDoor
+            ? this.scenarioDoorColor(zone, neighbor, options.doorColors ?? [])
+            : undefined;
+          return {
+            targetZoneId: neighbor.id,
+            hasDoor,
+            isDoorOpen: !hasDoor,
+            ...(doorColor ? { doorColor } : {}),
+          };
+        });
+    }
+    return this.hydrateMapMarkers(zones);
+  }
+
+  private scenarioDoorColor(
+    first: Zone,
+    second: Zone,
+    doorColors: ScenarioDoorColor[],
+  ): TacticalColor | undefined {
+    const edgeIds = [first.id, second.id].sort();
+    return doorColors.find((door) =>
+      [this.zoneId(...door.first), this.zoneId(...door.second)].sort().every(
+        (id, index) => id === edgeIds[index],
+      ),
+    )?.color;
   }
 
   private validateReachability(zones: Zone[], requiredZoneIds: string[]): void {

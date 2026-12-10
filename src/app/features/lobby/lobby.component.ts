@@ -69,6 +69,8 @@ export class LobbyComponent implements OnInit {
   protected readonly isAuthenticated = signal(false);
   protected readonly busy = signal(false);
   protected readonly errorMessage = signal('');
+  protected readonly isSyncingMissions = signal(false);
+  protected readonly missionSyncMessage = signal('');
   protected readonly activeLobbyTab = signal<'operations' | 'history'>('operations');
   protected readonly claimedSurvivorIds = computed(
     () => new Set(this.sync.players().flatMap((player) => player.controlledSurvivorIds)),
@@ -120,7 +122,7 @@ export class LobbyComponent implements OnInit {
     try {
       identity = await this.sync.initializeAuth();
     } catch (error) {
-      this.missions.set(this.missionService.predefinedMissions);
+      this.missions.set(await this.missionService.loadPredefinedMissions());
       this.errorMessage.set(this.messageFor(error));
       return;
     }
@@ -138,7 +140,7 @@ export class LobbyComponent implements OnInit {
         this.selectedMissionId.set(missions[0]?.id ?? this.defaultMission.id);
       }
     } catch (error) {
-      const missions = this.missionService.predefinedMissions;
+      const missions = await this.missionService.loadPredefinedMissions();
       this.missions.set(missions);
       this.selectedMissionId.set(missions[0]?.id ?? this.defaultMission.id);
       throw error;
@@ -167,6 +169,23 @@ export class LobbyComponent implements OnInit {
       this.errorMessage.set(this.messageFor(error));
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  protected async syncOfficialMissions(): Promise<void> {
+    if (this.isSyncingMissions()) return;
+    this.isSyncingMissions.set(true);
+    this.errorMessage.set('');
+    this.missionSyncMessage.set('');
+    try {
+      const synchronizedCount = await this.missionService.syncOfficialMissions(true);
+      this.missionSyncMessage.set(
+        `Catálogo oficial actualizado: ${synchronizedCount} misiones sincronizadas.`,
+      );
+    } catch (error) {
+      this.errorMessage.set(this.messageFor(error));
+    } finally {
+      this.isSyncingMissions.set(false);
     }
   }
 
@@ -289,9 +308,11 @@ export class LobbyComponent implements OnInit {
     this.missionBriefingOpen.set(true);
   }
 
-  protected missionSurvivorSummary(mission: MissionDefinition): string {
-    const count = mission.survivorCount ?? this.state.survivors().length;
-    return `${count} ${count === 1 ? 'superviviente' : 'supervivientes'}`;
+  protected formatMissionOptionLabel(mission: MissionDefinition): string {
+    const objectivesCount = mission.zones.filter((zone) => zone.hasObjective).length;
+    const hasExit = mission.zones.some((zone) => zone.type === 'EXIT');
+    const label = `${mission.name} · ${objectivesCount} objetivos${hasExit ? ' + salida' : ''} (${mission.survivorCount} supervivientes)`;
+    return label.length <= 65 ? label : `${label.slice(0, 64).trimEnd()}…`;
   }
 
   protected canClaimSurvivor(survivorId: string): boolean {

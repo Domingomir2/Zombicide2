@@ -109,8 +109,7 @@
               @for (mission of missions(); track mission.id) {
                 @if (mission.isPredefined) {
                   <option [value]="mission.id">
-                    {{ mission.name }} · {{ mission.objective }}
-                    ({{ missionSurvivorSummary(mission) }})
+                    {{ formatMissionOptionLabel(mission) }}
                   </option>
                 }
               }
@@ -119,8 +118,7 @@
               @for (mission of missions(); track mission.id) {
                 @if (!mission.isPredefined) {
                   <option [value]="mission.id">
-                    {{ mission.name }} · {{ mission.objective }}
-                    ({{ missionSurvivorSummary(mission) }})
+                    {{ formatMissionOptionLabel(mission) }}
                   </option>
                 }
               }
@@ -138,10 +136,20 @@
       <section class="mission-library" aria-label="Catálogo de misiones">
         <div class="mission-library-heading">
           <span>Catálogo de operaciones</span>
-          @if (missionCatalogTab() === 'CUSTOM') {
+          @if (missionCatalogTab() === 'OFFICIAL') {
+            <button
+              type="button"
+              class="mission-create mission-sync-button"
+              [disabled]="isSyncingMissions() || !isAuthenticated()"
+              (click)="syncOfficialMissions()"
+            >{{ isSyncingMissions() ? 'Sincronizando…' : '🔄 Actualizar Misiones Oficiales' }}</button>
+          } @else {
             <button type="button" class="mission-create" [disabled]="busy()" (click)="createMission()">Nueva Misión</button>
           }
         </div>
+        @if (missionCatalogTab() === 'OFFICIAL' && missionSyncMessage()) {
+          <p class="mission-sync-message" role="status">{{ missionSyncMessage() }}</p>
+        }
         <div class="mission-search">
           <input
             type="search"
