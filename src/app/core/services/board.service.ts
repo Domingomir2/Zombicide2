@@ -6,6 +6,38 @@ import type { UnlockedColors } from '../models/game.models';
 
 @Injectable({ providedIn: 'root' })
 export class BoardService {
+  getConnectedStreetPaths(
+    zones: Zone[],
+    originZoneId: string,
+    maxSteps: number,
+  ): string[][] {
+    const origin = zones.find((zone) => zone.id === originZoneId && zone.type === 'STREET');
+    if (!origin || maxSteps < 1) return [];
+
+    const paths: string[][] = [];
+    const queue: { zone: Zone; path: string[] }[] = [{ zone: origin, path: [] }];
+    const shortestPathByZone = new Map<string, number>([[origin.id, 0]]);
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current || current.path.length >= maxSteps) continue;
+      const nextZones = current.zone.connections
+        .filter((connection) => !connection.hasDoor || connection.isDoorOpen)
+        .map((connection) => zones.find((zone) => zone.id === connection.targetZoneId))
+        .filter((zone): zone is Zone => zone?.type === 'STREET')
+        .filter((zone) => this.areOrthogonallyAdjacent(current.zone, zone));
+
+      for (const next of nextZones) {
+        const path = [...current.path, next.id];
+        const knownDistance = shortestPathByZone.get(next.id);
+        if (knownDistance !== undefined && knownDistance <= path.length) continue;
+        shortestPathByZone.set(next.id, path.length);
+        paths.push(path);
+        queue.push({ zone: next, path });
+      }
+    }
+    return paths;
+  }
+
   getAdjacentValidZones(zones: Zone[], survivor: Survivor): Zone[] {
     const currentZone = zones.find((zone) => zone.id === survivor.zoneId);
     if (!currentZone || currentZone.type === 'VOID') return [];

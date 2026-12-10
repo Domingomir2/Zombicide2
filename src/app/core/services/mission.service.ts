@@ -10,6 +10,7 @@ import type {
   MissionVictoryRules,
   NoteEffectType,
   NoteTriggerType,
+  Vehicle,
 } from '../models/game.models';
 import type { MissionDefinition, UserMissionRow, UserMissionWrite } from '../models/multiplayer.models';
 import { MissionGeneratorService, type MissionGridSize } from './mission-generator.service';
@@ -23,6 +24,7 @@ interface PortableMission {
   gridSize: number;
   zones: Zone[];
   initialSurvivors: Survivor[];
+  initialVehicles?: Vehicle[];
   objective?: string;
   difficulty?: DangerLevel;
   startingZoneId?: string;
@@ -185,6 +187,7 @@ export class MissionService {
       zones: definition.zones.length > 0 ? structuredClone(definition.zones) : undefined,
       startingZoneId: definition.startingZoneId,
       initialSurvivorPositions: definition.initialSurvivorPositions,
+      initialVehicles: structuredClone(definition.initialVehicles ?? []),
     };
   }
 
@@ -209,6 +212,7 @@ export class MissionService {
       notes: mission.notes,
       startingZoneId: mission.startingZoneId,
       initialSurvivorPositions: mission.initialSurvivorPositions,
+      initialVehicles: structuredClone(mission.initialVehicles ?? []),
     };
     const blob = new Blob([JSON.stringify(portable, null, 2)], {
       type: 'application/json;charset=utf-8',
@@ -270,6 +274,7 @@ export class MissionService {
       )) {
       throw new Error('Los supervivientes iniciales deben corresponder a casillas del mapa.');
     }
+    const initialVehicles = this.parseMissionVehicles(parsed['initialVehicles'], zones);
 
     const initialSurvivorPositions = this.parseInitialPositions(
       parsed,
@@ -332,6 +337,7 @@ export class MissionService {
       initialSurvivors,
       startingZoneId,
       initialSurvivorPositions,
+      initialVehicles,
     };
   }
 
@@ -442,6 +448,7 @@ export class MissionService {
     ) {
       throw new Error('Los supervivientes no pueden iniciar en una casilla inaccesible.');
     }
+    const initialVehicles = this.parseMissionVehicles(mission.initialVehicles, zones);
     const startingZoneId = mission.initialSurvivorPositions?.[0] || mission.startingZoneId || '';
     this.generator.validateMissionMap(zones, startingZoneId, mission.initialSurvivorPositions);
     const victoryRules = this.parseVictoryRules(mission.victoryRules);
@@ -462,6 +469,7 @@ export class MissionService {
       description: mission.description.trim(),
       objective: this.objectiveForZones(zones),
       zones,
+      initialVehicles,
       victoryRules,
       exitStartsLocked: mission.exitStartsLocked === true,
       notes,
@@ -739,6 +747,43 @@ export class MissionService {
     };
   }
 
+  private parseMissionVehicles(value: unknown, zones: Zone[]): Vehicle[] {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) {
+      throw new Error('La lista de vehículos iniciales no es válida.');
+    }
+
+    const vehicleIds = new Set<string>();
+    return value.map((entry) => {
+      if (
+        !isRecord(entry) ||
+        typeof entry['id'] !== 'string' ||
+        !entry['id'] ||
+        vehicleIds.has(entry['id']) ||
+        (entry['type'] !== 'POLICE_CAR' && entry['type'] !== 'PIMP_MOBILE') ||
+        typeof entry['name'] !== 'string' ||
+        !entry['name'].trim() ||
+        typeof entry['zoneId'] !== 'string'
+      ) {
+        throw new Error('La configuración de un vehículo inicial no es válida.');
+      }
+      const zone = zones.find((candidate) => candidate.id === entry['zoneId']);
+      if (!zone || zone.type !== 'STREET') {
+        throw new Error('Los vehículos solo pueden colocarse en casillas de calle.');
+      }
+      vehicleIds.add(entry['id']);
+      return {
+        id: entry['id'],
+        type: entry['type'],
+        name: entry['name'].trim(),
+        zoneId: entry['zoneId'],
+        driverSurvivorId: null,
+        passengerSurvivorIds: [],
+        hasBeenSearched: false,
+      };
+    });
+  }
+
   private parseMissionNotes(value: unknown, zones: Zone[]): MissionNote[] {
     if (value === undefined) {
       if (zones.some((zone) => zone.noteNumber !== undefined)) {
@@ -897,6 +942,7 @@ export class MissionService {
         initialSurvivors: mission.initialSurvivors,
         startingZoneId: mission.startingZoneId,
         initialSurvivorPositions: mission.initialSurvivorPositions,
+        initialVehicles: mission.initialVehicles,
         boardBackgroundImage: mission.boardBackgroundImage,
         victoryRules: mission.victoryRules,
         exitStartsLocked: mission.exitStartsLocked,
@@ -922,6 +968,7 @@ export class MissionService {
       initialSurvivors: row.mission_data.initialSurvivors ?? [],
       startingZoneId: row.mission_data.startingZoneId,
       initialSurvivorPositions: row.mission_data.initialSurvivorPositions,
+      initialVehicles: row.mission_data.initialVehicles ?? [],
       boardBackgroundImage: row.mission_data.boardBackgroundImage,
       victoryRules: row.mission_data.victoryRules,
       exitStartsLocked: row.mission_data.exitStartsLocked,

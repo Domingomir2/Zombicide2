@@ -24,6 +24,7 @@ export class CombatService {
 
   /** Uses BoardService's logical-zone range and line-of-sight rules for attack targets. */
   getValidTargetZones(weapon: Weapon, survivor: Survivor): Zone[] {
+    if (this.state.isSurvivorInVehicle(survivor.id)) return [];
     return this.boardService
       .getValidAttackZones(survivor.zoneId, weapon, this.state.zones())
       .filter((zone) => {
@@ -91,6 +92,7 @@ export class CombatService {
 
     if (
       !mode ||
+      this.state.isSurvivorInVehicle(survivor.id) ||
       !stageIsValid ||
       !mode.zoneId ||
       (requiresZombieChoice &&

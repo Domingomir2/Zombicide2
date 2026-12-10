@@ -129,6 +129,22 @@ Estructura recomendada dentro de `src/app/`:
       * `'REVEAL_NEXT_OBJECTIVE'`: Activa objetivos secundarios ocultos hasta ese momento.
   * **Salida Bloqueada Inicialmente (`startsLocked` en `EXIT`):** En misiones con Notas de evento, la zona `EXIT` puede configurarse como **cerrada al inicio (`isExitUnlocked: false`)**, mostrando un candado sobre el marcador de salida hasta que una `MissionNote` ejecute `'UNLOCK_EXIT'`.
   * **Objetivos Ruidosos por Turno (`emitsNoiseEachTurn`):** Opcionalmente, en el editor se puede marcar un objetivo para que genere automáticamente `+1 ficha de ruido` en su casilla al inicio de cada Fase de Zombis mientras siga sin recogerse (ej. teléfonos sonando).
+* **Mecánica de Vehículos / Coches (`Vehicle` — Coche de Policía y Deportivo):**
+  * **Tipos de Vehículo (`VehicleType`):**
+    * **Coche de Policía (`POLICE_CAR`):** Se puede buscar en él (si no hay zombis en su zona lógica) y solo permite robar armas/objetos estándar o especiales policiales (`Pistola`, `Escopeta`, `Rifle`, `Subfusil`, `Linterna`, `Munición`). Se puede conducir.
+    * **Coche Deportivo / Macarra (`PIMP_MOBILE`):** Se puede buscar en él (1 vez por partida como una Caja de Arma Macarra) y otorga directamente un **Arma Macarra (`isPimpWeapon: true`)**. También se puede conducir.
+  * **Búsqueda en Coches (Desde el Exterior):** Un superviviente situado en la misma zona lógica (`STREET`) que un coche libre de zombis puede ejecutar **Buscar en Coche** (1 vez por turno, respetando el límite de búsqueda del superviviente) sin necesidad de subir a él.
+  * **Subir, Cambiar de Asiento y Bajar del Coche (1 Acción):**
+    * Un vehículo admite hasta **4 ocupantes** (`occupantSurvivorIds`, máximo 1 en el **Asiento del Conductor** `driverSurvivorId` y hasta 3 pasajeros).
+    * **Subir al coche (`1 acción`):** Si el asiento del conductor está libre, ocupa automáticamente el puesto de conductor; si ya hay conductor, entra como pasajero (no se requiere pagar coste extra de escape por zombis al subir, aunque sí al bajar si hay zombis fuera).
+    * **Cambiar de asiento (`1 acción`):** Permite pasar de pasajero a conductor si el asiento del conductor queda libre.
+    * **Bajar del coche (`1 acción`):** Coloca al superviviente en la zona `STREET` actual del vehículo.
+  * **Conducir y Atropellar Zombis (1 Acción — Solo Conductor):**
+    * Solo el superviviente en el **Asiento del Conductor** puede ejecutar **Conducir**: mueve el coche (junto con todos sus pasajeros) **1 o 2 zonas ortogonales de calle (`STREET`) conectadas** por el coste de **1 acción**, generando **`+1 ficha de ruido`** en la zona de destino.
+    * **Atropello Automático:** Por cada zona de calle en la que entre el coche durante el desplazamiento (tanto la intermedia como la final), realiza una tirada de atropello automática (`4+` en `1d6` por cada entidad en esa zona):
+      * Elimina a **todos los zombis** (`WALKER`, `RUNNER`, `FATTY`, excepto la **Abominación**, que es inmune al atropello) que saquen `4+` (otorgando su **XP completa al conductor**).
+      * **Peligro de atropello aliado:** Si hay **otros supervivientes a pie** en la casilla por la que pasa el coche, también tiran `1d6`: con `4+` reciben **1 herida** cada uno.
+    * **Defensa dentro del coche:** Mientras estén dentro del vehículo, los ocupantes **no pueden realizar ataques** (salvo armas a distancia si la misión lo habilita), pero los zombis de esa zona **no pueden herirlos** hasta que bajen del coche (a menos que la Abominación ataque el vehículo).
 
 
 
@@ -713,6 +729,20 @@ export interface SurvivorMatchStats {
   damageTaken: number;
 }
 
+export type VehicleType = 'POLICE_CAR' | 'PIMP_MOBILE';
+
+export interface Vehicle {
+  id: string;
+  type: VehicleType;
+  name: string;                    // ej. "Coche de Policía" o "Deportivo Macarra"
+  zoneId: string;                  // Zona STREET actual del vehículo
+  driverSurvivorId: string | null; // Superviviente al volante
+  passengerSurvivorIds: string[];  // Hasta 3 pasajeros adicionales
+  hasBeenSearched?: boolean;       // Usado en PIMP_MOBILE para indicar si ya entregó su arma macarra
+}
+
+
+
 export interface MatchHistorySurvivorSummary {
   survivorId: string;
   survivorName: string;
@@ -790,6 +820,7 @@ export interface MissionDefinition {
   updatedAt?: string;
   exitStartsLocked?: boolean;
   notes?: MissionNote[];
+  initialVehicles?: Vehicle[];
 }
 
 export interface Zombie {
@@ -911,6 +942,7 @@ export interface GameSnapshot {
   isExitUnlocked: boolean;
   notes: MissionNote[];
   activeNoteModal: MissionNote | null; // Nota recién activada pendiente de leer/cerrar por los jugadores
+  vehicles: Vehicle[];
 }
 
 export interface PlayerAssignment {
@@ -1047,7 +1079,11 @@ export interface SupabaseGameRow {
   11. **Modal de Registro Completo de Acciones (`03 Registro`):** En la cabecera del módulo **03 Registro** (que en vista compacta muestra solo las últimas 3 entradas de `state.combatLog()`), añadir un botón **"Ver historial completo"** (o icono de expandir). Al pulsarlo, abrir un modal táctico con scroll que liste **todas las entradas registradas en `state.combatLog()`** ordenadas cronológicamente (con su número de turno `T{{ entry.turn }}` y mensaje), permitiendo filtrar opcionalmente por turno o buscar texto y cerrar el modal fácilmente.
   12. **Separación de Misiones Predefinidas/Nube y Editor Visual de Misiones (`MissionService` & `MissionEditorComponent`):**
       * **Modo Local vs. Usuario Autenticado:** En modo local (sin sesión), el juego carga únicamente las **misiones predefinidas** estáticas. Cuando un usuario autenticado entra al Lobby por primera vez (`user_missions` vacío para su `auth.uid()`), `MissionService` siembra automáticamente en Supabase una copia de las misiones predefinidas asociadas a su `user_id` y `email` (`is_predefined = true`).
-      * **Permisos en el Lobby:** En el selector de misiones del Lobby, distinguir visualmente las misiones **[Oficial]** (`isPredefined === true`) de las **[Personalizada]** (`isPredefined === false`). Mostrar el botón **"Editar Misión"** únicamente en las misiones personalizadas (en las oficiales mostrar **"Clonar y Editar"** para crear una copia editable con `isPredefined = false`), además del botón **"Nueva Misión"** (que puede partir de cero o de un mapa generado por `MissionGeneratorService`).
+      * **Catálogo de Operaciones por Pestañas y Lista con Scroll en el Lobby (`LobbyComponent`):**
+        * Dividir la selección de misiones del Lobby en **dos pestañas claras** mediante un Signal (`missionTab = signal<'OFFICIAL' | 'CUSTOM'>('OFFICIAL')`):
+          1. **Oficiales (`isPredefined === true`):** Misiones predefinidas del sistema (incluyendo la opción de misión aleatoria si aplica), con el botón **"Clonar y Editar"** para crear una copia personalizable.
+          2. **Personalizadas (`isPredefined === false`):** Misiones creadas, clonadas o importadas por el usuario, con los botones **"Editar Misión"** y **"Nueva Misión"**.
+        * **Altura Fija de 4 Registros con Scroll Vertical:** Renderizar la lista de misiones de la pestaña activa dentro de un contenedor desplazable (`overflow-y: auto`) con altura máxima ajustada para mostrar **exactamente 4 misiones visibles** a la vez, permitiendo hacer scroll vertical fluido para explorar el resto de operaciones sin alargar la pantalla inicial.
       * **Agrupación de Zonas (`roomGroupId`) en el Editor y el Motor:** Añadir en `MissionEditorComponent` una herramienta **"Agrupar / Desagrupar Zonas"** que permita seleccionar 2 o más casillas contiguas del mismo tipo y asignarles un `roomGroupId` común (eliminando automáticamente muros interiores entre ellas y mostrando un marco unificado), o desagruparlas. Actualizar `BoardService`, `CombatService`, `AiDirectorService` y `GameStateService` mediante el helper `BoardService.getLogicalZoneIds(zoneId)` para que movimiento, escape, combate, búsqueda, intercambio, reparto de daño, ruido y spawn traten al grupo completo como una sola zona.
       * **Herramienta Editora de Misiones (`features/mission-editor/`):** Reutilizar el grid visual del tablero y `MissionGeneratorService` para permitir:
         1. Configurar nombre, descripción, tamaño de cuadrícula (**`3×3`, `6×6`, `8×8` o `9×9`**) y número de supervivientes (`2–6`).
@@ -1124,6 +1160,14 @@ export interface SupabaseGameRow {
         * Evaluar disparadores de notas automáticamente al recoger objetivos o al pulsar **"Leer Nota"** en una casilla `NOTE`.
         * Al activarse una nota, aplicar sus `effects` (`isExitUnlocked = true`, etc.) y abrir un modal táctico (`activeNoteModal`, sincronizado con todos los jugadores) que muestre la **imagen ilustrada (`noteImage`)** en grande si existe, el relato `storyText` y un resumen destacado de los efectos activados (ej. *"La Salida ya está abierta"*), exigiendo `isExitUnlocked === true` para declarar `VICTORY` en `EXIT`.
         * En `AiDirectorService`, al inicio de cada Fase de Zombis, sumar `+1 noiseTokens` en cualquier zona que tenga un objetivo sin recoger con `emitsNoiseEachTurn === true`.
+  19. **Mecánica de Vehículos / Coches (`Vehicle`, `BoardComponent`, `CombatService` & `GameStateService`):**
+      * **Editor de Misiones (`MissionEditorComponent`):** Añadir herramienta para colocar **Coche de Policía (`POLICE_CAR`)** o **Deportivo Macarra (`PIMP_MOBILE`)** en cualquier casilla de tipo `STREET`.
+      * **Renderizado Visual (`ZoneMarkerComponent` & `BoardComponent`):** Mostrar el icono SVG del coche en su casilla con indicador de ocupación (`Conductor / Pasajeros`) y ocultar/agrupar dentro del vehículo las fichas de los supervivientes que vayan montados.
+      * **Acciones en el HUD y Lógica de Juego (`GameStateService` & `CombatService`):**
+        * Habilitar **Buscar en Coche** cuando el superviviente esté a pie en una casilla `STREET` con un coche y sin zombis.
+        * Habilitar **Subir al Coche**, **Bajar del Coche** y **Cambiar a Conductor** (`1 acción`).
+        * Habilitar **Conducir (1–2 zonas)** para el conductor (`1 acción`), moviendo el coche + ocupantes por calles conectadas, resolviendo tiradas de atropello (`4+` elimina zombis excepto Abominación y suma XP al conductor; `4+` hiere supervivientes a pie en la ruta) y generando `+1 ficha de ruido`.
+        * En `AiDirectorService`, ignorar a los supervivientes que estén montados dentro de un coche al asignar heridas de zombis (aunque siguen contando como `+1` de ruido para atraer zombis).
 
 
 

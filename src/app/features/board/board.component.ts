@@ -4,10 +4,11 @@ import type { TacticalColor, Zone } from '../../core/models/board.models';
 import { ZOMBIE_CATALOG } from '../../core/models/entity.models';
 import type { Survivor, Zombie } from '../../core/models/entity.models';
 import type { ZombieType } from '../../core/models/game.models';
+import type { Vehicle } from '../../core/models/game.models';
 import { BoardService } from '../../core/services/board.service';
 import { GameStateService } from '../../core/services/game-state.service';
 import { AiDirectorService } from '../../core/services/ai-director.service';
-import { ZoneMarkerComponent } from './zone-marker/zone-marker.component';
+import { ZoneMarkerComponent, type VehicleOccupantMarker } from './zone-marker/zone-marker.component';
 
 interface ZombieGroup {
   type: ZombieType;
@@ -69,7 +70,26 @@ export class BoardComponent {
   protected survivorsInZone(zoneId: string): Survivor[] {
     return this.state
       .survivors()
-      .filter((survivor) => survivor.zoneId === zoneId);
+      .filter((survivor) =>
+        survivor.zoneId === zoneId && !this.state.isSurvivorInVehicle(survivor.id),
+      );
+  }
+
+  protected vehiclesInZone(zoneId: string): Vehicle[] {
+    return this.state.vehicles().filter((vehicle) => vehicle.zoneId === zoneId);
+  }
+
+  protected vehicleOccupants(vehicle: Vehicle): VehicleOccupantMarker[] {
+    const occupantIds = [
+      ...(vehicle.driverSurvivorId ? [vehicle.driverSurvivorId] : []),
+      ...vehicle.passengerSurvivorIds,
+    ];
+    return occupantIds.flatMap((id) => {
+      const survivor = this.state.survivors().find((candidate) => candidate.id === id);
+      return survivor
+        ? [{ name: survivor.name, isDriver: vehicle.driverSurvivorId === survivor.id }]
+        : [];
+    });
   }
 
   protected boardGridSize(): number {

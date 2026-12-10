@@ -108,7 +108,7 @@
     <div class="editor-tools" aria-label="Herramientas de mapa">
       @for (tool of tools; track tool) {
         <button type="button" [class.active]="activeTool() === tool" (click)="selectTool(tool)">
-          {{ tool === 'STREET' ? 'Calle' : tool === 'BUILDING' ? 'Edificio' : tool === 'EXIT' ? 'Salida' : tool === 'VOID' ? 'Inaccesible (Vacío)' : tool === 'SPAWN' ? 'Aparición' : tool === 'CHEST' ? 'Cofre' : tool === 'OBJECTIVE' ? 'Objetivo' : tool === 'SWITCH' ? 'Interruptor' : tool === 'START' ? 'Inicio' : tool === 'GROUP' ? 'Agrupar Zonas' : 'Desagrupar' }}
+          {{ tool === 'STREET' ? 'Calle' : tool === 'BUILDING' ? 'Edificio' : tool === 'EXIT' ? 'Salida' : tool === 'VOID' ? 'Inaccesible (Vacío)' : tool === 'POLICE_CAR' ? 'Coche de Policía' : tool === 'PIMP_MOBILE' ? 'Deportivo Macarra' : tool === 'SPAWN' ? 'Aparición' : tool === 'CHEST' ? 'Cofre' : tool === 'OBJECTIVE' ? 'Objetivo' : tool === 'SWITCH' ? 'Interruptor' : tool === 'START' ? 'Inicio' : tool === 'GROUP' ? 'Agrupar Zonas' : 'Desagrupar' }}
         </button>
       }
       <button type="button" class="random-button" (click)="generateBase()">Generar base aleatoria</button>
@@ -355,6 +355,11 @@
               [attr.aria-label]="'Casilla ' + zone.id + ', ' + (zone.type === 'STREET' ? 'calle' : zone.type === 'BUILDING' ? 'edificio' : zone.type === 'VOID' ? 'inaccesible' : 'salida')" (click)="paint(zone.id)">
               <span class="coordinates">{{ zone.x + 1 }}.{{ zone.y + 1 }}</span>
               @if (zone.type !== 'VOID') {
+                @for (vehicle of mission.initialVehicles ?? []; track vehicle.id) {
+                  @if (vehicle.zoneId === zone.id) {
+                    <app-zone-marker type="VEHICLE" [vehicleType]="vehicle.type" />
+                  }
+                }
                 @if (zone.isSpawnZone) { <app-zone-marker type="SPAWN" [color]="zone.spawnColor ?? 'RED'" [spawnOrder]="zone.spawnOrder" /> }
                 @if (zone.type === 'EXIT') { <app-zone-marker type="EXIT" [locked]="mission.exitStartsLocked ?? false" /> }
                 @if (zone.hasSearchChest) { <app-zone-marker [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" /> }

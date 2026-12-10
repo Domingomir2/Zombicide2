@@ -38,6 +38,7 @@
       [class.exit]="zone.type === 'EXIT'"
       [class.spawn]="zone.isSpawnZone"
       [class.objective]="zone.hasObjective"
+      [class.has-vehicle]="vehiclesInZone(zone.id).length > 0"
       [class.active-zone]="zone.type !== 'VOID' && zone.id === state.activeSurvivor().zoneId"
       [class.valid-zone]="zone.type !== 'VOID' && isValidMovementZone(zone.id)"
       [class.unaffordable-zone]="zone.type !== 'VOID' && isUnaffordableMovementZone(zone.id)"
@@ -58,6 +59,14 @@
         <span class="zone-label">{{ zoneLabel(zone) }}</span>
 
         <div class="zone-markers">
+          @for (vehicle of vehiclesInZone(zone.id); track vehicle.id) {
+            <app-zone-marker
+              type="VEHICLE"
+              [vehicleType]="vehicle.type"
+              [vehicleOccupants]="vehicleOccupants(vehicle)"
+              (click)="$event.stopPropagation()"
+            />
+          }
           @if (zone.isSpawnZone) {
             <app-zone-marker type="SPAWN" [color]="zone.spawnColor ?? 'RED'" [spawnOrder]="zone.spawnOrder" />
           }

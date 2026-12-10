@@ -9,6 +9,7 @@
   [class.start]="type() === 'START'"
   [class.switch]="type() === 'SWITCH'"
   [class.note]="type() === 'NOTE'"
+  [class.vehicle]="type() === 'VEHICLE'"
   [class.exit-locked]="type() === 'EXIT' && locked()"
   [attr.title]="markerTitle()"
   [attr.aria-label]="markerTitle()"
@@ -58,6 +59,16 @@
         <path d="M5 16h6l4-7h4l4 7h4M7 23h18M10 23v4m12-4v4" />
         <circle cx="16" cy="9" r="3" />
       }
+      @case ('VEHICLE') {
+        @if (vehicleType() === 'POLICE_CAR') {
+          <path d="M3 19h26l-2-7-4-2-4-5H11l-4 5-3 2-1 7Zm4-9h16M9 10l3-5h6l4 5M3 19v4h4m18 0h4v-4" />
+          <circle cx="9" cy="18" r="2" /><circle cx="23" cy="18" r="2" />
+          <path class="siren" d="M13 3h6m-3-2v2" />
+        } @else {
+          <path d="M2 19h28l-2-6-5-2-4-5h-7l-4 5-4 2-2 6Zm5-8h16M10 11l3-5h5l4 5M2 18h5m18 0h5M4 13 1 11h5m21 2 4-2h-5" />
+          <circle cx="9" cy="18" r="2" /><circle cx="23" cy="18" r="2" />
+        }
+      }
     }
   </svg>
   @if (type() === 'DOOR_CLOSED' && locked()) {
@@ -77,5 +88,19 @@
     <b>{{ color() === 'BLUE' ? 'AZUL' : 'VERDE' }}</b>
   } @else if (type() === 'NOTE') {
     <b>{{ label() }}</b>
+  } @else if (type() === 'VEHICLE') {
+    <b>{{ vehicleType() === 'POLICE_CAR' ? 'POLICÍA' : 'MACARRA' }} · {{ vehicleOccupants().length }}/4</b>
+    <span class="vehicle-seats">
+      @for (occupant of vehicleOccupants(); track occupant.name) {
+        <small [attr.title]="occupant.name + (occupant.isDriver ? ' · Conductor' : ' · Pasajero')">
+          @if (occupant.isDriver) {
+            <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.5"/><circle cx="6" cy="6" r="1"/><path d="m6 7 2 2M2 4l3 2m5-2L7 6"/></svg>
+          } @else {
+            <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="3" r="2"/><path d="M2 11c0-3 1-5 4-5s4 2 4 5"/></svg>
+          }
+          {{ occupant.name.charAt(0) }}
+        </small>
+      }
+    </span>
   }
 </span>

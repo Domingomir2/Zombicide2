@@ -2,7 +2,7 @@ import type { Zone } from './board.models';
 import type { Weapon } from './card.models';
 import type { Skill, Survivor, Zombie } from './entity.models';
 import type { SurvivorMatchStats } from './entity.models';
-import type { ActiveMissionNote, CombatLogEntry, DangerLevel, GameStatus, MissionMeta, MissionNote, MissionVictoryRules, UnlockedColors, ZombieType } from './game.models';
+import type { ActiveMissionNote, CombatLogEntry, DangerLevel, GameStatus, MissionMeta, MissionNote, MissionVictoryRules, UnlockedColors, Vehicle, ZombieType } from './game.models';
 
 export interface MissionDefinition {
   id: string;
@@ -22,6 +22,7 @@ export interface MissionDefinition {
   notes?: MissionNote[];
   zones: Zone[];
   initialSurvivors: Survivor[];
+  initialVehicles?: Vehicle[];
   startingZoneId?: string;
   initialSurvivorPositions?: string[];
   updatedAt?: string;
@@ -43,6 +44,7 @@ export interface UserMissionRow {
     story?: string;
     zones: Zone[];
     initialSurvivors: Survivor[];
+    initialVehicles?: Vehicle[];
     startingZoneId?: string;
     initialSurvivorPositions?: string[];
     boardBackgroundImage?: string;
@@ -102,6 +104,7 @@ export interface PersistedGameState {
     victoryRules?: MissionVictoryRules;
     exitStartsLocked?: boolean;
     notes?: MissionNote[];
+    initialVehicles?: Vehicle[];
   } | null;
   pendingFoundItem: Weapon | null;
   pendingFoundChoices?: Weapon[];
@@ -115,6 +118,7 @@ export interface PersistedGameState {
   turnNumber: number;
   activeSurvivorId: string;
   turnOrder?: string[];
+  vehicles: Vehicle[];
 }
 
 export interface MatchHistorySurvivorSummary {

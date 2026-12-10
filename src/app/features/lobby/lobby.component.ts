@@ -28,6 +28,7 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
     './lobby.component.css',
     './lobby-missions.css',
     './lobby-room.css',
+    './lobby-catalog.css',
   ],
 })
 export class LobbyComponent implements OnInit {
@@ -36,6 +37,13 @@ export class LobbyComponent implements OnInit {
   private readonly missionGenerator = inject(MissionGeneratorService);
   private readonly missionService = inject(MissionService);
   protected readonly missions = this.missionService.missionCatalog;
+  protected readonly missionCatalogTab = signal<'OFFICIAL' | 'CUSTOM'>('OFFICIAL');
+  protected readonly officialMissions = computed(
+    () => this.missions().filter((mission) => mission.isPredefined === true),
+  );
+  protected readonly customMissions = computed(
+    () => this.missions().filter((mission) => mission.isPredefined === false),
+  );
   protected readonly playerName = signal('');
   private readonly playerNameEdited = signal(false);
   protected readonly showMissionEditor = signal(false);
@@ -157,8 +165,19 @@ export class LobbyComponent implements OnInit {
       mission,
     ]);
     this.selectedMissionId.set(mission.id);
+    this.missionCatalogTab.set('CUSTOM');
     this.showMissionEditor.set(false);
     this.editingMission.set(null);
+  }
+
+  protected selectCatalogMission(mission: MissionDefinition): void {
+    this.selectedMissionId.set(mission.id);
+    this.proceduralMission.set(null);
+  }
+
+  protected showMissionDetails(mission: MissionDefinition): void {
+    this.selectCatalogMission(mission);
+    this.missionBriefingOpen.set(true);
   }
 
   protected closeMissionEditor(): void {

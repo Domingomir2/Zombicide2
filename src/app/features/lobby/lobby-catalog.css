@@ -1,0 +1,106 @@
+.mission-catalog-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mission-catalog-tabs button {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid #343d34;
+  background: #121713;
+  color: #a7afa8;
+  font: 9px 'IBM Plex Mono', monospace;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.mission-catalog-tabs button.active {
+  border-color: #718067;
+  background: #232820;
+  color: #d5ef63;
+}
+
+.mission-catalog-tabs button:focus-visible,
+.mission-detail:focus-visible,
+.mission-row-actions .mission-action:focus-visible {
+  outline: 2px solid #d5ef63;
+  outline-offset: 2px;
+}
+
+.mission-catalog-list {
+  display: grid;
+  grid-auto-rows: 72px;
+  gap: 6px;
+  max-height: 306px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.mission-catalog-list .mission-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 108px;
+  align-items: center;
+  gap: 8px;
+  height: 72px;
+  min-height: 72px;
+  padding: 6px;
+}
+
+.mission-catalog-list .mission-choice {
+  height: 100%;
+  align-content: center;
+  overflow: hidden;
+}
+
+.mission-catalog-list .mission-choice strong,
+.mission-catalog-list .mission-choice small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mission-row-actions {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mission-row-actions .mission-detail,
+.mission-row-actions .mission-action {
+  width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 4px;
+  border: 1px solid #687365;
+  background: #202620;
+  color: #d8ddd7;
+  font: 7px 'IBM Plex Mono', monospace;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mission-row-actions .mission-detail {
+  border-color: #4a5d67;
+  color: #b7d4f5;
+}
+
+.mission-row-actions .mission-action:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+.mission-catalog-empty {
+  display: grid;
+  min-height: 72px;
+  margin: 0;
+  padding: 12px;
+  place-items: center;
+  border: 1px dashed #343d34;
+  color: #89948a;
+  font-size: 10px;
+  text-align: center;
+}

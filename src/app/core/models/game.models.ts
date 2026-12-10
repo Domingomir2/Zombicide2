@@ -2,6 +2,18 @@ import type { Weapon } from './card.models';
 import type { TacticalColor, Zone } from './board.models';
 import type { Survivor, Zombie } from './entity.models';
 
+export type VehicleType = 'POLICE_CAR' | 'PIMP_MOBILE';
+
+export interface Vehicle {
+  id: string;
+  type: VehicleType;
+  name: string;
+  zoneId: string;
+  driverSurvivorId: string | null;
+  passengerSurvivorIds: string[];
+  hasBeenSearched?: boolean;
+}
+
 export type DangerLevel = 'BLUE' | 'YELLOW' | 'ORANGE' | 'RED';
 export type ZombieType = 'WALKER' | 'RUNNER' | 'FATTY' | 'ABOMINATION';
 export type GamePhase = 'PLAYERS' | 'ZOMBIES' | 'FINAL';
@@ -64,6 +76,7 @@ export interface Mission {
   victoryRules?: MissionVictoryRules;
   exitStartsLocked?: boolean;
   notes?: MissionNote[];
+  initialVehicles?: Vehicle[];
 }
 
 export interface MissionMeta {
@@ -119,4 +132,5 @@ export interface GameSnapshot {
   pendingFoundItem: Weapon | null;
   pendingFoundChoices?: Weapon[];
   boardBackgroundImage?: string;
+  vehicles: Vehicle[];
 }
