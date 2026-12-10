@@ -303,7 +303,13 @@ export class BoardService {
   }
 
   /** Finds a shortest path through logical zones, returning one entry cell per step. */
-  findShortestPath(zones: Zone[], startZoneId: string, targetZoneId: string): string[] {
+  findShortestPath(
+    zones: Zone[],
+    startZoneId: string,
+    targetZoneId: string,
+    canOpenClosedDoors = false,
+    unlockedColors?: UnlockedColors,
+  ): string[] {
     const zoneById = new Map(zones.map((zone) => [zone.id, zone]));
     const start = zoneById.get(startZoneId);
     const target = zoneById.get(targetZoneId);
@@ -323,13 +329,16 @@ export class BoardService {
         if (
           sourceKey === neighborKey ||
           !this.areOrthogonallyAdjacent(source, neighbor) ||
-          !this.hasOpenConnection(source, neighbor)
+          !(canOpenClosedDoors
+            ? this.canGameMasterTraverseConnection(source, neighbor, unlockedColors)
+            : this.hasOpenConnection(source, neighbor))
         ) continue;
 
         const neighbors = logicalNeighbors.get(sourceKey) ?? new Map<string, string>();
         if (!neighbors.has(neighborKey)) neighbors.set(neighborKey, neighbor.id);
         logicalNeighbors.set(sourceKey, neighbors);
       }
+
     }
 
     const queue = [startKey];
@@ -363,6 +372,23 @@ export class BoardService {
       currentKey = step.key;
     }
     return [startZoneId, ...entryZoneIds.reverse()];
+  }
+
+  private canGameMasterTraverseConnection(
+    first: Zone,
+    second: Zone,
+    unlockedColors?: UnlockedColors,
+  ): boolean {
+    const connection = first.connections.find(
+      (candidate) => candidate.targetZoneId === second.id,
+    ) ?? second.connections.find((candidate) => candidate.targetZoneId === first.id);
+    return connection !== undefined &&
+      (!connection.hasDoor ||
+        connection.isDoorOpen ||
+        this.isDoorColorUnlocked(
+          connection.doorColor,
+          unlockedColors ?? { BLUE: false, GREEN: false },
+        ));
   }
 
   isDoorColorUnlocked(

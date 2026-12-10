@@ -1,5 +1,12 @@
 import type { Weapon } from './card.models';
-import type { TacticalColor, Zone } from './board.models';
+import type {
+  ActiveTrapChallenge,
+  DroppedKeyItem,
+  NoteTrapConfig,
+  ObjectiveChoiceOption,
+  TacticalColor,
+  Zone,
+} from './board.models';
 import type { Survivor, Zombie } from './entity.models';
 
 export type VehicleType = 'POLICE_CAR' | 'PIMP_MOBILE';
@@ -22,13 +29,20 @@ export type UnlockedColors = { BLUE: boolean; GREEN: boolean };
 export type NoteTriggerType =
   | 'ON_ZONE_INTERACT'
   | 'ON_ALL_OBJECTIVES_COLLECTED'
-  | 'ON_COLOR_UNLOCKED';
+  | 'ON_COLOR_UNLOCKED'
+  | 'ON_STATION_WITH_ZOMBIE';
 export type NoteEffectType =
   | 'UNLOCK_EXIT'
   | 'UNLOCK_COLOR_BLUE'
   | 'UNLOCK_COLOR_GREEN'
   | 'SPAWN_ABOMINATION'
-  | 'SPAWN_HORDE';
+  | 'SPAWN_HORDE'
+  | 'CLOSE_ALL_DOORS'
+  | 'SPAWN_GAME_MASTER'
+  | 'WIN_ON_GAME_MASTER_KILLED'
+  | 'TRIGGER_TRAP'
+  | 'START_COUNTDOWN_DIE'
+  | 'SPAWN_UNIQUE_BOSS_OR_ACTIVATE';
 
 export interface MissionNote {
   id: string;
@@ -41,6 +55,10 @@ export interface MissionNote {
   triggerColor?: Exclude<TacticalColor, 'RED'>;
   effects: NoteEffectType[];
   isTriggered?: boolean;
+  trapConfig?: NoteTrapConfig;
+  remoteNoiseTokensToPlace?: number;
+  spawnsUniqueBossId?: string;
+  spawnsUniqueBossName?: string;
 }
 
 export interface ActiveMissionNote extends MissionNote {
@@ -51,6 +69,8 @@ export interface MissionVictoryRules {
   collectAllObjectives: boolean;
   activateAllSwitches?: boolean;
   requireAllSurvivorsAtExit: boolean;
+  allowPartialExitVictory?: boolean;
+  evaluateExitAtEndOfPlayerPhase?: boolean;
   randomizeBlueAndGreenObjectives?: boolean;
 }
 
@@ -58,6 +78,8 @@ export const DEFAULT_MISSION_VICTORY_RULES: MissionVictoryRules = {
   collectAllObjectives: true,
   activateAllSwitches: false,
   requireAllSurvivorsAtExit: true,
+  allowPartialExitVictory: false,
+  evaluateExitAtEndOfPlayerPhase: false,
   randomizeBlueAndGreenObjectives: false,
 };
 
@@ -133,4 +155,20 @@ export interface GameSnapshot {
   pendingFoundChoices?: Weapon[];
   boardBackgroundImage?: string;
   vehicles: Vehicle[];
+  activeTraps: ActiveTrapChallenge[];
+  survivorKeyItems: Record<string, string[]>;
+  droppedKeyItems: DroppedKeyItem[];
+  activeStations: Record<string, boolean>;
+  collectedStationObjectiveZoneIds: string[];
+  bossStunnedTurns: number;
+  countdownTurnRemaining: number | null;
+  pendingObjectiveChoice: PendingObjectiveChoice | null;
+  pendingRemoteNoiseAmount: number | null;
+}
+
+export interface PendingObjectiveChoice {
+  survivorId: string;
+  itemId?: string;
+  itemName?: string;
+  options: [ObjectiveChoiceOption, ObjectiveChoiceOption];
 }

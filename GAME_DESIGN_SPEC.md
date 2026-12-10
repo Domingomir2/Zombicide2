@@ -139,6 +139,24 @@ Estructura recomendada dentro de `src/app/`:
     7. **Objetivo Vivo / Portador de Llave (`TRAP_KILL_SPAWNED_ZOMBIE`, ej. #05):** Genera un `FATTY` (Gordo) vinculado a la trampa en esa casilla; al eliminarlo en combate, la trampa queda resuelta.
   * **Salida Bloqueada Inicialmente (`startsLocked` en `EXIT`):** En misiones con Notas de evento, la zona `EXIT` puede configurarse como **cerrada al inicio (`isExitUnlocked: false`)**, mostrando un candado sobre el marcador de salida hasta que una `MissionNote` ejecute `'UNLOCK_EXIT'`.
   * **Objetivos Ruidosos por Turno (`emitsNoiseEachTurn`):** Opcionalmente, en el editor se puede marcar un objetivo para que genere automáticamente `+1 ficha de ruido` en su casilla al inicio de cada Fase de Zombis mientras siga sin recogerse (ej. teléfonos sonando).
+  * **Objetos de Misión Portables, Estaciones Interactivas (TV) y Cuenta Atrás (`MissionKeyItem` & `DoomsdayCountdown`):**
+    1. **Objetos Clave de Misión (`keyItemId` / `keyItemName`):** Un objetivo puede entregar un **Objeto de Misión** (ej. *"Cinta VHS Real"*). Mientras un superviviente lo porte:
+       * Si el superviviente cae (`hp <= 0`), el objeto clave queda **caído en su casilla (`droppedKeyItems`)** para que otro superviviente pueda recogerlo (`1 acción`), salvo que la misión indique que destruirlo provoca `DEFEAT` inmediata.
+    2. **Elección Táctica al Recoger Objetivo (`objectiveChoices`, ej. Carta #09):** Un objetivo puede ofrecer **2 opciones** en un modal al recogerlo:
+       * **Opción A (Conservar Objeto Clave):** Guarda el objeto clave en el superviviente para usarlo más adelante.
+       * **Opción B (Destruir / Usar Ahora):** Descarta el objeto para aplicar un efecto táctico inmediato, como **aturdir al Jefe / Abominación durante `N` Fases de Zombis** (`stunnedTurns = 3`, impidiendo que se active y congelando su temporizador).
+    3. **Estación Fija en Zona (`isFixedStation`, ej. Carta #06 El Televisor):** Al interactuar con este objetivo, otorga su XP pero **permanece fijo en el tablero** como punto de activación. Cuando un superviviente con el `requiredKeyItemId` llega a esa zona lógica y pulsa **"Activar / Reproducir (1 acción)"**, la estación pasa a estado **Activo (`isStationActive = true`)**. En cuanto exista **al menos 1 zombi** en esa zona lógica mientras la estación esté activa, se dispara automáticamente la nota vinculada (`triggerType: 'ON_STATION_WITH_ZOMBIE'`, ej. `NOTE #2`).
+    4. **Reloj de Cuenta Atrás y Evacuación Parcial (`START_COUNTDOWN_DIE` / `allowPartialExitVictory`, ej. NOTE #2):**
+       * Al activarse `'START_COUNTDOWN_DIE'`, aparece un **Dado de Cuenta Atrás (`1` a `6`, límite `7 turnos`)** en la cabecera del HUD que avanza `+1` al final de cada Fase de Zombis (salvo si el jefe está aturdido). Si el contador supera el máximo antes de evacuar, declara `DEFEAT` (*"Se agotó el tiempo de la maldición"*).
+       * Si `allowPartialExitVictory` está activo, la misión se gana al finalizar la Fase de Jugadores cuando **al menos 1 superviviente vivo** se encuentre en `EXIT` (sin exigir que lleguen todos).
+  * **Señuelos Remotos de Ruido y Jefes Únicos Reincidentes (`PLACE_REMOTE_NOISE` & `SPAWN_UNIQUE_BOSS_OR_ACTIVATE`):**
+    1. **Colocar Fichas de Ruido Remotas (`PLACE_REMOTE_NOISE`, ej. Carta #08 Modulador de Voz):** Al recoger un objetivo o leer una nota con `remoteNoiseTokens > 0` (ej. `5`), el tablero entra en modo selección de zona (sin requerir Línea de Visión ni rango) para que el jugador elija **cualquier casilla jugable** y añada allí `+N` fichas de ruido (`zone.noiseTokens += N`) para atraer o desviar a los zombis.
+    2. **Jefe Único con Activación Extra si ya está en Tablero (`SPAWN_UNIQUE_BOSS_OR_ACTIVATE`, ej. Carta #05 Killer Abomination):**
+       * Al activarse este efecto, el motor comprueba si ya hay en el tablero un zombi vivo con ese `uniqueBossId` (ej. `'killer_abomination'`, 3 HP, requiere Daño 3 o Molotov).
+       * **Si no está en el tablero:** Lo genera en la **Zona de Aparición #1** (`spawnOrder === 1`, o la primera `SPAWN_ZONE` disponible).
+       * **Si ya está vivo en el tablero:** En lugar de duplicarlo, ejecuta **1 Activación Extra inmediata** (ataca si comparte zona lógica con supervivientes o avanza 1 zona lógica hacia ellos).
+    3. **Victoria Evaluada al Final de la Fase de Jugadores (`evaluateExitAtEndOfPlayerPhase`, ej. NOTE #1):** Cuando esta regla esté activa en `MissionVictoryRules`, tras desbloquearse `EXIT` y cumplirse los objetivos, la victoria se declara al cerrar la **Fase de Jugadores** (cuando todos los supervivientes vivos se encuentren en `EXIT`), permitiendo terminar acciones pendientes antes de extraer.
+
 * **Mecánica de Vehículos / Coches (`Vehicle` — Coche de Policía y Deportivo):**
   * **Tipos de Vehículo (`VehicleType`):**
     * **Coche de Policía (`POLICE_CAR`):** Se puede buscar en él (si no hay zombis en su zona lógica) y solo permite robar armas/objetos estándar o especiales policiales (`Pistola`, `Escopeta`, `Rifle`, `Subfusil`, `Linterna`, `Munición`). Se puede conducir.
@@ -875,8 +893,10 @@ export interface Zombie {
   type: ZombieType;
   zoneId: string;
   hp: number;
-  isGameMaster?: boolean;     // Puede abrir puertas cerradas y su muerte puede dar victoria
-  linkedTrapId?: string;      // Vincula el zombi a una trampa tipo #05
+  isGameMaster?: boolean;
+  linkedTrapId?: string;
+  uniqueBossId?: string;   // Identificador único de jefe reincidente (ej. 'killer_abomination')
+  bossDisplayName?: string;
 }
 
 // Añadir debajo de la interfaz Zombie en la Sección 4:
@@ -902,14 +922,8 @@ export type TacticalColor = 'RED' | 'BLUE' | 'GREEN';
 export type NoteTriggerType =
   | 'ON_ZONE_INTERACT'
   | 'ON_ALL_OBJECTIVES_COLLECTED'
-  | 'ON_COLOR_UNLOCKED';
-
-export type NoteEffectType =
-  | 'UNLOCK_EXIT'
-  | 'UNLOCK_COLOR_BLUE'
-  | 'UNLOCK_COLOR_GREEN'
-  | 'SPAWN_ABOMINATION'
-  | 'SPAWN_HORDE';
+  | 'ON_COLOR_UNLOCKED'
+  | 'ON_STATION_WITH_ZOMBIE'; // Se dispara al instante cuando una estación activa (ej. TV) comparte zona con un zombi
 
 export type NoteEffectType =
   | 'UNLOCK_EXIT'
@@ -920,7 +934,10 @@ export type NoteEffectType =
   | 'CLOSE_ALL_DOORS'
   | 'SPAWN_GAME_MASTER'
   | 'WIN_ON_GAME_MASTER_KILLED'
-  | 'TRIGGER_TRAP';
+  | 'TRIGGER_TRAP'
+  | 'START_COUNTDOWN_DIE'     // Inicia contador de turnos (1..6, derrota al pasar de 6)
+  | 'SPAWN_UNIQUE_BOSS_OR_ACTIVATE'; // Genera jefe único en Spawn #1 o le da 1 activación extra si ya existe
+
 
 export type TrapMechanismType =
   | 'DISCARD_OR_WOUND'      // Carta #08: descartar N cartas o recibir 1 herida por cada faltante
@@ -965,6 +982,11 @@ export interface MissionNote {
   trapConfig?: NoteTrapConfig;
 }
 
+export interface ObjectiveChoiceOption {
+  label: string;               // ej. "Conservar la Cinta VHS" o "Destruirla (Aturde al Jefe 3 turnos)"
+  actionType: 'KEEP_KEY_ITEM' | 'STUN_BOSS_3_TURNS' | 'UNLOCK_EXIT';
+}
+
 export interface ZoneObjectiveConfig {
   label: string;
   icon?: string;
@@ -972,14 +994,33 @@ export interface ZoneObjectiveConfig {
   xpReward: number;
   rewardWeaponId?: string;
   countsTowardVictory: boolean;
-  emitsNoiseEachTurn?: boolean; // Si true, añade +1 ficha de ruido al inicio de cada Fase de Zombis mientras siga activo
+  emitsNoiseEachTurn?: boolean;
+  // Propiedades de ruido remoto y jefe único (Cartas #08 y #05):
+  remoteNoiseTokensToPlace?: number;      // ej. 5 (permite poner 5 fichas de ruido en cualquier zona)
+  spawnsUniqueBossId?: string;            // ej. 'killer_abomination' (crea en Spawn #1 o activa si ya existe)
+  spawnsUniqueBossName?: string;          // ej. 'La Abominación Asesina'
+  // Propiedades para escenarios narrativos tipo The Ring:
+  grantsKeyItemId?: string;
+  grantsKeyItemName?: string;
+  isFixedStation?: boolean;
+  requiredKeyItemIdToActivate?: string;
+  triggersNoteNumberOnZombie?: number;
+  choices?: [ObjectiveChoiceOption, ObjectiveChoiceOption];
+}
+
+export interface DroppedKeyItem {
+  itemId: string;
+  itemName: string;
+  zoneId: string;
 }
 
 export interface MissionVictoryRules {
-  collectAllObjectives: boolean;       // Por defecto true
-  activateAllSwitches?: boolean;       // Opcional: exigir accionar interruptores del mapa
-  requireAllSurvivorsAtExit: boolean;  // Por defecto true (llegar todos a EXIT tras objetivos)
-  randomizeBlueAndGreenObjectives?: boolean; // Sortea 1 Azul y 1 Verde al azar entre los objetivos rojos al iniciar
+  collectAllObjectives: boolean;
+  activateAllSwitches?: boolean;
+  requireAllSurvivorsAtExit: boolean;
+  allowPartialExitVictory?: boolean;
+  evaluateExitAtEndOfPlayerPhase?: boolean; // Evalúa victoria en EXIT al finalizar la Fase de Jugadores
+  randomizeBlueAndGreenObjectives?: boolean;
 }
 
 export interface Zone {
@@ -1035,6 +1076,12 @@ export interface GameSnapshot {
   activeNoteModal: MissionNote | null; // Nota recién activada pendiente de leer/cerrar por los jugadores
   vehicles: Vehicle[];
   activeTraps: ActiveTrapChallenge[];
+  survivorKeyItems: Record<string, string[]>; // survivorId -> array de keyItemIds que porta
+  droppedKeyItems: DroppedKeyItem[];          // Objetos clave caídos en el suelo si muere su portador
+  activeStations: Record<string, boolean>;    // zoneId -> true si la estación (ej. TV) está reproduciendo
+  bossStunnedTurns: number;                   // Turnos restantes de aturdimiento del Jefe/Abominación
+  countdownTurnRemaining: number | null;      // Contador activo (ej. 7 turnos) tras START_COUNTDOWN_DIE
+  pendingRemoteNoiseAmount: number | null; // > 0 mientras el jugador elige casilla para colocar ruido remoto
 }
 
 export interface PlayerAssignment {
@@ -1257,6 +1304,12 @@ export interface SupabaseGameRow {
         * En `MissionEditorComponent`, permitir añadir a cualquier nota los nuevos efectos (**Cerrar todas las puertas**, **Invocar Game Master**, **Victoria al matar al Game Master**) y configurar opcionalmente una **Trampa / Reto** eligiendo entre los 6 tipos (`DISCARD_OR_WOUND`, `ALLY_ACTIONS_RESCUE`, `SELF_ROLL_LOCKS`, `ZONE_ACTIONS_RISK`, `ZONE_ROLL_KEY_RISK`, `KILL_LINKED_FATTY`) con sus parámetros numéricos (`targetCount`, `successRollMin`, `woundOnRollOne`).
         * En `GameStateService` y el panel de acciones del HUD, mostrar dinámicamente el botón de resolución de trampa cuando el superviviente activo esté afectado o en una zona con trampa sin resolver (ej. *"Forzar Cerrojo (4+)"*, *"Liberar Compañero"*, *"Buscar Llave (5+)"*, *"Cruzar Alambre"*), bloquear movimiento/acciones según corresponda y sincronizar `activeTraps` en Supabase.
         * En `AiDirectorService`, permitir que los zombis con `isGameMaster: true` abran puertas cerradas en su camino (activando el spawn de edificio correspondiente).
+      * **Objetos Clave, Estaciones Fijas (TV) y Cuenta Atrás (`MissionNote` & `ZoneObjectiveConfig`):**
+        * En `MissionEditorComponent`, permitir configurar en un objetivo: **Otorgar Objeto Clave** (`grantsKeyItemId`/`Name`), **Elección A/B al recoger** (conservar objeto vs. aturdir jefe 3 turnos), **Estación Fija en zona** (`isFixedStation`, requiriendo un objeto clave para activarse y disparando una `NOTE #N` al coincidir con un zombi), y en las notas añadir el efecto **`START_COUNTDOWN_DIE` (Cuenta atrás de 7 turnos)** y la regla **`allowPartialExitVictory`**.
+        * En `GameStateService`, `AiDirectorService` y el HUD, gestionar el transporte/caída de objetos clave, el botón **"Reproducir / Activar Estación (1 acción)"**, la detección inmediata cuando un zombi entra en la zona lógica de una estación activa (disparando `NOTE #2`), el congelamiento de jefe durante `bossStunnedTurns > 0` y el widget de cuenta atrás en la cabecera superior.
+      * **Ruido Remoto, Jefe Único Reincidente y Victoria al Cierre de Fase (`ZoneObjectiveConfig` & `MissionNote`):**
+        * En `MissionEditorComponent`, permitir configurar en un objetivo: **Colocar N Fichas de Ruido Remotas** (`remoteNoiseTokensToPlace`, ej. `5`), **Invocar / Reactivar Jefe Único en Spawn #1** (`spawnsUniqueBossId` / `Name`), y en las reglas de victoria activar **"Evaluar salida al final de la Fase de Jugadores"** (`evaluateExitAtEndOfPlayerPhase`).
+        * En `GameStateService` y `AiDirectorService`, activar el selector de casilla del tablero cuando `pendingRemoteNoiseAmount() > 0` para sumar esas fichas de ruido donde haga clic el jugador, y resolver `SPAWN_UNIQUE_BOSS_OR_ACTIVATE` creando la Abominación única en `spawnOrder === 1` o ejecutando su activación inmediata si ya estaba viva.
 
   19. **Mecánica de Vehículos / Coches (`Vehicle`, `BoardComponent`, `CombatService` & `GameStateService`):**
       * **Editor de Misiones (`MissionEditorComponent`):** Añadir herramienta para colocar **Coche de Policía (`POLICE_CAR`)** o **Deportivo Macarra (`PIMP_MOBILE`)** en cualquier casilla de tipo `STREET`.

@@ -12,6 +12,13 @@
 .active-profile h3 { margin:3px 0; font-family:'Barlow Condensed',sans-serif; font-size:19px; text-transform:uppercase; }
 .active-profile p { margin:0;color:var(--acid);font-size:9px; }
 .controller-line { margin-top:5px!important; color:#c4d28a!important; }
+.trap-status,.trap-challenge p { margin:8px 0; color:#ffb09f; font-size:9px; line-height:1.5; }
+.trap-challenge { padding:7px; border:1px solid #a34a3d; background:#271a18; }
+.key-item-status { margin:8px 0; padding:7px; border:1px solid #aa9658; color:#eadb9b; font-size:9px; line-height:1.5; overflow-wrap:anywhere; }
+.action-button.station-action { border-color:#70a68e; color:#9ee0bd; }
+.action-button.key-item-action { border-color:#aa9658; color:#eadb9b; }
+.station-status { margin:7px 0; color:#9ee0bd; font-size:9px; }
+.action-button.trap-action { border-color:#d0935a; color:#f0b879; }
 .action-pips { display:grid;grid-template-columns:repeat(2,7px);gap:4px; }
 .action-pips i { width:7px;height:7px;border:1px solid #596158;transform:rotate(45deg); }
 .action-pips i.ready { background:var(--acid);border-color:var(--acid); }

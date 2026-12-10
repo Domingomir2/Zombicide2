@@ -1,5 +1,13 @@
 import { Injectable, inject, signal } from '@angular/core';
-import type { TacticalColor, Zone, ZoneObjectiveConfig, ZoneType } from '../models/board.models';
+import type {
+  NoteTrapConfig,
+  ObjectiveChoiceOption,
+  TacticalColor,
+  TrapMechanismType,
+  Zone,
+  ZoneObjectiveConfig,
+  ZoneType,
+} from '../models/board.models';
 import { WEAPON_CATALOG } from '../models/card.models';
 import type { Survivor } from '../models/entity.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
@@ -37,6 +45,14 @@ interface PortableMission {
 
 const DANGER_LEVELS: DangerLevel[] = ['BLUE', 'YELLOW', 'ORANGE', 'RED'];
 const TACTICAL_COLORS: TacticalColor[] = ['RED', 'BLUE', 'GREEN'];
+const TRAP_MECHANISMS: TrapMechanismType[] = [
+  'DISCARD_OR_WOUND',
+  'ALLY_ACTIONS_RESCUE',
+  'SELF_ROLL_LOCKS',
+  'ZONE_ACTIONS_RISK',
+  'ZONE_ROLL_KEY_RISK',
+  'KILL_LINKED_FATTY',
+];
 const WEAPON_IDS = new Set(WEAPON_CATALOG.map((weapon) => weapon.id));
 const isTacticalColor = (value: unknown): value is TacticalColor =>
   typeof value === 'string' && TACTICAL_COLORS.includes(value as TacticalColor);
@@ -717,6 +733,15 @@ export class MissionService {
       rewardWeaponId,
       countsTowardVictory,
       emitsNoiseEachTurn,
+      remoteNoiseTokensToPlace,
+      spawnsUniqueBossId,
+      spawnsUniqueBossName,
+      grantsKeyItemId,
+      grantsKeyItemName,
+      isFixedStation,
+      requiredKeyItemIdToActivate,
+      triggersNoteNumberOnZombie,
+      choices,
     } = value;
     if (
       typeof label !== 'string' ||
@@ -731,7 +756,35 @@ export class MissionService {
       (rewardWeaponId !== undefined &&
         (typeof rewardWeaponId !== 'string' || !WEAPON_IDS.has(rewardWeaponId))) ||
       typeof countsTowardVictory !== 'boolean' ||
-      (emitsNoiseEachTurn !== undefined && typeof emitsNoiseEachTurn !== 'boolean')
+      (emitsNoiseEachTurn !== undefined && typeof emitsNoiseEachTurn !== 'boolean') ||
+      (remoteNoiseTokensToPlace !== undefined &&
+        (!Number.isInteger(remoteNoiseTokensToPlace) ||
+          (remoteNoiseTokensToPlace as number) < 1 ||
+          (remoteNoiseTokensToPlace as number) > 50)) ||
+      (spawnsUniqueBossId !== undefined &&
+        (typeof spawnsUniqueBossId !== 'string' ||
+          !spawnsUniqueBossId.trim() ||
+          spawnsUniqueBossId.trim().length > 80)) ||
+      (spawnsUniqueBossName !== undefined &&
+        (typeof spawnsUniqueBossName !== 'string' ||
+          !spawnsUniqueBossName.trim() ||
+          spawnsUniqueBossName.trim().length > 80)) ||
+      (spawnsUniqueBossName !== undefined && spawnsUniqueBossId === undefined) ||
+      (grantsKeyItemId !== undefined &&
+        (typeof grantsKeyItemId !== 'string' || !grantsKeyItemId.trim())) ||
+      (grantsKeyItemName !== undefined &&
+        (typeof grantsKeyItemName !== 'string' || !grantsKeyItemName.trim())) ||
+      (isFixedStation !== undefined && typeof isFixedStation !== 'boolean') ||
+      (requiredKeyItemIdToActivate !== undefined &&
+        (typeof requiredKeyItemIdToActivate !== 'string' || !requiredKeyItemIdToActivate.trim())) ||
+      (triggersNoteNumberOnZombie !== undefined &&
+        (!Number.isInteger(triggersNoteNumberOnZombie) || (triggersNoteNumberOnZombie as number) < 1)) ||
+      ((requiredKeyItemIdToActivate !== undefined || triggersNoteNumberOnZombie !== undefined) &&
+        isFixedStation !== true) ||
+      (choices !== undefined && !this.isValidObjectiveChoices(choices)) ||
+      (Array.isArray(choices) &&
+        choices.some((option) => isRecord(option) && option['actionType'] === 'KEEP_KEY_ITEM') &&
+        (typeof grantsKeyItemId !== 'string' || !grantsKeyItemId.trim()))
     ) {
       throw new Error(`La configuración del objetivo de ${zoneId} no es válida.`);
     }
@@ -744,7 +797,34 @@ export class MissionService {
       ...(typeof rewardWeaponId === 'string' ? { rewardWeaponId } : {}),
       countsTowardVictory,
       ...(typeof emitsNoiseEachTurn === 'boolean' ? { emitsNoiseEachTurn } : {}),
+      ...(typeof remoteNoiseTokensToPlace === 'number' ? { remoteNoiseTokensToPlace } : {}),
+      ...(typeof spawnsUniqueBossId === 'string'
+        ? { spawnsUniqueBossId: spawnsUniqueBossId.trim() }
+        : {}),
+      ...(typeof spawnsUniqueBossName === 'string'
+        ? { spawnsUniqueBossName: spawnsUniqueBossName.trim() }
+        : {}),
+      ...(typeof grantsKeyItemId === 'string' ? { grantsKeyItemId: grantsKeyItemId.trim() } : {}),
+      ...(typeof grantsKeyItemName === 'string' ? { grantsKeyItemName: grantsKeyItemName.trim() } : {}),
+      ...(typeof isFixedStation === 'boolean' ? { isFixedStation } : {}),
+      ...(typeof requiredKeyItemIdToActivate === 'string'
+        ? { requiredKeyItemIdToActivate: requiredKeyItemIdToActivate.trim() }
+        : {}),
+      ...(typeof triggersNoteNumberOnZombie === 'number' ? { triggersNoteNumberOnZombie } : {}),
+      ...(Array.isArray(choices) ? { choices: structuredClone(choices) as ZoneObjectiveConfig['choices'] } : {}),
     };
+  }
+
+  private isValidObjectiveChoices(value: unknown): value is [ObjectiveChoiceOption, ObjectiveChoiceOption] {
+    const actionTypes = ['KEEP_KEY_ITEM', 'STUN_BOSS_3_TURNS', 'UNLOCK_EXIT'];
+    return Array.isArray(value) &&
+      value.length === 2 &&
+      value.every((option) =>
+        isRecord(option) &&
+        typeof option['label'] === 'string' &&
+        option['label'].trim().length > 0 &&
+        actionTypes.includes(option['actionType'] as string),
+      );
   }
 
   private parseMissionVehicles(value: unknown, zones: Zone[]): Vehicle[] {
@@ -801,6 +881,7 @@ export class MissionService {
       'ON_ZONE_INTERACT',
       'ON_ALL_OBJECTIVES_COLLECTED',
       'ON_COLOR_UNLOCKED',
+      'ON_STATION_WITH_ZOMBIE',
     ];
     const effects: NoteEffectType[] = [
       'UNLOCK_EXIT',
@@ -808,6 +889,12 @@ export class MissionService {
       'UNLOCK_COLOR_GREEN',
       'SPAWN_ABOMINATION',
       'SPAWN_HORDE',
+      'CLOSE_ALL_DOORS',
+      'SPAWN_GAME_MASTER',
+      'WIN_ON_GAME_MASTER_KILLED',
+      'TRIGGER_TRAP',
+      'START_COUNTDOWN_DIE',
+      'SPAWN_UNIQUE_BOSS_OR_ACTIVATE',
     ];
     const notes = value.map((entry, index): MissionNote => {
       if (!isRecord(entry)) throw new Error(`La nota ${index + 1} no es válida.`);
@@ -820,7 +907,11 @@ export class MissionService {
         triggerType,
         targetZoneId,
         triggerColor,
+        remoteNoiseTokensToPlace,
+        spawnsUniqueBossId,
+        spawnsUniqueBossName,
       } = entry;
+      const trapConfig = entry['trapConfig'];
       if (
         typeof id !== 'string' || !id.trim() ||
         !Number.isInteger(noteNumber) || (noteNumber as number) < 1 ||
@@ -832,6 +923,20 @@ export class MissionService {
         !entry['effects'].every((effect) => typeof effect === 'string' &&
           effects.includes(effect as NoteEffectType)) ||
         (triggerColor !== undefined && triggerColor !== 'BLUE' && triggerColor !== 'GREEN') ||
+        (remoteNoiseTokensToPlace !== undefined &&
+          (!Number.isInteger(remoteNoiseTokensToPlace) ||
+            (remoteNoiseTokensToPlace as number) < 1 ||
+            (remoteNoiseTokensToPlace as number) > 50)) ||
+        (spawnsUniqueBossId !== undefined &&
+          (typeof spawnsUniqueBossId !== 'string' ||
+            !spawnsUniqueBossId.trim() ||
+            spawnsUniqueBossId.trim().length > 80)) ||
+        (spawnsUniqueBossName !== undefined &&
+          (typeof spawnsUniqueBossName !== 'string' ||
+            !spawnsUniqueBossName.trim() ||
+            spawnsUniqueBossName.trim().length > 80)) ||
+        (spawnsUniqueBossName !== undefined && spawnsUniqueBossId === undefined) ||
+        (trapConfig !== undefined && !this.isValidNoteTrapConfig(trapConfig)) ||
         (triggerType === 'ON_ZONE_INTERACT' && typeof targetZoneId !== 'string') ||
         (targetZoneId !== undefined && typeof targetZoneId !== 'string')
       ) {
@@ -853,6 +958,10 @@ export class MissionService {
         }
         noteZones.add(targetZoneId as string);
       }
+      const noteEffects = [...entry['effects']] as NoteEffectType[];
+      if (trapConfig !== undefined && !noteEffects.includes('TRIGGER_TRAP')) {
+        noteEffects.push('TRIGGER_TRAP');
+      }
       return {
         id: id.trim(),
         noteNumber: noteNumber as number,
@@ -862,7 +971,15 @@ export class MissionService {
         triggerType: triggerType as NoteTriggerType,
         ...(typeof targetZoneId === 'string' ? { targetZoneId } : {}),
         ...(triggerColor === 'BLUE' || triggerColor === 'GREEN' ? { triggerColor } : {}),
-        effects: [...entry['effects']] as NoteEffectType[],
+        ...(typeof remoteNoiseTokensToPlace === 'number' ? { remoteNoiseTokensToPlace } : {}),
+        ...(typeof spawnsUniqueBossId === 'string'
+          ? { spawnsUniqueBossId: spawnsUniqueBossId.trim() }
+          : {}),
+        ...(typeof spawnsUniqueBossName === 'string'
+          ? { spawnsUniqueBossName: spawnsUniqueBossName.trim() }
+          : {}),
+        effects: noteEffects,
+        ...(trapConfig !== undefined ? { trapConfig: structuredClone(trapConfig) } : {}),
         isTriggered: false,
       };
     });
@@ -873,7 +990,37 @@ export class MissionService {
     )) {
       throw new Error('Todos los marcadores NOTE deben corresponder a una nota interactiva.');
     }
+    for (const zone of zones) {
+      const noteNumber = zone.objectiveConfig?.triggersNoteNumberOnZombie;
+      if (noteNumber !== undefined && !notes.some((note) =>
+        note.noteNumber === noteNumber && note.triggerType === 'ON_STATION_WITH_ZOMBIE',
+      )) {
+        throw new Error(`La estación ${zone.id} referencia una nota de zombis inexistente.`);
+      }
+    }
+    if (notes.some((note) => note.triggerType === 'ON_STATION_WITH_ZOMBIE') &&
+      !zones.some((zone) =>
+        zone.objectiveConfig?.isFixedStation === true &&
+        zone.objectiveConfig.triggersNoteNumberOnZombie !== undefined,
+      )) {
+      throw new Error('Vincula la nota de estación con zombis a una estación fija.');
+    }
     return notes.sort((first, second) => first.noteNumber - second.noteNumber);
+  }
+
+  private isValidNoteTrapConfig(value: unknown): value is NoteTrapConfig {
+    if (!isRecord(value)) return false;
+    const { mechanism, targetCount, successRollMin, woundOnRollOne, blocksMovement, blocksAllActions } = value;
+    return typeof mechanism === 'string' &&
+      TRAP_MECHANISMS.includes(mechanism as TrapMechanismType) &&
+      Number.isInteger(targetCount) &&
+      (targetCount as number) >= 1 &&
+      (targetCount as number) <= 20 &&
+      (successRollMin === undefined ||
+        (Number.isInteger(successRollMin) && (successRollMin as number) >= 2 && (successRollMin as number) <= 6)) &&
+      (woundOnRollOne === undefined || typeof woundOnRollOne === 'boolean') &&
+      (blocksMovement === undefined || typeof blocksMovement === 'boolean') &&
+      (blocksAllActions === undefined || typeof blocksAllActions === 'boolean');
   }
 
   private isValidNoteImage(value: unknown): value is string {
@@ -893,11 +1040,16 @@ export class MissionService {
       collectAllObjectives,
       activateAllSwitches,
       requireAllSurvivorsAtExit,
+      allowPartialExitVictory,
+      evaluateExitAtEndOfPlayerPhase,
       randomizeBlueAndGreenObjectives,
     } = value;
     if (
       typeof collectAllObjectives !== 'boolean' ||
       typeof requireAllSurvivorsAtExit !== 'boolean' ||
+      (allowPartialExitVictory !== undefined && typeof allowPartialExitVictory !== 'boolean') ||
+      (evaluateExitAtEndOfPlayerPhase !== undefined &&
+        typeof evaluateExitAtEndOfPlayerPhase !== 'boolean') ||
       (activateAllSwitches !== undefined && typeof activateAllSwitches !== 'boolean') ||
       (randomizeBlueAndGreenObjectives !== undefined &&
         typeof randomizeBlueAndGreenObjectives !== 'boolean')
@@ -909,6 +1061,8 @@ export class MissionService {
       collectAllObjectives,
       activateAllSwitches: activateAllSwitches === true,
       requireAllSurvivorsAtExit,
+      allowPartialExitVictory: allowPartialExitVictory === true,
+      evaluateExitAtEndOfPlayerPhase: evaluateExitAtEndOfPlayerPhase === true,
       randomizeBlueAndGreenObjectives: randomizeBlueAndGreenObjectives === true,
     };
   }

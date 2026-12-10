@@ -226,6 +226,12 @@ export class MissionStoryAiService {
       UNLOCK_COLOR_GREEN: 'se habilita el acceso Verde',
       SPAWN_ABOMINATION: 'aparece una Abominación',
       SPAWN_HORDE: 'irrumpe una horda de zombis',
+      CLOSE_ALL_DOORS: 'todas las puertas se cierran de golpe',
+      SPAWN_GAME_MASTER: 'el Game Master aparece en el tablero',
+      WIN_ON_GAME_MASTER_KILLED: 'derrotar al Game Master puede ser la única salida',
+      TRIGGER_TRAP: 'se activa una trampa interactiva',
+      START_COUNTDOWN_DIE: 'comienza una cuenta atrás de siete turnos',
+      SPAWN_UNIQUE_BOSS_OR_ACTIVATE: 'un jefe único aparece o vuelve a la carga',
     };
     return descriptions[effect];
   }

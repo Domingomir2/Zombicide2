@@ -1,6 +1,8 @@
 <div class="board-caption">
   <span>
-    @if (state.targetingMode()?.stage === 'ZONE') {
+    @if (state.pendingRemoteNoiseAmount(); as remoteNoiseAmount) {
+      Selecciona cualquier zona para colocar +{{ remoteNoiseAmount }} fichas de ruido
+    } @else if (state.targetingMode()?.stage === 'ZONE') {
       Selecciona una zona marcada para atacar
     } @else if (state.targetingMode()?.stage === 'ZOMBIE') {
       Elige el zombi concreto de la zona
@@ -45,6 +47,7 @@
       [class.closed-door-zone]="zone.type !== 'VOID' && isClosedDoorZone(zone.id)"
       [class.attack-zone]="zone.type !== 'VOID' && isAttackZone(zone.id)"
       [class.selected-target-zone]="zone.type !== 'VOID' && isSelectedTargetZone(zone.id)"
+      [class.remote-noise-target]="zone.type !== 'VOID' && state.pendingRemoteNoiseAmount() !== null"
       [attr.aria-label]="zoneLabel(zone)"
       (click)="onZoneClick(zone)"
     >

@@ -1,8 +1,8 @@
-import type { Zone } from './board.models';
+import type { ActiveTrapChallenge, DroppedKeyItem, Zone } from './board.models';
 import type { Weapon } from './card.models';
 import type { Skill, Survivor, Zombie } from './entity.models';
 import type { SurvivorMatchStats } from './entity.models';
-import type { ActiveMissionNote, CombatLogEntry, DangerLevel, GameStatus, MissionMeta, MissionNote, MissionVictoryRules, UnlockedColors, Vehicle, ZombieType } from './game.models';
+import type { ActiveMissionNote, CombatLogEntry, DangerLevel, GameStatus, MissionMeta, MissionNote, MissionVictoryRules, PendingObjectiveChoice, UnlockedColors, Vehicle, ZombieType } from './game.models';
 
 export interface MissionDefinition {
   id: string;
@@ -124,6 +124,15 @@ export interface PersistedGameState {
   notes: MissionNote[];
   activeNoteModal: ActiveMissionNote | null;
   pendingNoteModals?: ActiveMissionNote[];
+  activeTraps?: ActiveTrapChallenge[];
+  survivorKeyItems?: Record<string, string[]>;
+  droppedKeyItems?: DroppedKeyItem[];
+  activeStations?: Record<string, boolean>;
+  collectedStationObjectiveZoneIds?: string[];
+  bossStunnedTurns?: number;
+  countdownTurnRemaining?: number | null;
+  pendingObjectiveChoice?: PendingObjectiveChoice | null;
+  pendingRemoteNoiseAmount?: number | null;
   isFreeInventoryReorg?: boolean;
   defeatReason?: string;
   currentPhase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';

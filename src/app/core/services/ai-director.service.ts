@@ -17,6 +17,23 @@ export class AiDirectorService {
   private readonly boardService = inject(BoardService);
   readonly isRunning = signal(false);
 
+  constructor() {
+    this.state.registerUniqueBossActivationHandler((zombieId) =>
+      this.activateUniqueBossImmediately(zombieId),
+    );
+  }
+
+  async activateUniqueBossImmediately(zombieId: string): Promise<void> {
+    const zombie = this.state.zombies().find((candidate) =>
+      candidate.id === zombieId && candidate.hp > 0,
+    );
+    if (!zombie) return;
+    const attacks: ZombieAttack[] = [];
+    this.activateZombie(zombieId, attacks);
+    await this.resolveZombieAttacks(attacks);
+    this.state.markLocalMutation();
+  }
+
   async executeZombiePhase(): Promise<void> {
     if (this.isRunning()) return;
     this.isRunning.set(true);
@@ -144,6 +161,10 @@ export class AiDirectorService {
       (candidate) => candidate.id === zombieId && candidate.hp > 0,
     );
     if (!zombie) return;
+    if (
+      (zombie.isGameMaster === true || zombie.uniqueBossId !== undefined) &&
+      this.state.bossStunnedTurns() > 0
+    ) return;
 
     const zones = this.state.zones();
     const survivorsInZone = this.state.survivors().filter(
@@ -181,7 +202,13 @@ export class AiDirectorService {
 
     const routes = targetZoneIds
       .map((targetZoneId) =>
-        this.boardService.findShortestPath(zones, zombie.zoneId, targetZoneId),
+        this.boardService.findShortestPath(
+          zones,
+          zombie.zoneId,
+          targetZoneId,
+          zombie.isGameMaster === true,
+          this.state.unlockedColors(),
+        ),
       )
       .filter((route) => route.length > 1);
 
@@ -208,9 +235,31 @@ export class AiDirectorService {
       this.boardService.areSameLogicalZone(zombie.zoneId, targetZoneId, zones)
     ) return;
 
+    if (zombie.isGameMaster === true) {
+      const sourceZoneIds = new Set(
+        this.boardService.getLogicalZoneIds(zombie.zoneId, zones),
+      );
+      const doorSource = zones.find((zone) =>
+        sourceZoneIds.has(zone.id) &&
+        zone.connections.some((connection) =>
+          connection.targetZoneId === targetZoneId &&
+          connection.hasDoor &&
+          !connection.isDoorOpen,
+        ),
+      );
+      if (doorSource) {
+        const roomsToSpawn = this.state.openDoorForGameMaster(
+          doorSource.id,
+          targetZoneId,
+        );
+        if (roomsToSpawn !== null) this.spawnBuildingRooms(roomsToSpawn);
+        return;
+      }
+    }
+
     this.state.moveZombie(zombie.id, targetZoneId);
     this.state.addCombatLog(
-      `${this.getZombieName(zombie.type)} avanza a la zona ${targetZoneId.replace('z-', '')}.`,
+      `${zombie.bossDisplayName ?? this.getZombieName(zombie.type)} avanza a la zona ${targetZoneId.replace('z-', '')}.`,
     );
   }
 
@@ -374,6 +423,7 @@ export class AiDirectorService {
       hp: type === 'FATTY' ? 2 : type === 'ABOMINATION' ? 3 : 1,
     };
     this.state.zombies.update((zombies) => [...zombies, zombie]);
+    this.state.evaluateStationZombieTriggers(zoneId);
     return true;
   }
 

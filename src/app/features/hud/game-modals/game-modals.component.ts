@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, output, signal } from '@angular/core';
 import type { DangerLevel } from '../../../core/models/game.models';
 import type { SkillId, Survivor } from '../../../core/models/entity.models';
 import type { Weapon } from '../../../core/models/card.models';
@@ -11,6 +11,7 @@ import { SurvivorSkillsComponent } from '../survivor-skills.component';
 @Component({
   selector: 'app-game-modals',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [InventoryComponent, TradeComponent, SurvivorSkillsComponent],
   templateUrl: './game-modals.component.html',
   styleUrl: './game-modals.component.css',
@@ -72,6 +73,10 @@ export class GameModalsComponent {
 
   protected inspectedSurvivor(): Survivor | null {
     return this.state.survivors().find((survivor) => survivor.id === this.inspectedSurvivorId()) ?? null;
+  }
+
+  protected survivorName(survivorId: string): string {
+    return this.state.survivors().find((survivor) => survivor.id === survivorId)?.name ?? 'El equipo';
   }
 
   protected survivorForDamage(survivorId: string): Survivor | null {

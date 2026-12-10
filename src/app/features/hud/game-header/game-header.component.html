@@ -33,6 +33,18 @@
       </div>
     }
   </div>
+  @if (state.countdownTurnRemaining() !== null) {
+    <div class="countdown-status" role="status" aria-live="polite">
+      <span>Cuenta atrás</span>
+      <b>{{ state.countdownTurnRemaining() }} turnos</b>
+    </div>
+  }
+  @if (state.bossStunnedTurns() > 0) {
+    <div class="boss-stun-status" role="status" aria-live="polite">
+      <span>Jefe aturdido</span>
+      <b>{{ state.bossStunnedTurns() }} fases</b>
+    </div>
+  }
   <button type="button" class="mission-button" (click)="missionRequested.emit()">Misión</button>
   @if (isWaitingForPlayer()) {
     <div class="turn-wait-banner" role="status" aria-live="polite">

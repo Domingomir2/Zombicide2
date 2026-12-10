@@ -1,5 +1,6 @@
-import { Component, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, output, signal } from '@angular/core';
 import type { Weapon } from '../../../core/models/card.models';
+import type { ActiveTrapChallenge } from '../../../core/models/board.models';
 import type { DangerLevel } from '../../../core/models/game.models';
 import type { Survivor } from '../../../core/models/entity.models';
 import { AiDirectorService } from '../../../core/services/ai-director.service';
@@ -10,6 +11,7 @@ import { SupabaseSyncService } from '../../../core/services/supabase-sync.servic
 @Component({
   selector: 'app-active-survivor-panel',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './active-survivor-panel.component.html',
   styleUrl: './active-survivor-panel.component.css',
 })
@@ -42,6 +44,18 @@ export class ActiveSurvivorPanelComponent {
 
   protected actionPipsLabel(survivor: Survivor): string {
     return `${survivor.actionsLeft} acciones y ${this.state.availableFreeActionCount(survivor)} gratuitas`;
+  }
+
+  protected trapActionLabel(trap: ActiveTrapChallenge): string {
+    const labels = {
+      ALLY_ACTIONS_RESCUE: 'Liberar Compañero',
+      SELF_ROLL_LOCKS: `Forzar Cerrojo (${trap.config.successRollMin ?? 4}+)`,
+      ZONE_ACTIONS_RISK: 'Cruzar Trampa',
+      ZONE_ROLL_KEY_RISK: `Buscar Llave (${trap.config.successRollMin ?? 5}+)`,
+      DISCARD_OR_WOUND: 'Resolver Descarte',
+      KILL_LINKED_FATTY: 'Eliminar al Gordo',
+    } as const;
+    return labels[trap.config.mechanism];
   }
 
   protected weaponTooltip(weapon: Weapon): string {

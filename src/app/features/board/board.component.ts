@@ -377,6 +377,10 @@ export class BoardComponent {
   protected onZoneClick(zone: Zone): void {
     if (zone.type === 'VOID') return;
     if (!this.state.canControlActiveSurvivor()) return;
+    if (this.state.pendingRemoteNoiseAmount() !== null) {
+      this.state.placeRemoteNoise(zone.id);
+      return;
+    }
     const targeting = this.state.targetingMode();
     if (targeting?.stage === 'ZONE') {
       this.state.selectTargetZone(zone.id, this.attackZoneIds());
