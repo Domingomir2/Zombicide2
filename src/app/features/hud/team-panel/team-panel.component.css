@@ -29,6 +29,8 @@
 .health-track { width:64px; height:5px; background:#3a403b; overflow:hidden; }
 .health-track span { display:block; height:100%; background:var(--acid); }
 .health-row small { color:var(--muted); font-size:8px; white-space:nowrap; }
+.vehicle-role { display:flex; align-items:center; gap:4px; margin-top:5px; color:#b7d4f5; font-size:8px; text-transform:uppercase; }
+.vehicle-role svg { width:11px; height:11px; flex:0 0 auto; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
 .action-pips { display:grid; grid-template-columns:repeat(2,7px); gap:4px; }
 .action-pips i { width:7px; height:7px; border:1px solid #596158; transform:rotate(45deg); }
 .action-pips i.ready { background:var(--acid); border-color:var(--acid); }

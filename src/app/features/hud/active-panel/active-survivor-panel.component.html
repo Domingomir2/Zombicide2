@@ -54,9 +54,45 @@
       <p class="targeting-prompt">{{ state.targetingMode()?.stage === 'ZONE' ? 'Elige una zona objetivo resaltada.' : state.targetingMode()?.stage === 'ZOMBIE' ? 'Elige un zombi de la zona seleccionada.' : 'Resolviendo ataque...' }}</p>
       <button class="action-button cancel-aim" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="cancelAttack()">Cancelar apuntado</button>
     } @else {
-      <button class="action-button attack" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="attack()">Atacar{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
+      @if (state.isSurvivorInVehicle(state.activeSurvivorId())) {
+        <p class="targeting-prompt">Los ocupantes no pueden atacar desde el coche.</p>
+      }
+      <button class="action-button attack" type="button" [disabled]="!state.canControlActiveSurvivor() || state.isSurvivorInVehicle(state.activeSurvivorId())" (click)="attack()">Atacar{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
     }
-    <button class="action-button search" type="button" [disabled]="!state.canSearchActiveSurvivor()" (click)="state.search()">Buscar{{ searchIsFree() ? ' (Gratis)' : '' }}</button>
+    @if (state.activeLogicalZoneVehicles().length === 0) {
+      <button class="action-button search" type="button" [disabled]="!state.canSearchActiveSurvivor()" (click)="state.search()">Buscar{{ searchIsFree() ? ' (Gratis)' : '' }}</button>
+    }
+    @if (state.vehicleForSurvivor(state.activeSurvivorId()); as occupiedVehicle) {
+      @if (occupiedVehicle.driverSurvivorId === state.activeSurvivorId()) {
+        @for (destination of state.vehicleDriveDestinations(occupiedVehicle.id); track destination) {
+          <button
+            class="action-button"
+            type="button"
+            [disabled]="!state.canDriveVehicleTo(occupiedVehicle.id, destination)"
+            (click)="state.driveVehicle(occupiedVehicle.id, destination)"
+          >
+            Conducir {{ state.vehicleDriveStepCount(occupiedVehicle.id, destination) }}
+            {{ state.vehicleDriveStepCount(occupiedVehicle.id, destination) === 1 ? 'zona' : 'zonas' }} hasta {{ destination }}
+          </button>
+        }
+      } @else if (occupiedVehicle.driverSurvivorId === null) {
+        <button class="action-button" type="button" [disabled]="!state.canTakeDriverSeat(occupiedVehicle.id)" (click)="state.takeDriverSeat(occupiedVehicle.id)">
+          Ponerse al volante
+        </button>
+      }
+      <button class="action-button" type="button" [disabled]="!state.canExitVehicle(occupiedVehicle.id)" (click)="state.exitVehicle(occupiedVehicle.id)">
+        Bajar del coche
+      </button>
+    } @else {
+      @for (vehicle of state.activeLogicalZoneVehicles(); track vehicle.id) {
+        <button class="action-button search" type="button" [disabled]="!state.canSearchVehicle(vehicle.id)" (click)="state.search(vehicle.id)">
+          Buscar en {{ vehicle.name }}{{ searchIsFree() ? ' (Gratis)' : '' }}
+        </button>
+        <button class="action-button" type="button" [disabled]="!state.canEnterVehicle(vehicle.id)" (click)="state.enterVehicle(vehicle.id)">
+          Subir a {{ vehicle.name }}
+        </button>
+      }
+    }
     @if (state.activeLogicalZoneHasClosedSearchChest()) {
       <button
         class="action-button chest"

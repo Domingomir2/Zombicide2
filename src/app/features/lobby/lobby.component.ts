@@ -12,6 +12,7 @@ import {
   type MissionBriefingData,
 } from '../hud/mission-briefing-modal/mission-briefing-modal.component';
 import { LobbyLeaderboardComponent } from './lobby-leaderboard/lobby-leaderboard.component';
+import { LobbyOpenGamesComponent } from './lobby-open-games/lobby-open-games.component';
 import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor-card.component';
 
 @Component({
@@ -19,6 +20,7 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
   standalone: true,
   imports: [
     LobbyLeaderboardComponent,
+    LobbyOpenGamesComponent,
     LobbySurvivorCardComponent,
     MissionEditorComponent,
     MissionBriefingModalComponent,
@@ -28,6 +30,7 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
     './lobby.component.css',
     './lobby-missions.css',
     './lobby-room.css',
+    './lobby-catalog.css',
   ],
 })
 export class LobbyComponent implements OnInit {
@@ -36,6 +39,22 @@ export class LobbyComponent implements OnInit {
   private readonly missionGenerator = inject(MissionGeneratorService);
   private readonly missionService = inject(MissionService);
   protected readonly missions = this.missionService.missionCatalog;
+  protected readonly missionCatalogTab = signal<'OFFICIAL' | 'CUSTOM'>('OFFICIAL');
+  protected readonly missionSearchQuery = signal('');
+  protected readonly officialMissions = computed(() => {
+    const query = this.normalizeMissionSearch(this.missionSearchQuery());
+    return this.missions().filter((mission) =>
+      mission.isPredefined === true &&
+      (!query || this.normalizeMissionSearch(`${mission.name} ${mission.description}`).includes(query)),
+    );
+  });
+  protected readonly customMissions = computed(() => {
+    const query = this.normalizeMissionSearch(this.missionSearchQuery());
+    return this.missions().filter((mission) =>
+      mission.isPredefined === false &&
+      (!query || this.normalizeMissionSearch(`${mission.name} ${mission.description}`).includes(query)),
+    );
+  });
   protected readonly playerName = signal('');
   private readonly playerNameEdited = signal(false);
   protected readonly showMissionEditor = signal(false);
@@ -157,8 +176,27 @@ export class LobbyComponent implements OnInit {
       mission,
     ]);
     this.selectedMissionId.set(mission.id);
+    this.missionCatalogTab.set('CUSTOM');
     this.showMissionEditor.set(false);
     this.editingMission.set(null);
+  }
+
+  protected selectCatalogMission(mission: MissionDefinition): void {
+    this.selectedMissionId.set(mission.id);
+    this.proceduralMission.set(null);
+  }
+
+  protected showMissionDetails(mission: MissionDefinition): void {
+    this.selectCatalogMission(mission);
+    this.missionBriefingOpen.set(true);
+  }
+
+  protected updateMissionSearch(event: Event): void {
+    this.missionSearchQuery.set((event.target as HTMLInputElement).value);
+  }
+
+  protected clearMissionSearch(): void {
+    this.missionSearchQuery.set('');
   }
 
   protected closeMissionEditor(): void {
@@ -198,6 +236,7 @@ export class LobbyComponent implements OnInit {
     try {
       await this.sync.auth.signOut();
       this.isAuthenticated.set(false);
+      this.sync.openGames.set([]);
       await this.refreshMissions();
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -407,6 +446,11 @@ export class LobbyComponent implements OnInit {
   }
 
   protected async joinRoom(): Promise<void> {
+    await this.joinGame(this.roomCodeInput());
+  }
+
+  protected async joinGame(roomCode: string): Promise<void> {
+    if (this.busy()) return;
     this.errorMessage.set('');
     const name = this.normalizedPlayerName();
     if (!name) return;
@@ -414,12 +458,16 @@ export class LobbyComponent implements OnInit {
     this.busy.set(true);
     this.survivorProgressChoices.set({});
     try {
-      await this.sync.joinRoom(this.roomCodeInput(), name);
+      await this.sync.joinGame(roomCode, name);
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected handleOpenGamesError(error: unknown): void {
+    this.errorMessage.set(this.messageFor(error));
   }
 
   protected async enterGame(): Promise<void> {
@@ -525,6 +573,12 @@ export class LobbyComponent implements OnInit {
 
   private messageFor(error: unknown): string {
     return error instanceof Error ? error.message : 'No se pudo completar la operación de sala.';
+  }
+
+  private normalizeMissionSearch(value: string): string {
+    return value.trim().toLocaleLowerCase('es-ES')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
   }
 
   private selectedMission(): MissionDefinition {

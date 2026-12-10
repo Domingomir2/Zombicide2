@@ -165,6 +165,24 @@ svg {
 .note b { font: 7px 'IBM Plex Mono', monospace; }
 .note svg { width: 17px; height: 17px; }
 
+.vehicle {
+  min-width: 56px;
+  min-height: 43px;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 3px;
+  border-color: #9eb4d1;
+  background: rgba(18, 30, 43, .96);
+  color: #b7d4f5;
+}
+:host(.vehicle-marker-host) { position: absolute; z-index: 5; top: -27px; left: 50%; transform: translateX(-50%); }
+.vehicle svg { width: 30px; height: 21px; }
+.vehicle .siren { stroke: #ef5c55; stroke-width: 2.5; }
+.vehicle b { font: 6px 'IBM Plex Mono', monospace; white-space: nowrap; }
+.vehicle-seats { display: flex; justify-content: center; gap: 2px; }
+.vehicle-seats small { display: inline-flex; align-items: center; gap: 1px; color: #e8eecb; font: 6px 'IBM Plex Mono', monospace; }
+.vehicle-seats svg { width: 9px; height: 9px; stroke-width: 1.4; }
+
 @keyframes objective-beacon {
   50% { box-shadow: 0 0 13px rgba(239, 68, 68, .45); }
 }

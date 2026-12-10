@@ -7,6 +7,8 @@ import type {
   MissionVictoryRules,
   NoteEffectType,
   NoteTriggerType,
+  Vehicle,
+  VehicleType,
 } from '../../core/models/game.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
@@ -25,7 +27,7 @@ import {
 import { MissionEditorJsonControlsComponent } from './mission-editor-json-controls.component';
 import { MissionBriefingModalComponent } from '../hud/mission-briefing-modal/mission-briefing-modal.component';
 
-type EditorTool = ZoneType | 'SPAWN' | 'CHEST' | 'OBJECTIVE' | 'SWITCH' | 'START' | 'GROUP' | 'UNGROUP';
+type EditorTool = ZoneType | VehicleType | 'SPAWN' | 'CHEST' | 'OBJECTIVE' | 'SWITCH' | 'START' | 'GROUP' | 'UNGROUP';
 type ObjectiveColorMode = TacticalColor | 'RANDOM';
 type SwitchColorMode = Exclude<TacticalColor, 'RED'> | 'NONE';
 type Edge = MissionEditorEdge;
@@ -45,7 +47,7 @@ export class MissionEditorComponent implements OnInit {
   readonly saved = output<MissionDefinition>();
   readonly deleted = output<void>();
   readonly cancelled = output<void>();
-  protected readonly tools: EditorTool[] = ['STREET', 'BUILDING', 'EXIT', 'VOID', 'SPAWN', 'CHEST', 'OBJECTIVE', 'SWITCH', 'START', 'GROUP', 'UNGROUP'];
+  protected readonly tools: EditorTool[] = ['STREET', 'BUILDING', 'EXIT', 'VOID', 'POLICE_CAR', 'PIMP_MOBILE', 'SPAWN', 'CHEST', 'OBJECTIVE', 'SWITCH', 'START', 'GROUP', 'UNGROUP'];
   protected readonly edges: Edge[] = ['RIGHT', 'BOTTOM'];
   protected readonly draft = signal<MissionDraft | null>(null);
   protected readonly activeTool = signal<EditorTool>('STREET');
@@ -99,6 +101,7 @@ export class MissionEditorComponent implements OnInit {
       ? {
           ...structuredClone(mission),
           zones: structuredClone(mission.zones),
+          initialVehicles: structuredClone(mission.initialVehicles ?? []),
           story: mission.story,
           survivorCount: mission.survivorCount,
           victoryRules: structuredClone(mission.victoryRules),
@@ -410,6 +413,7 @@ export class MissionEditorComponent implements OnInit {
     this.selectedGroupZoneIds.set([]);
     this.updateDraft({
       zones,
+      initialVehicles: [],
       startingZoneId,
       initialSurvivorPositions: Array.from(
         { length: draft.survivorCount },
@@ -615,6 +619,7 @@ export class MissionEditorComponent implements OnInit {
     this.updateDraft({
       gridSize,
       zones: generated.zones ?? [],
+      initialVehicles: [],
       startingZoneId: generated.startingZoneId,
       initialSurvivorPositions: Array.from(
         { length: this.draft()?.survivorCount ?? 2 },
@@ -635,6 +640,31 @@ export class MissionEditorComponent implements OnInit {
     }
     if (this.activeTool() === 'UNGROUP') {
       this.ungroupRoom(zoneId, draft.zones);
+      return;
+    }
+    if (this.activeTool() === 'POLICE_CAR' || this.activeTool() === 'PIMP_MOBILE') {
+      if (changedZone.type !== 'STREET') {
+        this.error.set('Los coches solo pueden colocarse en casillas de calle.');
+        return;
+      }
+      const type: VehicleType = this.activeTool() === 'POLICE_CAR'
+        ? 'POLICE_CAR'
+        : 'PIMP_MOBILE';
+      const existing = (draft.initialVehicles ?? []).find((vehicle) => vehicle.zoneId === zoneId);
+      const initialVehicles = (draft.initialVehicles ?? []).filter((vehicle) => vehicle.zoneId !== zoneId);
+      if (existing?.type !== type) {
+        const vehicle: Vehicle = {
+          id: existing?.id ?? crypto.randomUUID(),
+          type,
+          name: type === 'POLICE_CAR' ? 'Coche de Policía' : 'Deportivo Macarra',
+          zoneId,
+          driverSurvivorId: null,
+          passengerSurvivorIds: [],
+          hasBeenSearched: false,
+        };
+        initialVehicles.push(vehicle);
+      }
+      this.updateDraft({ initialVehicles });
       return;
     }
     if (this.activeTool() === 'START') {
@@ -779,6 +809,9 @@ export class MissionEditorComponent implements OnInit {
       : zone);
     this.updateDraft({
       zones: this.generator.hydrateMapMarkers(zones),
+      initialVehicles: (draft.initialVehicles ?? []).filter((vehicle) =>
+        zones.some((zone) => zone.id === vehicle.zoneId && zone.type === 'STREET'),
+      ),
       ...(needsRelocation
         ? { startingZoneId, initialSurvivorPositions, initialSurvivors }
         : {}),
@@ -887,6 +920,7 @@ export class MissionEditorComponent implements OnInit {
     this.draft.set({
       ...mission,
       initialSurvivorPositions: mission.initialSurvivorPositions ?? [],
+      initialVehicles: mission.initialVehicles ?? [],
       notes: mission.notes ?? [],
     });
     this.activeSurvivor.set(0);
@@ -948,6 +982,7 @@ export class MissionEditorComponent implements OnInit {
     this.selectedGroupZoneIds.set([]);
     this.updateDraft({
       zones: generated.zones ?? [],
+      initialVehicles: [],
       startingZoneId: generated.startingZoneId,
       initialSurvivorPositions: Array.from(
         { length: draft.survivorCount },

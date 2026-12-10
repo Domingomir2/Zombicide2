@@ -30,10 +30,11 @@ import type {
   PendingDamageAssignment,
   TargetingMode,
   UnlockedColors,
+  Vehicle,
   ZombieType,
 } from '../models/game.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
-import { SURVIVOR_CATALOG, SURVIVOR_SKILL_TREES } from '../models/entity.models';
+import { SURVIVOR_CATALOG, SURVIVOR_SKILL_TREES, ZOMBIE_CATALOG } from '../models/entity.models';
 import type {
   FreeAttackBonus,
   Skill,
@@ -338,6 +339,7 @@ export class GameStateService {
   readonly zones = signal<Zone[]>(this.createMap());
   readonly survivors = signal<Survivor[]>(createStartingSurvivors());
   readonly zombies = signal<Zombie[]>(createStartingZombies());
+  readonly vehicles = signal<Vehicle[]>([]);
   readonly equipmentDeck = signal<Weapon[]>([...STANDARD_EQUIPMENT_DECK]);
   readonly discardPile = signal<Weapon[]>([]);
   readonly activeSurvivorId = signal('survivor-1');
@@ -380,6 +382,7 @@ export class GameStateService {
         zones: this.zones(),
         survivors: this.survivors(),
         zombies: this.zombies(),
+        vehicles: this.vehicles(),
         equipmentDeck: this.equipmentDeck(),
         discardPile: this.discardPile(),
         activeSurvivorId: this.activeSurvivorId(),
@@ -474,6 +477,9 @@ export class GameStateService {
   readonly canSearchActiveSurvivor = computed(() =>
     this.canSearch(this.activeSurvivor()),
   );
+  readonly activeLogicalZoneVehicles = computed(() =>
+    this.vehiclesInLogicalZone(this.activeSurvivor().zoneId),
+  );
   readonly activeSwitchColor = computed(
     () => this.zones().find((zone) => zone.id === this.activeSurvivor().zoneId)?.switchColor ?? null,
   );
@@ -537,7 +543,7 @@ export class GameStateService {
 
   readonly adjacentMoveCosts = computed(() => {
     const survivor = this.activeSurvivor();
-    if (!survivor) return [];
+    if (!survivor || this.isSurvivorInVehicle(survivor.id)) return [];
 
     return this.boardService
       .getAdjacentValidZones(this.zones(), survivor)
@@ -630,6 +636,7 @@ export class GameStateService {
     const canSearch = this.hasAvailableFreeSearch(survivor) &&
       this.isCurrentLogicalZoneSearchable(survivor);
     const canMove = this.hasAvailableFreeMove(survivor) &&
+      !this.isSurvivorInVehicle(survivor.id) &&
       this.boardService
         .getAdjacentValidZones(zones, survivor)
         .some((zone) =>
@@ -660,8 +667,252 @@ export class GameStateService {
 
   private isCurrentLogicalZoneSearchable(survivor: Survivor): boolean {
     const zones = this.zones();
-    return zones.find((zone) => zone.id === survivor.zoneId)?.type === 'BUILDING' &&
+    const zone = zones.find((candidate) => candidate.id === survivor.zoneId);
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(survivor.zoneId, zones),
+    );
+    const isStreet = zone?.type === 'STREET';
+    const hasCarToSearch = zone?.type === 'STREET' &&
+      !this.isSurvivorInVehicle(survivor.id) &&
+      this.vehicles().some((vehicle) =>
+        logicalZoneIds.has(vehicle.zoneId) &&
+        (vehicle.type === 'POLICE_CAR' || vehicle.hasBeenSearched !== true),
+      );
+    return (zone?.type === 'BUILDING' || (isStreet && hasCarToSearch)) &&
       !this.hasZombiesInLogicalZone(survivor);
+  }
+
+  vehiclesInLogicalZone(zoneId: string): Vehicle[] {
+    if (this.zones().find((zone) => zone.id === zoneId)?.type !== 'STREET') return [];
+    const logicalZoneIds = new Set(this.boardService.getLogicalZoneIds(zoneId, this.zones()));
+    return this.vehicles().filter((vehicle) => logicalZoneIds.has(vehicle.zoneId));
+  }
+
+  vehicleForSurvivor(survivorId: string): Vehicle | null {
+    return this.vehicles().find((vehicle) =>
+      vehicle.driverSurvivorId === survivorId ||
+      vehicle.passengerSurvivorIds.includes(survivorId),
+    ) ?? null;
+  }
+
+  isSurvivorInVehicle(survivorId: string): boolean {
+    return this.vehicleForSurvivor(survivorId) !== null;
+  }
+
+  canSearchVehicle(vehicleId: string): boolean {
+    const survivor = this.activeSurvivor();
+    const vehicle = this.vehicles().find((candidate) => candidate.id === vehicleId);
+    const zones = this.zones();
+    return this.canSearch(survivor) &&
+      vehicle !== undefined &&
+      zones.find((zone) => zone.id === survivor.zoneId)?.type === 'STREET' &&
+      !this.isSurvivorInVehicle(survivor.id) &&
+      this.boardService.areSameLogicalZone(survivor.zoneId, vehicle.zoneId, zones) &&
+      !(vehicle.type === 'PIMP_MOBILE' && vehicle.hasBeenSearched === true);
+  }
+
+  private canUseVehicleAction(survivorId: string, actionCost = 1): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    return survivor !== undefined &&
+      survivor.id === this.activeSurvivorId() &&
+      this.canControlSurvivor(survivorId) &&
+      survivor.hp > 0 &&
+      survivor.hasEndedTurn !== true &&
+      survivor.actionsLeft >= actionCost &&
+      this.phase() === 'PLAYERS' &&
+      this.status() === 'PLAYING' &&
+      this.survivorNeedingLevelUp() === null &&
+      !this.hasPendingInventoryReorganization() &&
+      this.targetingMode() === null &&
+      this.pendingDamage() === null;
+  }
+
+  canEnterVehicle(vehicleId: string): boolean {
+    const survivor = this.activeSurvivor();
+    const vehicle = this.vehicles().find((candidate) => candidate.id === vehicleId);
+    return this.canUseVehicleAction(survivor.id) &&
+      vehicle !== undefined &&
+      !this.isSurvivorInVehicle(survivor.id) &&
+      this.zones().find((zone) => zone.id === survivor.zoneId)?.type === 'STREET' &&
+      this.boardService.areSameLogicalZone(survivor.zoneId, vehicle.zoneId, this.zones()) &&
+      vehicle.passengerSurvivorIds.length + Number(vehicle.driverSurvivorId !== null) < 4;
+  }
+
+  enterVehicle(vehicleId: string): boolean {
+    if (!this.canEnterVehicle(vehicleId)) return false;
+    const survivor = this.activeSurvivor();
+    const vehicle = this.vehicles().find((candidate) => candidate.id === vehicleId);
+    if (!vehicle) return false;
+    if (!this.spendAction(survivor.id, 'subir a un coche')) return false;
+    this.vehicles.update((vehicles) => vehicles.map((candidate) =>
+      candidate.id !== vehicleId
+        ? candidate
+        : candidate.driverSurvivorId === null
+          ? { ...candidate, driverSurvivorId: survivor.id }
+          : { ...candidate, passengerSurvivorIds: [...candidate.passengerSurvivorIds, survivor.id] },
+    ));
+    this.addCombatLog(
+      `${survivor.name} sube al ${vehicle.name} como ${vehicle.driverSurvivorId === null ? 'conductor' : 'pasajero'}.`,
+    );
+    this.markLocalMutation();
+    this.advanceIfNoActionsRemain(survivor.id);
+    return true;
+  }
+
+  canTakeDriverSeat(vehicleId: string): boolean {
+    const survivor = this.activeSurvivor();
+    const vehicle = this.vehicles().find((candidate) => candidate.id === vehicleId);
+    return this.canUseVehicleAction(survivor.id) &&
+      vehicle !== undefined &&
+      vehicle.driverSurvivorId === null &&
+      vehicle.passengerSurvivorIds.includes(survivor.id);
+  }
+
+  takeDriverSeat(vehicleId: string): boolean {
+    if (!this.canTakeDriverSeat(vehicleId)) return false;
+    const survivor = this.activeSurvivor();
+    if (!this.spendAction(survivor.id, 'ponerse al volante')) return false;
+    this.vehicles.update((vehicles) => vehicles.map((vehicle) =>
+      vehicle.id !== vehicleId
+        ? vehicle
+        : {
+            ...vehicle,
+            driverSurvivorId: survivor.id,
+            passengerSurvivorIds: vehicle.passengerSurvivorIds.filter((id) => id !== survivor.id),
+          },
+    ));
+    this.addCombatLog(`${survivor.name} se pone al volante.`);
+    this.markLocalMutation();
+    this.advanceIfNoActionsRemain(survivor.id);
+    return true;
+  }
+
+  canExitVehicle(vehicleId: string): boolean {
+    const survivor = this.activeSurvivor();
+    const vehicle = this.vehicles().find((candidate) => candidate.id === vehicleId);
+    if (!vehicle || this.vehicleForSurvivor(survivor.id)?.id !== vehicleId) return false;
+    const zombieEscapeCost = this.zombies().filter((zombie) =>
+      this.boardService.areSameLogicalZone(zombie.zoneId, vehicle.zoneId, this.zones()),
+    ).length;
+    return this.canUseVehicleAction(survivor.id, 1 + zombieEscapeCost);
+  }
+
+  exitVehicle(vehicleId: string): boolean {
+    if (!this.canExitVehicle(vehicleId)) return false;
+    const survivor = this.activeSurvivor();
+    const vehicle = this.vehicles().find((candidate) => candidate.id === vehicleId);
+    if (!vehicle) return false;
+    const zombieEscapeCost = this.zombies().filter((zombie) =>
+      this.boardService.areSameLogicalZone(zombie.zoneId, vehicle.zoneId, this.zones()),
+    ).length;
+    if (!this.spendAction(survivor.id, 'bajar de un coche')) return false;
+    if (zombieEscapeCost > 0) {
+      this.survivors.update((survivors) => survivors.map((candidate) =>
+        candidate.id === survivor.id
+          ? { ...candidate, actionsLeft: Math.max(0, candidate.actionsLeft - zombieEscapeCost) }
+          : candidate,
+      ));
+    }
+    this.vehicles.update((vehicles) => vehicles.map((candidate) =>
+      candidate.id !== vehicleId
+        ? candidate
+        : {
+            ...candidate,
+            driverSurvivorId: candidate.driverSurvivorId === survivor.id
+              ? null
+              : candidate.driverSurvivorId,
+            passengerSurvivorIds: candidate.passengerSurvivorIds.filter((id) => id !== survivor.id),
+          },
+    ));
+    this.addCombatLog(`${survivor.name} baja del ${vehicle.name}.`);
+    this.markLocalMutation();
+    this.advanceIfNoActionsRemain(survivor.id);
+    return true;
+  }
+
+  vehicleDriveDestinations(vehicleId: string): string[] {
+    const vehicle = this.vehicles().find((candidate) => candidate.id === vehicleId);
+    return vehicle
+      ? this.boardService.getConnectedStreetPaths(this.zones(), vehicle.zoneId, 2)
+        .map((path) => path.at(-1))
+        .filter((zoneId): zoneId is string => zoneId !== undefined)
+      : [];
+  }
+
+  vehicleDriveStepCount(vehicleId: string, targetZoneId: string): number {
+    const vehicle = this.vehicles().find((candidate) => candidate.id === vehicleId);
+    if (!vehicle) return 0;
+    return this.boardService
+      .getConnectedStreetPaths(this.zones(), vehicle.zoneId, 2)
+      .find((path) => path.at(-1) === targetZoneId)?.length ?? 0;
+  }
+
+  canDriveVehicleTo(vehicleId: string, targetZoneId: string): boolean {
+    const survivor = this.activeSurvivor();
+    const vehicle = this.vehicles().find((candidate) => candidate.id === vehicleId);
+    return this.canUseVehicleAction(survivor.id) &&
+      vehicle?.driverSurvivorId === survivor.id &&
+      this.vehicleDriveStepCount(vehicleId, targetZoneId) > 0;
+  }
+
+  driveVehicle(vehicleId: string, targetZoneId: string): boolean {
+    if (!this.canDriveVehicleTo(vehicleId, targetZoneId)) return false;
+    const survivor = this.activeSurvivor();
+    const vehicle = this.vehicles().find((candidate) => candidate.id === vehicleId);
+    const path = vehicle
+      ? this.boardService
+        .getConnectedStreetPaths(this.zones(), vehicle.zoneId, 2)
+        .find((candidate) => candidate.at(-1) === targetZoneId)
+      : undefined;
+    if (!vehicle || !path || !this.spendAction(survivor.id, 'conducir un coche')) return false;
+
+    this.vehicles.update((vehicles) => vehicles.map((candidate) =>
+      candidate.id === vehicleId ? { ...candidate, zoneId: targetZoneId } : candidate,
+    ));
+    const occupantIds = new Set([
+      vehicle.driverSurvivorId,
+      ...vehicle.passengerSurvivorIds,
+    ]);
+    this.survivors.update((survivors) => survivors.map((candidate) =>
+      occupantIds.has(candidate.id) ? { ...candidate, zoneId: targetZoneId } : candidate,
+    ));
+    this.zones.update((zones) => zones.map((zone) =>
+      zone.id === targetZoneId ? { ...zone, noiseTokens: zone.noiseTokens + 1 } : zone,
+    ));
+
+    const killIds = new Set<string>();
+    let hitSurvivors = 0;
+    for (const zoneId of path) {
+      const zombies = this.zombies().filter((zombie) =>
+        zombie.zoneId === zoneId && zombie.type !== 'ABOMINATION',
+      );
+      for (const zombie of zombies) {
+        if (Math.floor(Math.random() * 6) + 1 < 4) continue;
+        killIds.add(zombie.id);
+        this.recordZombieKill(survivor.id, zombie.type);
+        const xp = ZOMBIE_CATALOG[zombie.type].xpReward;
+        this.addExperience(survivor.id, xp);
+        this.addCombatLog(`${survivor.name} atropella a un ${ZOMBIE_CATALOG[zombie.type].name} y obtiene ${xp} XP.`);
+      }
+      for (const pedestrian of this.survivors().filter((candidate) =>
+        candidate.hp > 0 &&
+        candidate.zoneId === zoneId &&
+        !this.isSurvivorInVehicle(candidate.id),
+      )) {
+        if (Math.floor(Math.random() * 6) + 1 < 4) continue;
+        this.damageSurvivor(pedestrian.id, 1, 'atropello de un coche');
+        hitSurvivors += 1;
+      }
+    }
+    if (killIds.size > 0) {
+      this.zombies.update((zombies) => zombies.filter((zombie) => !killIds.has(zombie.id)));
+    }
+    this.addCombatLog(
+      `${survivor.name} conduce ${vehicle.name} ${path.length} ${path.length === 1 ? 'zona' : 'zonas'} hasta ${targetZoneId.replace('z-', '')}; genera 1 ruido${hitSurvivors ? ` y hiere a ${hitSurvivors} superviviente(s) a pie` : ''}.`,
+    );
+    this.markLocalMutation();
+    this.advanceIfNoActionsRemain(survivor.id);
+    return true;
   }
 
   private hasZombiesInLogicalZone(survivor: Survivor): boolean {
@@ -715,6 +966,7 @@ export class GameStateService {
 
   private getSprintDestinationZoneIds(survivor: Survivor): string[] {
     if (
+      this.isSurvivorInVehicle(survivor.id) ||
       !survivor.unlockedSkills.some((skill) => skill.id === 'SPRINT') ||
       survivor.turnBonuses.sprintUsed
     ) return [];
@@ -850,6 +1102,17 @@ export class GameStateService {
       });
     }
     this.zones.set(preparedZones);
+    this.vehicles.set(
+      structuredClone(mission.initialVehicles ?? [])
+        .filter((vehicle) =>
+          preparedZones.some((zone) => zone.id === vehicle.zoneId && zone.type === 'STREET'),
+        )
+        .map((vehicle) => ({
+          ...vehicle,
+          driverSurvivorId: null,
+          passengerSurvivorIds: [],
+        })),
+    );
     this.notes.set(
       structuredClone(mission.notes ?? []).map((note) => ({
         ...note,
@@ -1480,6 +1743,7 @@ export class GameStateService {
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
     if (
       !survivor ||
+      this.isSurvivorInVehicle(survivorId) ||
       !this.canControlSurvivor(survivorId) ||
       this.survivorNeedingLevelUp() !== null ||
       this.hasPendingInventoryReorganization() ||
@@ -1841,10 +2105,41 @@ export class GameStateService {
     return true;
   }
 
-  search(): void {
+  search(vehicleId?: string): void {
     const survivor = this.activeSurvivor();
     const freeSearch = this.hasAvailableFreeSearch(survivor);
     if (!this.canSearchActiveSurvivor()) return;
+    const vehicle = vehicleId
+      ? this.vehicles().find((candidate) => candidate.id === vehicleId)
+      : this.vehiclesInLogicalZone(survivor.zoneId).find((candidate) =>
+        this.canSearchVehicle(candidate.id),
+      );
+    if (vehicleId && (!vehicle || !this.canSearchVehicle(vehicleId))) return;
+    if (vehicle?.type === 'PIMP_MOBILE') {
+      const reward = PIMP_WEAPONS[Math.floor(Math.random() * PIMP_WEAPONS.length)];
+      if (!reward) return;
+      this.recordActionSnapshot('buscar en un Deportivo Macarra');
+      this.vehicles.update((vehicles) => vehicles.map((candidate) =>
+        candidate.id === vehicle.id ? { ...candidate, hasBeenSearched: true } : candidate,
+      ));
+      this.survivors.update((survivors) => survivors.map((candidate) =>
+        candidate.id === survivor.id
+          ? {
+              ...candidate,
+              actionsLeft: freeSearch ? candidate.actionsLeft : candidate.actionsLeft - 1,
+              hasSearchedThisTurn: true,
+              turnBonuses: {
+                ...candidate.turnBonuses,
+                freeSearchUsed: candidate.turnBonuses.freeSearchUsed || freeSearch,
+              },
+            }
+          : candidate,
+      ));
+      this.grantObjectiveReward(survivor.id, reward);
+      this.addCombatLog(`${survivor.name} busca en el Deportivo Macarra y encuentra ${reward.name}.`);
+      this.advanceIfNoActionsRemain(survivor.id);
+      return;
+    }
 
     let remainingDeck = [...this.equipmentDeck()];
     let remainingDiscard = [...this.discardPile()];
@@ -2176,6 +2471,7 @@ export class GameStateService {
 
     this.actionHistory.set(history.slice(0, -1));
     this.survivors.set(structuredClone(snapshot.survivors));
+    this.vehicles.set(structuredClone(snapshot.vehicles ?? []));
     this.zombies.set(normalizeZombieIds(structuredClone(snapshot.zombies)));
     this.zones.set(
       normalizeZoneDiscovery(
@@ -2509,6 +2805,7 @@ export class GameStateService {
       survivors: this.survivors(),
       zombies: this.zombies(),
       zones: this.zones(),
+      vehicles: this.vehicles(),
       isExitUnlocked: this.isExitUnlocked(),
       notes: this.notes(),
       activeNoteModal: this.activeNoteModal(),
@@ -2536,6 +2833,7 @@ export class GameStateService {
             victoryRules: mission.victoryRules,
             exitStartsLocked: mission.exitStartsLocked,
             notes: mission.notes,
+            initialVehicles: mission.initialVehicles,
           }
         : null,
       pendingFoundItem: this.pendingFoundItem(),
@@ -2552,7 +2850,8 @@ export class GameStateService {
     const survivors = saved.survivors.map((survivor) => this.normalizeSurvivor(survivor));
     this.survivors.set(survivors);
     this.zombies.set(normalizeZombieIds(saved.zombies));
-    this.zones.set(normalizeZoneDiscovery(saved.zones, survivors));
+    const restoredZones = normalizeZoneDiscovery(saved.zones, survivors);
+    this.zones.set(restoredZones);
     this.isExitUnlocked.set(
       saved.isExitUnlocked ?? !saved.mission?.exitStartsLocked,
     );
@@ -2582,6 +2881,11 @@ export class GameStateService {
     this.phase.set(saved.currentPhase === 'ZOMBIE_PHASE' ? 'ZOMBIES' : 'PLAYERS');
     this.turn.set(saved.turnNumber);
     this.turnOrder.set(this.normalizedTurnOrder(saved.turnOrder ?? []));
+    this.vehicles.set(
+      structuredClone(saved.vehicles ?? saved.mission?.initialVehicles ?? []).filter((vehicle) =>
+        restoredZones.some((zone) => zone.id === vehicle.zoneId && zone.type === 'STREET'),
+      ),
+    );
     const activeSurvivor = survivors.find(
       (survivor) => survivor.id === saved.activeSurvivorId && survivor.hp > 0 &&
         survivor.hasEndedTurn !== true,
@@ -2859,6 +3163,7 @@ export class GameStateService {
       pendingFoundItem: this.pendingFoundItem(),
       pendingFoundChoices: this.pendingFoundChoices(),
       boardBackgroundImage: this.mission()?.boardBackgroundImage,
+      vehicles: this.vehicles(),
     });
     this.actionHistory.update((history) => [...history, snapshot]);
     this.markLocalMutation();
@@ -2891,6 +3196,7 @@ export class GameStateService {
     });
     this.zones.set(this.createMap());
     this.zombies.set(createStartingZombies());
+    this.vehicles.set([]);
     this.equipmentDeck.set([...STANDARD_EQUIPMENT_DECK]);
     this.discardPile.set([]);
     this.activeSurvivorId.set('survivor-1');
@@ -3002,6 +3308,7 @@ export class GameStateService {
         zones: Zone[];
         survivors: Survivor[];
         zombies: Zombie[];
+        vehicles?: Vehicle[];
         equipmentDeck: Weapon[];
         discardPile?: Weapon[];
         activeSurvivorId: string;
@@ -3071,6 +3378,11 @@ export class GameStateService {
       this.mission.set(mission);
       this.missionMeta.set(saved.missionMeta ?? this.missionMetaFrom(mission));
       this.zones.set(normalizeZoneDiscovery(restoredZones, survivors));
+      this.vehicles.set(
+        (saved.vehicles ?? saved.mission?.initialVehicles ?? []).filter((vehicle) =>
+          restoredZones.some((zone) => zone.id === vehicle.zoneId && zone.type === 'STREET'),
+        ),
+      );
       this.survivors.set(survivors);
       this.turnOrder.set(this.normalizedTurnOrder(saved.turnOrder ?? []));
       this.zombies.set(zombies);

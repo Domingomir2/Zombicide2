@@ -10,6 +10,7 @@ import type {
   AchievementBadge,
   MatchHistoryRecord,
   MatchHistorySurvivorSummary,
+  OpenGameSummary,
   PersistedGameState,
   PlayerLeaderboardEntry,
   PlayerAssignment,
@@ -97,6 +98,7 @@ export class SupabaseSyncService {
   readonly syncStatus = this.syncStatusState.asReadonly();
   readonly statusMessage = signal('');
   readonly pollingPaused = signal(false);
+  readonly openGames = signal<OpenGameSummary[]>([]);
   readonly isConfigured = computed(() =>
     environment.supabaseUrl.length > 0 &&
     environment.supabasePublishableKey.startsWith('sb_publishable_'),
@@ -375,6 +377,15 @@ export class SupabaseSyncService {
 
     await this.activateSession(roomCode, data as string);
     return this.gameState.controlledSurvivorIds();
+  }
+
+  async loadOpenGames(): Promise<void> {
+    await this.requireAuth();
+    const { data, error } = await this.supabase.rpc('list_open_games');
+    if (error) {
+      throw new Error(this.rpcError(error, 'No se pudieron cargar las partidas abiertas.'));
+    }
+    this.openGames.set((data ?? []) as OpenGameSummary[]);
   }
 
   createGame(playerName: string): Promise<string> {

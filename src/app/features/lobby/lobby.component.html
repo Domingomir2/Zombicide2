@@ -138,26 +138,90 @@
       <section class="mission-library" aria-label="Catálogo de misiones">
         <div class="mission-library-heading">
           <span>Catálogo de operaciones</span>
-          <button type="button" class="mission-create" (click)="createMission()">Crear Misión</button>
+          @if (missionCatalogTab() === 'CUSTOM') {
+            <button type="button" class="mission-create" [disabled]="busy()" (click)="createMission()">Nueva Misión</button>
+          }
         </div>
-        @for (mission of missions(); track mission.id) {
-          <article class="mission-row" [class.selected]="selectedMissionId() === mission.id">
-            <button type="button" class="mission-choice" (click)="selectedMissionId.set(mission.id)">
-              <span class="mission-badge" [class.custom]="!mission.isPredefined">
-                {{ mission.isPredefined ? 'Oficial' : 'Personalizada' }}
-              </span>
-              <strong>{{ mission.name }}</strong>
-              <small>{{ mission.description }}</small>
-            </button>
-            @if (mission.isPredefined) {
-              <button type="button" class="mission-action" [disabled]="busy()" (click)="cloneMission(mission)">
-                Clonar para editar
+        <div class="mission-search">
+          <input
+            type="search"
+            aria-label="Buscar operación por nombre"
+            placeholder="Buscar operación por nombre..."
+            [value]="missionSearchQuery()"
+            (input)="updateMissionSearch($event)"
+          />
+          @if (missionSearchQuery()) {
+            <button type="button" aria-label="Limpiar búsqueda" (click)="clearMissionSearch()">✕</button>
+          }
+        </div>
+        <div class="mission-catalog-tabs" role="tablist" aria-label="Tipo de misión">
+          <button
+            type="button"
+            role="tab"
+            id="official-missions-tab"
+            aria-controls="mission-catalog-list"
+            [attr.aria-selected]="missionCatalogTab() === 'OFFICIAL'"
+            [class.active]="missionCatalogTab() === 'OFFICIAL'"
+            (click)="missionCatalogTab.set('OFFICIAL')"
+          >Oficiales ({{ officialMissions().length }})</button>
+          <button
+            type="button"
+            role="tab"
+            id="custom-missions-tab"
+            aria-controls="mission-catalog-list"
+            [attr.aria-selected]="missionCatalogTab() === 'CUSTOM'"
+            [class.active]="missionCatalogTab() === 'CUSTOM'"
+            (click)="missionCatalogTab.set('CUSTOM')"
+          >Personalizadas ({{ customMissions().length }})</button>
+        </div>
+        <div
+          id="mission-catalog-list"
+          class="mission-catalog-list"
+          role="tabpanel"
+          [attr.aria-labelledby]="missionCatalogTab() === 'OFFICIAL' ? 'official-missions-tab' : 'custom-missions-tab'"
+        >
+          @let catalogMissions = missionCatalogTab() === 'OFFICIAL' ? officialMissions() : customMissions();
+          @for (mission of catalogMissions; track mission.id) {
+            <article class="mission-row" [class.selected]="selectedMissionId() === mission.id">
+              <button
+                type="button"
+                class="mission-choice"
+                [attr.aria-pressed]="selectedMissionId() === mission.id"
+                (click)="selectCatalogMission(mission)"
+              >
+                <span class="mission-badge" [class.custom]="!mission.isPredefined">
+                  {{ mission.isPredefined ? 'Oficial' : 'Personalizada' }}
+                </span>
+                <strong>{{ mission.name }}</strong>
+                <small>{{ mission.description }}</small>
               </button>
-            } @else {
-              <button type="button" class="mission-action" (click)="editMission(mission)">Editar</button>
-            }
-          </article>
-        }
+              <div class="mission-row-actions">
+                <button type="button" class="mission-detail" (click)="showMissionDetails(mission)">
+                  Ver Detalle
+                </button>
+                @if (missionCatalogTab() === 'OFFICIAL') {
+                  <button type="button" class="mission-action" [disabled]="busy()" (click)="cloneMission(mission)">
+                    Clonar y Editar
+                  </button>
+                } @else {
+                  <button type="button" class="mission-action" [disabled]="busy()" (click)="editMission(mission)">
+                    Editar
+                  </button>
+                }
+              </div>
+            </article>
+          } @empty {
+            <p class="mission-catalog-empty">
+              {{
+                missionSearchQuery().trim()
+                  ? 'No se encontraron misiones con ese nombre'
+                  : missionCatalogTab() === 'OFFICIAL'
+                    ? 'No hay misiones oficiales disponibles.'
+                    : 'Todavía no tienes misiones personalizadas.'
+              }}
+            </p>
+          }
+        </div>
       </section>
 
       @if (!sync.isConfigured()) {
@@ -195,6 +259,18 @@
             [disabled]="busy() || !isAuthenticated() || !sync.isConfigured() || !playerName().trim() || roomCodeInput().length !== 6"
             (click)="joinRoom()"
           >Unirse con Código</button>
+          @if (isAuthenticated() && sync.isConfigured()) {
+            @defer (on idle) {
+              <app-lobby-open-games
+                [playerName]="playerName()"
+                [busy]="busy()"
+                (joinRequested)="joinGame($event)"
+                (loadError)="handleOpenGamesError($event)"
+              />
+            } @placeholder {
+              <p class="open-games-loading" role="status">Cargando partidas disponibles…</p>
+            }
+          }
         </div>
       </div>
 

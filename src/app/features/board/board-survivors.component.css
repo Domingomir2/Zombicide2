@@ -23,6 +23,8 @@
   transform: translate(-50%, -50%);
 }
 
+.zone.has-vehicle .survivor-stack { top: 72%; left: 32%; }
+
 .survivor-stack.crowded {
   display: grid;
   grid-template-columns: repeat(2, 28px);

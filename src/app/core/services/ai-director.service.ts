@@ -231,6 +231,7 @@ export class AiDirectorService {
       const survivors = this.state.survivors().filter((survivor) => {
         const zone = zonesById.get(survivor.zoneId);
         return survivor.hp > 0 &&
+          !this.state.isSurvivorInVehicle(survivor.id) &&
           zone !== undefined &&
           (zone.roomGroupId ?? zone.id) === logicalZoneKey;
       });

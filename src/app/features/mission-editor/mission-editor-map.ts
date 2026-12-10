@@ -86,6 +86,7 @@ export const makeMissionDraft = (
     gridSize: source?.gridSize ?? 6,
     zones: configuredZones,
     initialSurvivors: structuredClone(source?.initialSurvivors ?? []),
+    initialVehicles: structuredClone(source?.initialVehicles ?? []),
     startingZoneId,
     initialSurvivorPositions: source?.initialSurvivorPositions?.length
       ? [...source.initialSurvivorPositions]
