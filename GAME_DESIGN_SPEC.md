@@ -127,6 +127,16 @@ Estructura recomendada dentro de `src/app/`:
       * `'UNLOCK_COLOR_BLUE'` / `'UNLOCK_COLOR_GREEN'`: Activa puertas y spawns de ese color.
       * `'SPAWN_BOSS_OR_HORDE'`: Genera una Abominación o grupo de zombis en la casilla de la nota o en un spawn designado.
       * `'REVEAL_NEXT_OBJECTIVE'`: Activa objetivos secundarios ocultos hasta ese momento.
+    * **Trampas Interactivas y Eventos de Jefe (`TrapChallenge` en `MissionNote`):** Además de efectos pasivos, una Nota (o carta de evento de habitación `#01`–`#08`) puede activar una **Trampa / Reto Táctico** sobre el superviviente activador o su zona lógica:
+    1. **Cierre Global de Puertas (`CLOSE_ALL_DOORS`):** Cierra todas las puertas abiertas del tablero (`isDoorOpen = false`), obligando a volver a abrirlas.
+    2. **Aparición de Jefe Final — Game Master (`SPAWN_GAME_MASTER`):** Genera un enemigo jefe (`isGameMaster: true`, 3 HP, requiere Daño 3 o Molotov) en la zona inicial de los supervivientes. Durante la Fase de Zombis, el *Game Master* tiene la habilidad especial de **abrir puertas cerradas** en su ruta (disparando las revelaciones y spawns de edificio normales). Si la nota incluye `'WIN_ON_GAME_MASTER_KILLED'`, abatirlo declara **`VICTORY`** de inmediato.
+    3. **Reto de Descarte o Herida (`DISCARD_EQUIPMENT_OR_WOUND`, ej. #08 La Balanza):** Exige descartar `N` cartas de equipo (ej. `4`) del inventario del superviviente; por cada carta que falte o no pueda descartar, recibe `1` herida automática.
+    4. **Superviviente Atrapado (`TRAP_ALLY_RESCUE`, ej. #01 Caja de Cristal):** Deja al superviviente activador inmovilizado con `0 acciones` por turno hasta que **otros supervivientes** en su misma zona lógica gasten `N` acciones acumuladas (ej. `4`) en la acción **"Liberar Compañero"**.
+    5. **Cerrojos con Tirada de Dado (`TRAP_SELF_LOCKS`, ej. #04 Casco):** Impide al superviviente realizar acciones de **Movimiento** hasta abrir `N` cerrojos (ej. `3`). Puede gastar `1 acción` en **"Forzar Cerrojo"** (`1d6`: con `4+` abre 1 cerrojo).
+    6. **Trampa de Zona con Riesgo de Herida (`TRAP_ZONE_DICE`, ej. #06 Alambre / #07 Pozo):** Habilita una acción especial en esa casilla (`1 acción` por intento) que tira `1d6`:
+       * *Modo Acumulativo (#06):* Requiere `3` acciones gastadas; cada acción tira `1d6` y con `1` inflige `1` herida.
+       * *Modo Búsqueda de Llave (#07):* Cualquier superviviente en la zona puede gastar `1 acción` tirando `1d6`: con `5+` resuelve la trampa, con `1` recibe `1` herida.
+    7. **Objetivo Vivo / Portador de Llave (`TRAP_KILL_SPAWNED_ZOMBIE`, ej. #05):** Genera un `FATTY` (Gordo) vinculado a la trampa en esa casilla; al eliminarlo en combate, la trampa queda resuelta.
   * **Salida Bloqueada Inicialmente (`startsLocked` en `EXIT`):** En misiones con Notas de evento, la zona `EXIT` puede configurarse como **cerrada al inicio (`isExitUnlocked: false`)**, mostrando un candado sobre el marcador de salida hasta que una `MissionNote` ejecute `'UNLOCK_EXIT'`.
   * **Objetivos Ruidosos por Turno (`emitsNoiseEachTurn`):** Opcionalmente, en el editor se puede marcar un objetivo para que genere automáticamente `+1 ficha de ruido` en su casilla al inicio de cada Fase de Zombis mientras siga sin recogerse (ej. teléfonos sonando).
 * **Mecánica de Vehículos / Coches (`Vehicle` — Coche de Policía y Deportivo):**
@@ -865,6 +875,8 @@ export interface Zombie {
   type: ZombieType;
   zoneId: string;
   hp: number;
+  isGameMaster?: boolean;     // Puede abrir puertas cerradas y su muerte puede dar victoria
+  linkedTrapId?: string;      // Vincula el zombi a una trampa tipo #05
 }
 
 // Añadir debajo de la interfaz Zombie en la Sección 4:
@@ -899,6 +911,47 @@ export type NoteEffectType =
   | 'SPAWN_ABOMINATION'
   | 'SPAWN_HORDE';
 
+export type NoteEffectType =
+  | 'UNLOCK_EXIT'
+  | 'UNLOCK_COLOR_BLUE'
+  | 'UNLOCK_COLOR_GREEN'
+  | 'SPAWN_ABOMINATION'
+  | 'SPAWN_HORDE'
+  | 'CLOSE_ALL_DOORS'
+  | 'SPAWN_GAME_MASTER'
+  | 'WIN_ON_GAME_MASTER_KILLED'
+  | 'TRIGGER_TRAP';
+
+export type TrapMechanismType =
+  | 'DISCARD_OR_WOUND'      // Carta #08: descartar N cartas o recibir 1 herida por cada faltante
+  | 'ALLY_ACTIONS_RESCUE'   // Carta #01: víctima sin acciones; aliados gastan N acciones para liberar
+  | 'SELF_ROLL_LOCKS'       // Carta #04: sin movimiento hasta sacar N éxitos (4+) en 1d6
+  | 'ZONE_ACTIONS_RISK'     // Carta #06: gastar N acciones; cada acción tira 1d6 (1 = 1 herida)
+  | 'ZONE_ROLL_KEY_RISK'    // Carta #07: aliados en zona tiran 1d6 (5+ = resuelto, 1 = 1 herida)
+  | 'KILL_LINKED_FATTY';    // Carta #05: genera 1 Gordo; al matarlo se resuelve la trampa
+
+export interface NoteTrapConfig {
+  mechanism: TrapMechanismType;
+  targetCount: number;        // ej. 4 cartas (#08), 4 acciones (#01), 3 cerrojos (#04), 3 acciones (#06)
+  successRollMin?: number;    // ej. 4 para 4+ (#04), 5 para 5+ (#07)
+  woundOnRollOne?: boolean;   // true para #06 y #07 (sacar 1 inflige 1 herida)
+  blocksMovement?: boolean;   // true para #04 y #01
+  blocksAllActions?: boolean; // true para #01
+}
+
+export interface ActiveTrapChallenge {
+  id: string;
+  noteId: string;
+  title: string;
+  description: string;
+  zoneId: string;
+  victimSurvivorId: string;
+  config: NoteTrapConfig;
+  progress: number;           // Acciones gastadas o cerrojos abiertos actuales
+  linkedZombieId?: string;    // ID del Gordo en #05
+  isSolved: boolean;
+}  
+
 export interface MissionNote {
   id: string;
   noteNumber: number;          // 1, 2, 3...
@@ -909,6 +962,7 @@ export interface MissionNote {
   targetZoneId?: string;       // Casilla donde aparece el icono NOTE (si triggerType === 'ON_ZONE_INTERACT')
   effects: NoteEffectType[];   // Efectos mecánicos al leerla (ej. ['UNLOCK_EXIT'])
   isTriggered?: boolean;       // true una vez leída en partida
+  trapConfig?: NoteTrapConfig;
 }
 
 export interface ZoneObjectiveConfig {
@@ -980,6 +1034,7 @@ export interface GameSnapshot {
   notes: MissionNote[];
   activeNoteModal: MissionNote | null; // Nota recién activada pendiente de leer/cerrar por los jugadores
   vehicles: Vehicle[];
+  activeTraps: ActiveTrapChallenge[];
 }
 
 export interface PlayerAssignment {
@@ -1198,6 +1253,11 @@ export interface SupabaseGameRow {
         * Evaluar disparadores de notas automáticamente al recoger objetivos o al pulsar **"Leer Nota"** en una casilla `NOTE`.
         * Al activarse una nota, aplicar sus `effects` (`isExitUnlocked = true`, etc.) y abrir un modal táctico (`activeNoteModal`, sincronizado con todos los jugadores) que muestre la **imagen ilustrada (`noteImage`)** en grande si existe, el relato `storyText` y un resumen destacado de los efectos activados (ej. *"La Salida ya está abierta"*), exigiendo `isExitUnlocked === true` para declarar `VICTORY` en `EXIT`.
         * En `AiDirectorService`, al inicio de cada Fase de Zombis, sumar `+1 noiseTokens` en cualquier zona que tenga un objetivo sin recoger con `emitsNoiseEachTurn === true`.
+      * **Trampas Interactivas y Game Master en Notas (`MissionNote.trapConfig`):**
+        * En `MissionEditorComponent`, permitir añadir a cualquier nota los nuevos efectos (**Cerrar todas las puertas**, **Invocar Game Master**, **Victoria al matar al Game Master**) y configurar opcionalmente una **Trampa / Reto** eligiendo entre los 6 tipos (`DISCARD_OR_WOUND`, `ALLY_ACTIONS_RESCUE`, `SELF_ROLL_LOCKS`, `ZONE_ACTIONS_RISK`, `ZONE_ROLL_KEY_RISK`, `KILL_LINKED_FATTY`) con sus parámetros numéricos (`targetCount`, `successRollMin`, `woundOnRollOne`).
+        * En `GameStateService` y el panel de acciones del HUD, mostrar dinámicamente el botón de resolución de trampa cuando el superviviente activo esté afectado o en una zona con trampa sin resolver (ej. *"Forzar Cerrojo (4+)"*, *"Liberar Compañero"*, *"Buscar Llave (5+)"*, *"Cruzar Alambre"*), bloquear movimiento/acciones según corresponda y sincronizar `activeTraps` en Supabase.
+        * En `AiDirectorService`, permitir que los zombis con `isGameMaster: true` abran puertas cerradas en su camino (activando el spawn de edificio correspondiente).
+
   19. **Mecánica de Vehículos / Coches (`Vehicle`, `BoardComponent`, `CombatService` & `GameStateService`):**
       * **Editor de Misiones (`MissionEditorComponent`):** Añadir herramienta para colocar **Coche de Policía (`POLICE_CAR`)** o **Deportivo Macarra (`PIMP_MOBILE`)** en cualquier casilla de tipo `STREET`.
       * **Renderizado Visual (`ZoneMarkerComponent` & `BoardComponent`):** Mostrar el icono SVG del coche en su casilla con indicador de ocupación (`Conductor / Pasajeros`) y ocultar/agrupar dentro del vehículo las fichas de los supervivientes que vayan montados.
