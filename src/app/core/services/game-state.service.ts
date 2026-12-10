@@ -1670,6 +1670,7 @@ export class GameStateService {
       item?.isConsumable === true &&
       (item.xpOnConsume ?? 0) > 0 &&
       survivor.hp > 0 &&
+      survivor.actionsLeft >= 1 &&
       !survivor.hasEndedTurn &&
       this.canControlSurvivor(survivorId) &&
       survivorId === this.activeSurvivorId() &&
@@ -1685,15 +1686,22 @@ export class GameStateService {
   useConsumable(survivorId: string, weaponId: string): boolean {
     if (!this.canUseConsumable(survivorId, weaponId)) return false;
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
-    const item = survivor
-      ? [...survivor.equipped, ...survivor.backpack].find((weapon) => weapon?.id === weaponId)
-      : null;
+    const equippedItem = survivor?.equipped.find((weapon) => weapon?.id === weaponId) ?? null;
+    const item = equippedItem ??
+      survivor?.backpack.find((weapon) => weapon?.id === weaponId) ??
+      null;
     if (!survivor || !item?.xpOnConsume) return false;
 
-    this.recordActionSnapshot(`consumir ${item.name}`);
+    const consumedFromEquipped = equippedItem !== null;
+    if (!this.spendAction(survivorId, `consumir ${item.name}`)) return false;
     if (!this.discardInventoryItem(survivorId, weaponId)) return false;
     this.addExperience(survivorId, item.xpOnConsume);
     this.addCombatLog(`${survivor.name} consume ${item.name} y gana ${item.xpOnConsume} XP.`);
+    const updatedSurvivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    const openedReorganization = consumedFromEquipped &&
+      updatedSurvivor?.backpack.some((weapon) => weapon !== null) === true &&
+      this.openFreeInventoryReorganization(survivorId);
+    if (!openedReorganization) this.completeSurvivorAction(survivorId);
     return true;
   }
 
@@ -1748,6 +1756,29 @@ export class GameStateService {
     );
     this.discardPile.update((pile) => [...pile, bottle, gasoline]);
     this.addCombatLog(`${survivor.name} fabrica un Cóctel Molotov sin gastar acciones.`);
+    const molotovInBackpack = freeSlot >= 2;
+    const hasEquippedItems = nextInventory
+      .slice(0, 2)
+      .some((weapon) => weapon !== null);
+    const openedReorganization = molotovInBackpack &&
+      hasEquippedItems &&
+      this.openFreeInventoryReorganization(survivorId);
+    if (!openedReorganization) this.markLocalMutation();
+    return true;
+  }
+
+  openFreeInventoryReorganization(survivorId: string): boolean {
+    const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
+    if (
+      !survivor ||
+      survivor.hp <= 0 ||
+      survivorId !== this.activeSurvivorId() ||
+      this.status() !== 'PLAYING' ||
+      this.hasPendingInventoryReorganization() ||
+      !this.canControlSurvivor(survivorId)
+    ) return false;
+
+    this.isFreeInventoryReorg.set(true);
     this.markLocalMutation();
     return true;
   }

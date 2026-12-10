@@ -237,7 +237,15 @@ export class CombatService {
       throw new Error('No se pudo consumir el Cóctel Molotov.');
     }
     this.state.cancelTargeting();
-    this.state.completeSurvivorAction(survivor.id);
+    const survivorAfterDetonation = this.state.survivors().find(
+      (candidate) => candidate.id === survivor.id,
+    );
+    const hasBackpackItems = survivorAfterDetonation !== undefined &&
+      survivorAfterDetonation.hp > 0 &&
+      survivorAfterDetonation.backpack.some((item) => item !== null);
+    const openedReorganization = hasBackpackItems &&
+      this.state.openFreeInventoryReorganization(survivor.id);
+    if (!openedReorganization) this.state.completeSurvivorAction(survivor.id);
     return {
       roll: [],
       initialRoll: [],

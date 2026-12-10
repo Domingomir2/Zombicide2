@@ -238,8 +238,8 @@ Estructura recomendada dentro de `src/app/`:
       * *Ballesta (Crossbow):* `0–2`, `1 dado`, `3+`, `Daño 2`, silenciosa (`isNoisy: false`).
     * **Objetos Especiales / Consumibles y Combinables:**
       * *Cóctel Molotov (Molotov):* `0–1`, consumible de 1 uso (`isConsumable: true`), elimina **todas** las entidades (zombis y supervivientes) en la zona objetivo, incluida la Abominación.
-      * *Botella de Cristal (Glass Bottle) + Gasolina (Gasoline):* Cartas combinables; si un superviviente tiene ambas en su inventario, puede combinarlas gratis en un **Cóctel Molotov**.
-      * *Agua / Comida Enlatada / Bolsa de Arroz (Water / Canned Food / Bag of Rice):* Consumibles que otorgan `+3 XP` al descartarlos (`xpOnConsume: 3`).
+      * *Botella de Cristal (Glass Bottle) + Gasolina (Gasoline):* Cartas combinables; si un superviviente tiene ambas en su inventario, puede combinarlas gratis (`0 acciones`) en un **Cóctel Molotov** (enviando ambas a `discardPile`). Si el Molotov resultante queda en la mochila y hay objetos en las manos, ofrece **reorganización gratuita (`0 acciones`)** para equiparlo.
+      * *Agua / Comida Enlatada / Bolsa de Arroz (Water / Canned Food / Bag of Rice):* Consumibles que otorgan `+3 XP` al descartarlos (`xpOnConsume: 3`, `1 acción`). Si se consumen desde una mano (`equipped`) y el superviviente tiene objetos en su mochila (`backpack`), abre automáticamente **reorganización gratuita (`0 acciones`)** para equipar un arma de la mochila.
       * *Linterna (Flashlight):* Pasiva en mano/mochila que permite robar `+1 carta adicional` al realizar la acción Buscar.
       * *Munición Abundante (Plenty of Ammo) / Cartuchos (Plenty of Shells):* Pasiva que permite repetir 1 vez las tiradas fallidas con armas de balas (`Pistola`, `Revólver`, `Subfusil`, `Rifle`, `Francotirador`) o escopetas (`Escopeta`, `Recortada`).
   * **Mazo de Armas Macarras (`PIMP_WEAPONS` — Cajas de Arma Macarra / Recompensas Especiales):**
@@ -276,8 +276,7 @@ Estructura recomendada dentro de `src/app/`:
   * **Resolución Especial del Cóctel Molotov (`isMolotov: true`):** El Cóctel Molotov **no tira dados ni requiere tirada de precisión**. Al lanzarlo sobre una zona válida en rango `0–1` (y Línea de Visión):
     1. Elimina **automáticamente e instantáneamente a TODOS los zombis** (`WALKER`, `RUNNER`, `FATTY` y **`ABOMINATION`**) situados en cualquier celda de la zona lógica objetivo (`BoardService.getLogicalZoneIds(targetZoneId, zones)`), otorgando la **XP completa** de todos ellos al superviviente lanzador.
     2. Elimina también a **cualquier superviviente** que se encuentre dentro de esa zona lógica objetivo (incluido el propio lanzador si se lanza en rango `0`, provocando `DEFEAT`).
-    3. Tras detonar, el Cóctel Molotov se elimina del inventario (`equipped` / `backpack`) del superviviente y se envía a `discardPile`.
-
+    3. Tras detonar, el Cóctel Molotov se elimina del inventario (`equipped` / `backpack`) del superviviente y se envía a `discardPile`. Si el superviviente sigue con vida y tiene objetos en su mochila (`backpack.some(item => item !== null)`), se abre automáticamente el modal de inventario en modo **Reorganización Gratuita (`0 acciones`)** para que pueda equipar libremente en la mano recién liberada un arma de su mochila.
 
 1. **Fase de Jugadores (Orden Configurable y Avance Automático de Turno):**
    * **Orden de Activación Configurable (`turnOrder`):** En el panel lateral **01 EQUIPO**, el jugador puede reordenar libremente el orden de activación de los supervivientes mediante botones de subir/bajar (`↑` / `↓`) o arrastrar y soltar (*drag & drop*), tanto al inicio de la ronda como entre turnos individuales (manteniendo fijos a los que ya finalizaron su turno).
