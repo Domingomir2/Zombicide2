@@ -273,6 +273,11 @@ Estructura recomendada dentro de `src/app/`:
     3. **Gordos (`FATTY`) / Abominaciones (`ABOMINATION`)** (si el arma no tiene `effectiveDamage` suficiente, absorbe el impacto sin morir y detiene el daño a objetivos de menor prioridad).
     4. **Corredores (`RUNNER`)**.
   * **Aislamiento de Zona en Combate (Sin desbordamiento entre zonas):** Todos los impactos generados en una acción de ataque se aplican **exclusivamente** a los objetivos situados dentro de la `targetZoneId` seleccionada. Si los impactos superan los objetivos válidos en esa zona, **los impactos sobrantes se pierden** y nunca afectan a otras casillas.
+  * **Resolución Especial del Cóctel Molotov (`isMolotov: true`):** El Cóctel Molotov **no tira dados ni requiere tirada de precisión**. Al lanzarlo sobre una zona válida en rango `0–1` (y Línea de Visión):
+    1. Elimina **automáticamente e instantáneamente a TODOS los zombis** (`WALKER`, `RUNNER`, `FATTY` y **`ABOMINATION`**) situados en cualquier celda de la zona lógica objetivo (`BoardService.getLogicalZoneIds(targetZoneId, zones)`), otorgando la **XP completa** de todos ellos al superviviente lanzador.
+    2. Elimina también a **cualquier superviviente** que se encuentre dentro de esa zona lógica objetivo (incluido el propio lanzador si se lanza en rango `0`, provocando `DEFEAT`).
+    3. Tras detonar, el Cóctel Molotov se elimina del inventario (`equipped` / `backpack`) del superviviente y se envía a `discardPile`.
+
 
 1. **Fase de Jugadores (Orden Configurable y Avance Automático de Turno):**
    * **Orden de Activación Configurable (`turnOrder`):** En el panel lateral **01 EQUIPO**, el jugador puede reordenar libremente el orden de activación de los supervivientes mediante botones de subir/bajar (`↑` / `↓`) o arrastrar y soltar (*drag & drop*), tanto al inicio de la ronda como entre turnos individuales (manteniendo fijos a los que ya finalizaron su turno).
@@ -1205,7 +1210,6 @@ export interface SupabaseGameRow {
   20. **Lista de Partidas Activas con Plazas Libres (`list_open_games` & `LobbyComponent`):**
       * **Servicio (`SupabaseSyncService`):** Implementar `fetchOpenGames()` invocando `supabase.rpc('list_open_games')` y guardando los resultados en un Signal `openGames = signal<OpenGameSummary[]>([])`.
       * **UI en `LobbyComponent`:** En la sección **"Unirse a Sala"** del Lobby (junto al input manual de código de 6 caracteres), mostrar un panel desplegable/lista **"Partidas Abiertas (Plazas Libres)"** con botón de **"Actualizar"**. Cada fila mostrará el código de sala (`room_code`), nombre de la misión, anfitrión, turno actual y plazas disponibles (`available_slots / total_survivors`), con un botón **"Unirse"** que invoque directamente `joinGame(room.room_code)` usando el nombre del jugador local.
-
 
 ---
 
