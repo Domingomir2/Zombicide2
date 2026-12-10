@@ -1481,7 +1481,8 @@ export class GameStateService {
 
   beginTargeting(weapon: Weapon, targetZoneId?: string): boolean {
     const survivor = this.activeSurvivor();
-    const isMelee = weapon.range[1] === 0;
+    const isMolotov = weapon.isMolotov === true || weapon.id === 'molotov';
+    const isMelee = weapon.range[1] === 0 && !isMolotov;
     const isEquipped = survivor.equipped.some((item) => item?.id === weapon.id);
     const logicalZoneIds = targetZoneId
       ? this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones())
@@ -1516,11 +1517,14 @@ export class GameStateService {
   selectTargetZone(zoneId: string, validZoneIds: string[]): void {
     const mode = this.targetingMode();
     if (mode?.stage !== 'ZONE' || !validZoneIds.includes(zoneId)) return;
+    const isMolotov = mode.weapon.isMolotov === true || mode.weapon.id === 'molotov';
     this.targetingMode.set({
       ...mode,
-      stage: mode.weapon.range[1] === 0 || mode.weapon.ignoreTargetPriority
-        ? 'ZOMBIE'
-        : 'RESOLVE',
+      stage: isMolotov
+        ? 'RESOLVE'
+        : mode.weapon.range[1] === 0 || mode.weapon.ignoreTargetPriority
+          ? 'ZOMBIE'
+          : 'RESOLVE',
       zoneId,
     });
   }
@@ -1609,11 +1613,27 @@ export class GameStateService {
   }
 
   discardInventoryItem(survivorId: string, weaponId: string): boolean {
+    return this.discardInventoryMatching(
+      survivorId,
+      (weapon) => weapon.id === weaponId,
+    );
+  }
+
+  discardInventoryWeapon(survivorId: string, weapon: Weapon): boolean {
+    return this.discardInventoryMatching(survivorId, (candidate) => candidate === weapon);
+  }
+
+  private discardInventoryMatching(
+    survivorId: string,
+    matches: (weapon: Weapon) => boolean,
+  ): boolean {
     const survivor = this.survivors().find((candidate) => candidate.id === survivorId);
     if (!survivor) return false;
-    const handIndex = survivor.equipped.findIndex((weapon) => weapon?.id === weaponId);
+    const handIndex = survivor.equipped.findIndex(
+      (weapon) => weapon !== null && matches(weapon),
+    );
     const backpackIndex = handIndex < 0
-      ? survivor.backpack.findIndex((weapon) => weapon?.id === weaponId)
+      ? survivor.backpack.findIndex((weapon) => weapon !== null && matches(weapon))
       : -1;
     const discarded = handIndex >= 0
       ? survivor.equipped[handIndex]

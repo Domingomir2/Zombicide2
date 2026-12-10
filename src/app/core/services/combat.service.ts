@@ -3,7 +3,7 @@ import type { CombatResult, Weapon } from '../models/card.models';
 import { ZOMBIE_CATALOG } from '../models/entity.models';
 import type { Survivor, Zombie } from '../models/entity.models';
 import type { Zone } from '../models/board.models';
-import type { ZombieType } from '../models/game.models';
+import type { TargetingMode, ZombieType } from '../models/game.models';
 import { BoardService } from './board.service';
 import { GameStateService } from './game-state.service';
 
@@ -25,6 +25,7 @@ export class CombatService {
   /** Uses BoardService's logical-zone range and line-of-sight rules for attack targets. */
   getValidTargetZones(weapon: Weapon, survivor: Survivor): Zone[] {
     if (this.state.isSurvivorInVehicle(survivor.id)) return [];
+    const isMolotov = this.isMolotovWeapon(weapon);
     return this.boardService
       .getValidAttackZones(survivor.zoneId, weapon, this.state.zones())
       .filter((zone) => {
@@ -32,7 +33,7 @@ export class CombatService {
           this.boardService.getLogicalZoneIds(zone.id, this.state.zones()),
         );
         return this.state.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId)) ||
-          (weapon.isMolotov === true &&
+          (isMolotov &&
             this.state.survivors().some((candidate) =>
               candidate.hp > 0 && logicalZoneIds.has(candidate.zoneId),
             ));
@@ -47,7 +48,7 @@ export class CombatService {
       const eliminated = result.killedTargets.length
         ? ` Eliminados: ${result.killedTargets.join(', ')}.`
         : '';
-      this.state.addCombatLog(`${result.targetName}: impacto automático. ${affected}${eliminated}`);
+      this.state.addCombatLog(`${result.targetName}. ${affected}${eliminated}`);
       return;
     }
 
@@ -66,8 +67,11 @@ export class CombatService {
   resolveTargetedAttack(zombieId?: string): CombatResult | null {
     const mode = this.state.targetingMode();
     const survivor = this.state.activeSurvivor();
+    if (mode && this.isMolotovWeapon(mode.weapon)) {
+      return this.resolveMolotovAttack(mode, survivor);
+    }
+
     const isRanged = mode !== null && mode.weapon.range[1] >= 1;
-    const isMolotov = mode?.weapon.isMolotov === true;
     const choosesSpecificTarget = mode?.weapon.ignoreTargetPriority === true;
     const skills = survivor.unlockedSkills.map((skill) => skill.id);
     const freeAttackBonus = mode
@@ -78,17 +82,15 @@ export class CombatService {
           this.getValidTargetZones(mode.weapon, survivor).map((zone) => zone.id),
         )
       : new Set<string>();
-    const stageIsValid = isMolotov
-      ? mode?.stage === 'RESOLVE'
-      : isRanged && choosesSpecificTarget
-        ? mode?.stage === 'ZOMBIE' && zombieId !== undefined
-        : isRanged
-          ? mode?.stage === 'RESOLVE'
-          : mode?.stage === 'ZOMBIE' && zombieId !== undefined;
+    const stageIsValid = isRanged && choosesSpecificTarget
+      ? mode?.stage === 'ZOMBIE' && zombieId !== undefined
+      : isRanged
+        ? mode?.stage === 'RESOLVE'
+        : mode?.stage === 'ZOMBIE' && zombieId !== undefined;
     const zombie = zombieId
       ? this.state.zombies().find((candidate) => candidate.id === zombieId)
       : undefined;
-    const requiresZombieChoice = !isMolotov && (!isRanged || choosesSpecificTarget);
+    const requiresZombieChoice = !isRanged || choosesSpecificTarget;
 
     if (
       !mode ||
@@ -167,14 +169,7 @@ export class CombatService {
       )
     ) return null;
 
-    if (isMolotov) {
-      const molotovResult = this.resolveMolotov(mode.zoneId, survivor);
-      targetNames.push(...molotovResult.targetNames);
-      killedTargets.push(...molotovResult.killedTargets);
-      targetId = molotovResult.targetId;
-      damageDealt = molotovResult.damageDealt;
-      this.state.discardInventoryItem(survivor.id, mode.weapon.id);
-    } else if (isRanged) {
+    if (isRanged) {
       const rangedResult = this.resolveRangedHits(
         mode.zoneId,
         effectiveDamage,
@@ -207,13 +202,53 @@ export class CombatService {
       reroll,
       hits: successfulHits,
       targetId,
-      targetName: isMolotov
-        ? `Cóctel Molotov en zona ${mode.zoneId.replace('z-', '')}`
-        : uniqueTargetNames.join(', ') || 'Sin objetivo alcanzado',
+      targetName: uniqueTargetNames.join(', ') || 'Sin objetivo alcanzado',
       targetNames: uniqueTargetNames,
       killedTargets,
       damageDealt,
       killed: killedTargets.length > 0,
+    };
+  }
+
+  private resolveMolotovAttack(
+    mode: TargetingMode,
+    survivor: Survivor,
+  ): CombatResult | null {
+    const targetZoneId = mode.zoneId;
+    const freeAttackBonus = this.state.availableFreeAttackBonus(survivor, mode.weapon);
+    if (
+      this.state.isSurvivorInVehicle(survivor.id) ||
+      mode.stage !== 'RESOLVE' ||
+      targetZoneId === null ||
+      (survivor.actionsLeft < 1 && freeAttackBonus === null) ||
+      !survivor.equipped.some((weapon) => weapon?.id === mode.weapon.id) ||
+      !this.getValidTargetZones(mode.weapon, survivor).some((zone) => zone.id === targetZoneId)
+    ) {
+      return null;
+    }
+    if (!this.state.spendAction(
+      survivor.id,
+      `atacar con ${mode.weapon.name}`,
+      freeAttackBonus,
+    )) return null;
+
+    const result = this.resolveMolotov(targetZoneId, survivor);
+    if (!this.state.discardInventoryWeapon(survivor.id, mode.weapon)) {
+      throw new Error('No se pudo consumir el Cóctel Molotov.');
+    }
+    this.state.cancelTargeting();
+    this.state.completeSurvivorAction(survivor.id);
+    return {
+      roll: [],
+      initialRoll: [],
+      reroll: null,
+      hits: 0,
+      targetId: result.targetId,
+      targetName: `El Cóctel Molotov de ${survivor.name} detona en la zona ${targetZoneId.replace('z-', '')}`,
+      targetNames: [...new Set(result.targetNames)],
+      killedTargets: result.killedTargets,
+      damageDealt: result.damageDealt,
+      killed: result.killedTargets.length > 0,
     };
   }
 
@@ -331,10 +366,10 @@ export class CombatService {
     )) {
       targetId ??= target.id;
       targetNames.push(target.name);
-      damageDealt += 1;
+      damageDealt += target.hp;
       this.state.damageSurvivor(
         target.id,
-        1,
+        target.hp,
         `Cóctel Molotov de ${survivor.name} en la zona ${targetZoneId.replace('z-', '')}`,
       );
       if (this.state.survivors().find((candidate) => candidate.id === target.id)?.hp === 0) {
@@ -343,6 +378,10 @@ export class CombatService {
     }
 
     return { targetId, targetNames, killedTargets, damageDealt };
+  }
+
+  private isMolotovWeapon(weapon: Weapon): boolean {
+    return weapon.isMolotov === true || weapon.id === 'molotov';
   }
 
   private findRangedZombieTarget(logicalZoneIds: ReadonlySet<string>): Zombie | undefined {
