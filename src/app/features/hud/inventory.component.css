@@ -126,10 +126,24 @@
   background: #252b22;
 }
 
+.inventory-slot:disabled {
+  border-color: #a98c3f;
+  color: #f0d275;
+  cursor: not-allowed;
+}
+
 .inventory-slot strong {
   font-family: 'Barlow Condensed', sans-serif;
   font-size: 15px;
   text-transform: uppercase;
+}
+
+.hands-badge {
+  display: inline-block;
+  padding: 2px 4px;
+  border: 1px solid #75815c;
+  color: #d5ef63;
+  font-size: 8px;
 }
 
 .inventory-dialog footer {

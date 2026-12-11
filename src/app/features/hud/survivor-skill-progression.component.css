@@ -1,0 +1,75 @@
+:host {
+  display: block;
+}
+
+.skill-progression {
+  padding: 18px 22px 0;
+}
+
+.skill-progression h3 {
+  margin: 0 0 10px;
+  color: #aeb7aa;
+}
+
+.tier-row {
+  margin: 8px 0;
+  padding: 11px;
+  border: 1px solid #343c35;
+  background: rgba(29,34,30,.72);
+}
+
+.tier-row.tier-pending {
+  border-color: #d5ef63;
+}
+
+.tier-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+
+.tier-heading strong {
+  color: #e2e8dd;
+  font: 700 15px 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+}
+
+.future-skill-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 7px;
+}
+
+.future-skill {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 9px;
+  border: 1px solid #303830;
+}
+
+.future-skill.skill-active {
+  border-color: #65704f;
+  background: rgba(213,239,99,.055);
+}
+
+.future-skill b {
+  font: 700 15px 'Barlow Condensed', sans-serif;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+}
+
+.future-skill small {
+  color: #a7afa8;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.future-skill em {
+  color: #d5ef63;
+  font-size: 8px;
+  font-style: normal;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}

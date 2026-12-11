@@ -1,0 +1,120 @@
+
+:root {
+  font-family: 'IBM Plex Mono', monospace;
+  color: #d8ddd7;
+  background: #111411;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-width: 320px;
+  min-height: 100%;
+  margin: 0;
+}
+
+button {
+  font: inherit;
+}
+
+.game-shell .turn-status {
+  min-width: 0;
+}
+
+.game-shell .turn-status > div {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.game-shell .turn-status > div > span,
+.game-shell .turn-status > div > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-shell .turn-status > div {
+  padding-inline: 7px;
+}
+
+.game-shell .turn-status {
+  grid-template-columns: 72px 118px 112px;
+  width: auto;
+  flex: 0 1 auto;
+}
+
+.game-shell .turn-status.has-cloud-status {
+  grid-template-columns: 72px 118px 112px minmax(230px, 1fr);
+  height: auto;
+  min-height: 48px;
+}
+
+.game-shell .turn-status > .cloud-status {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  overflow: visible;
+  padding: 4px 10px;
+}
+
+.cloud-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.cloud-copy span,
+.cloud-copy b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-copy span {
+  font-size: 8px;
+}
+
+.cloud-copy b {
+  margin-top: 0;
+  font-size: 13px;
+}
+
+.lobby-return {
+  flex: 0 0 max-content;
+  min-width: max-content;
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 1px solid #59634e;
+  background: #20261e;
+  color: #d5ef63;
+  font: 700 8px 'IBM Plex Mono', monospace;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lobby-return:hover {
+  border-color: #d5ef63;
+  background: #2a3224;
+}
+
+.control-wait-banner {
+  width: 100%;
+  padding: 9px 18px;
+  border-bottom: 1px solid rgba(240, 163, 91, .3);
+  border-left: 3px solid #f0a35b;
+  background: rgba(67, 43, 26, .72);
+  color: #ffd2a1;
+  font-size: 11px;
+  letter-spacing: .04em;
+}
+

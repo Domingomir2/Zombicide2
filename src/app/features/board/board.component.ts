@@ -137,7 +137,11 @@ export class BoardComponent {
       .filter((member) => logicalZoneIds.has(member.id))
       .reduce((total, member) => total + member.noiseTokens, 0) +
       this.state.survivors().filter(
-        (survivor) => survivor.hp > 0 && logicalZoneIds.has(survivor.zoneId),
+        (survivor) =>
+          survivor.hp > 0 &&
+          survivor.isGhost !== true &&
+          survivor.isHidden !== true &&
+          logicalZoneIds.has(survivor.zoneId),
       ).length;
   }
 
@@ -357,6 +361,10 @@ export class BoardComponent {
     }
     if (isFree) return 'MOVER · GRATIS';
     const cost = this.state.movementCostForZone(zoneId) ?? 0;
+    if (this.state.batFormDestinationZoneIds().includes(zoneId)) {
+      return 'FORMA DE MURCIÉLAGO · GRATIS';
+    }
+    if (cost === 0) return 'MOVER · GRATIS';
     return `MOVER · ${cost} ${cost === 1 ? 'ACCIÓN' : 'ACCIONES'}`;
   }
 

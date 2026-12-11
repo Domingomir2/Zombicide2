@@ -21,6 +21,7 @@
         <span class="portrait">{{ survivor.name.charAt(0) }}</span>
         <span class="survivor-info">
           <strong>{{ survivor.name }}</strong>
+          @if (survivor.isGhost) { <small>Fantasma · ignorada por los zombis</small> }
           <span class="health-row">
             <span class="health-track"><span [style.width.%]="survivor.hp / survivor.maxHp * 100"></span></span>
             <small>{{ survivor.hp }}/{{ survivor.maxHp }} HP</small>

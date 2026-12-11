@@ -8,12 +8,23 @@
       <button type="button" class="trade-close" aria-label="Cerrar" (click)="closed.emit()">×</button>
     </header>
 
+    @if (tradePartners().length > 1) {
+      <label class="trade-partner-selector">
+        <span>Compañero en la zona</span>
+        <select [value]="partner().id" (change)="selectPartner($event)">
+          @for (candidate of tradePartners(); track candidate.id) {
+            <option [value]="candidate.id">{{ candidate.name }} · {{ candidate.hp }} PV</option>
+          }
+        </select>
+      </label>
+    }
+
     <p class="trade-help">Selecciona dos espacios, incluso entre supervivientes, para intercambiar su contenido. Confirma para aplicar todos los cambios.</p>
 
     <div class="trade-participants">
       @for (participant of [
         { name: survivor().name, slots: survivorSlots(), offset: 0 },
-        { name: partner().name, slots: partnerSlots(), offset: 5 }
+        { name: partner().name, slots: partnerSlots(), offset: survivorSlots().length }
       ]; track participant.offset) {
         <section class="trade-inventory">
           <h3>{{ participant.name }}</h3>
@@ -30,7 +41,7 @@
               </button>
             }
           </div>
-          <div class="trade-bag">
+          <div class="trade-bag" [class.hoard]="participant.slots.length > 5">
             @for (weapon of participant.slots.slice(2); track $index) {
               <button
                 type="button"
@@ -52,7 +63,7 @@
       <button
         type="button"
         class="confirm-trade"
-        (click)="confirmed.emit({ survivorSlots: survivorSlots(), partnerSlots: partnerSlots() })"
+        (click)="confirmed.emit({ partnerId: partner().id, survivorSlots: survivorSlots(), partnerSlots: partnerSlots() })"
       >Confirmar intercambio · gastar 1 acción</button>
     </footer>
   </section>

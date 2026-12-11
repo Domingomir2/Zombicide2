@@ -11,8 +11,11 @@ import type { Survivor } from '../../core/models/entity.models';
 export class TradeComponent {
   readonly survivor = input.required<Survivor>();
   readonly partner = input.required<Survivor>();
+  readonly tradePartners = input.required<Survivor[]>();
   readonly closed = output<void>();
+  readonly partnerSelected = output<string>();
   readonly confirmed = output<{
+    partnerId: string;
     survivorSlots: (Weapon | null)[];
     partnerSlots: (Weapon | null)[];
   }>();
@@ -28,6 +31,12 @@ export class TradeComponent {
     });
   }
 
+  protected selectPartner(event: Event): void {
+    if (event.target instanceof HTMLSelectElement) {
+      this.partnerSelected.emit(event.target.value);
+    }
+  }
+
   protected selectSlot(slotIndex: number): void {
     const selected = this.selectedSlot();
     if (selected === null) {
@@ -41,15 +50,16 @@ export class TradeComponent {
 
     const nextSurvivor = [...this.survivorSlots()];
     const nextPartner = [...this.partnerSlots()];
-    const getWeapon = (index: number) => index < 5
+    const survivorOffset = nextSurvivor.length;
+    const getWeapon = (index: number) => index < survivorOffset
       ? nextSurvivor[index]
-      : nextPartner[index - 5];
+      : nextPartner[index - survivorOffset];
     const firstWeapon = getWeapon(selected);
     const secondWeapon = getWeapon(slotIndex);
-    if (selected < 5) nextSurvivor[selected] = secondWeapon;
-    else nextPartner[selected - 5] = secondWeapon;
-    if (slotIndex < 5) nextSurvivor[slotIndex] = firstWeapon;
-    else nextPartner[slotIndex - 5] = firstWeapon;
+    if (selected < survivorOffset) nextSurvivor[selected] = secondWeapon;
+    else nextPartner[selected - survivorOffset] = secondWeapon;
+    if (slotIndex < survivorOffset) nextSurvivor[slotIndex] = firstWeapon;
+    else nextPartner[slotIndex - survivorOffset] = firstWeapon;
     this.survivorSlots.set(nextSurvivor);
     this.partnerSlots.set(nextPartner);
     this.selectedSlot.set(null);

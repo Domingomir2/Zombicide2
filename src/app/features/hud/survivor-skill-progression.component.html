@@ -1,0 +1,24 @@
+<section class="skill-progression">
+  <h3>Progresión de habilidades</h3>
+  @for (tier of tiers; track tier) {
+    <div class="tier-row" [class.tier-pending]="survivor().pendingLevelUpTier === tier">
+      <div class="tier-heading">
+        <strong>{{ tierLabel(tier) }}</strong>
+        <span>{{ tierStatus(survivor(), tier) }}</span>
+      </div>
+      <div class="future-skill-list">
+        @for (skill of survivor().skillTree[tier]; track skill.id) {
+          <div class="future-skill" [class.skill-active]="isUnlocked(survivor(), skill)">
+            <b>{{ skill.name }}</b>
+            <small>{{ skill.description }}</small>
+            @if (isUnlocked(survivor(), skill)) {
+              <em>Activa</em>
+            } @else if (tierIsUnlocked(survivor(), tier)) {
+              <em>No elegida</em>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  }
+</section>

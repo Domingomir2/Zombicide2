@@ -36,6 +36,9 @@ Estructura recomendada dentro de `src/app/`:
     * `mission-generator.service.ts`: Generador procedural y normalizador de misiones (`generateRandomMission`, `hydrateMapMarkers`) que construye tableros ortogonales conectados (**`3×3`, `6×6`, `8×8` o `9×9`**), asigna automáticamente el orden secuencial de aparición (`spawnOrder`: `1, 2, 3...`), distribuye cofres de búsqueda (`hasSearchChest: true, isChestSearched: false`) en habitaciones clave y ubica objetivos y zona de salida garantizando siempre un camino válido mediante BFS.
     * `mission.service.ts`: Gestiona el catálogo unificado de misiones combinando las **misiones predefinidas estáticas** (disponibles siempre en modo local y sembradas automáticamente en la nube para usuarios nuevos) con las **misiones personalizadas del usuario** (`user_missions` en Supabase / `localStorage`), validando mapas mediante `MissionGeneratorService`.
     * `mission-story-ai.service.ts`: Servicio Angular (`HttpClient`) que extrae el contexto narrativo de la misión (título, descripción corta y nombres de los objetivos) y genera una historia de 3–4 párrafos en español conectando directamente desde el navegador con la API gratuita de **Google Gemini (`gemini-3.5-flash-lite`)** mediante una clave opcional guardada en `localStorage` (`dead_sector_gemini_api_key`, nunca expuesta en el repositorio), con respaldo narrativo local variado y notificación visible del proveedor utilizado.
+* `survivor-catalog.service.ts`: Gestiona el catálogo global de supervivientes combinando el catálogo base local (`SURVIVOR_CATALOG` estático como respaldo offline) con los registros dinámicos de `public.survivor_catalog` en Supabase, exponiendo Signals reactivos por pestaña/lote (`STANDARD`, `HALLOWEEN`, etc.) y operaciones de guardado/clonación/borrado para superusuarios.
+* `features/survivor-editor/`: Herramienta visual (`SurvivorEditorComponent`) accesible exclusivamente cuando `isSuperAdmin()` es `true` para crear, clonar, editar (nombre, rol, historia, PV, pestaña/lote, habilidades por nivel y retrato/avatar de ficha) y eliminar supervivientes del catálogo global.
+
 * `features/mission-editor/`: Herramienta visual (`MissionEditorComponent`) que reutiliza la cuadrícula de tablero y `MissionGeneratorService` para crear, editar, validar y guardar misiones personalizadas (prohibiendo la edición directa de misiones predefinidas, aunque permitiendo clonarlas como base).
   * `supabase-sync.service.ts`: Servicio Angular basado en `@supabase/supabase-js` encargado de:
     1. Crear partidas y unirse por código de sala mediante RPC.
@@ -224,6 +227,18 @@ Estructura recomendada dentro de `src/app/`:
   6. **Valeria (Vanguardia / Asalto — Nuevo):** Azul: `FREE_MELEE_ACTION` (*Emboscada: 1 ataque cuerpo a cuerpo gratuito por turno*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `SPRINT` (*Esprintar*) / `PLUS_ONE_DAMAGE` (*Golpe Potente*). Rojo: `FREE_COMBAT_ACTION` (*Combate Gratuito*) / `PLUS_ONE_DICE` (*+1 Dado*) / `PLUS_ONE_ACTION` (*+1 Acción*).
   7. **Héctor (Superviviente Veterano — Nuevo):** Azul: `START_WITH_WEAPON` (*Escopeta Recortada / Machete*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `PLUS_ONE_TO_HIT` (*Veteranía*) / `FREE_SEARCH` (*Rastreador*). Rojo: `PLUS_ONE_DAMAGE` (*Brutalidad*) / `FREE_RANGED_ACTION` (*Fuego de Cobertura*) / `LUCKY_REROLL` (*Suerte*).
   8. **Nadia (Corredora de Sombras — Nuevo):** Azul: `FREE_MOVE_ACTION` (*Paso Ligero: 1 movimiento gratuito por turno*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `FREE_SEARCH` (*Infiltradora*) / `FREE_MELEE_ACTION` (*Estocada Gratuita*). Rojo: `SPRINT` (*Esprintar*) / `LUCKY_REROLL` (*Suerte*) / `PLUS_ONE_DICE` (*+1 Dado*).
+* **Selector de Supervivientes por Pestañas / Lotes (`SurvivorPack`):** En el Lobby, la selección de supervivientes se organiza en **pestañas por lotes temáticos** (`Estándar` con los 8 supervivientes base, y `Halloween` con los 5 cazadores especiales), permitiendo reclamar y combinar libremente personajes de **cualquiera de las pestañas** dentro de una misma partida (evitando duplicados).
+  * **Lote Halloween (3 PV cada uno, rasgo común `HALLOWEEN_HUNTER`: +1 dado en ataques dirigidos a una zona con una Abominación):**
+    1. **Cazavampiros (`maxHp: 3`):** Rasgo `HALLOWEEN_HUNTER` + Azul: `SLAYER_MELEE_ABOM` (*Cazadora: 1/turno +1 Daño cuerpo a cuerpo en zona con Abominación*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `PLUS_ONE_DICE_MELEE` / `FREE_MELEE_ACTION`. Rojo: `PLUS_ONE_DAMAGE` / `LUCKY_REROLL` / `PLUS_ONE_TO_HIT_MELEE`.
+    2. **Crop-Top Ray (`maxHp: 3`):** Rasgo `HALLOWEEN_HUNTER` + Azul: `FINAL_TWIST` (*Giro final: 1/partida activa inmunidad a ataques de zombis en su zona durante la siguiente Fase de Zombis*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `SHOVE` (*Empujón: empuja zombis de su zona a una adyacente abierta*) / `PLUS_ONE_DICE_MELEE`. Rojo: `SUPER_STRENGTH` (*Superfuerza: Daño mínimo 2 en armas cuerpo a cuerpo*) / `CHARGE` (*Acometida: movimiento gratuito hacia zona con zombis*) / `IS_THAT_ALL_YOU_VE_GOT` (*Descarta 1 carta para cancelar 1 herida recibida*).
+    3. **Dueño del Hotel (`maxHp: 3`):** Rasgo `HALLOWEEN_HUNTER` + Azul: `SHOVE` (*Empujón*) + habilidad especial `BAT_FORM` (*Forma de murciélago: 1/turno movimiento gratuito de hasta 2 zonas ignorando zombis*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `CHARGE` (*Acometida*) / `REGENERATION` (*Regeneración: recupera 1 PV al final de cada ronda si sigue vivo*). Rojo: `PLUS_ONE_TO_HIT_MELEE` / `LOW_PROFILE` (*Pasar desapercibido: ignora fuego amigo*) / `TAUNT` (*Provocación: atrae zombis de zonas adyacentes con LoS*).
+    4. **Charlatán del Cine (`maxHp: 3`):** Rasgo `HALLOWEEN_HUNTER` + Azul: `NOISE_MASTER` (*¡No me digas que lo ha hecho!: 3 acciones gratuitas de Hacer Ruido por turno + 1/turno desplaza fichas de ruido del tablero 1 zona*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `TAUNT` (*Provocación*) / `SLIPPERY` (*Escurridizo: no paga coste extra de escape por zombis*). Rojo: `CHARGE` (*Acometida*) / `PLUS_ONE_DICE_MELEE` / `BLOODLUST_MELEE` (*Sed de sangre: mueve hasta 2 zonas hacia zombis y realiza 1 ataque cuerpo a cuerpo gratuito*).
+    5. **El Zampabollos (`maxHp: 3`):** Rasgo `HALLOWEEN_HUNTER` + Azul: `TOTALLY_BAKED` (*Fumado perdido: al iniciar su turno tira 1d6; con `1` su primera acción debe ser Buscar si está en edificio sin zombis; con `5+` gana +1 acción gratuita ese turno*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `LUCKY_REROLL` (*Suerte*) / `SLIPPERY` (*Escurridizo*). Rojo: `HOARD` (*Horda: +1 hueco extra de mochila*) / `PLUS_ONE_DICE_RANGED` / `POINT_BLANK` (*A quemarropa: armas a distancia pueden disparar a rango 0 ignorando prioridad de blancos*).
+    6. **Reina del Grito (`maxHp: 3`):** Rasgo `HALLOWEEN_HUNTER` + Azul: `NOT_UP_THE_STAIRS` (*¡Por las escaleras no!: 1 movimiento gratuito por turno que no puede terminar en `BUILDING` + 1/partida, al recibir daño letal, sobrevive con 1 PV y se mueve 1 zona ignorando zombis*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `SLIPPERY` / `PLUS_ONE_DICE_MELEE`. Rojo: `LUCKY_REROLL` / `BLOODLUST_MELEE` / `FREE_MOVE_ACTION`.
+    7. **Agente «Especial» (`maxHp: 3`):** Rasgo `HALLOWEEN_HUNTER` + Azul: `SMELL_MY_FINGER` (*¡Huele mi dedo!: 1/partida gasta 1 acción para aturdir 1 Abominación de su zona lógica durante la siguiente Fase de Zombis*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `POINT_BLANK` / `LOW_PROFILE`. Rojo: `SNIPER` (*Francotirador: elige blanco a distancia ignorando prioridad*) / `PLUS_ONE_DICE_RANGED` / `HIT_AND_RUN` (*Ataque y retirada: movimiento gratuito tras eliminar al menos 1 zombi*).
+    8. **La Novia (`maxHp: 3`):** Rasgo `HALLOWEEN_HUNTER` + Azul: `HIDE_AND_SEEK` (*Al escondite: al final de su turno, si está en un edificio sin zombis ni fichas de ruido, puede esconderse; los zombis la ignoran hasta que realice una acción*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `LOW_PROFILE` / `PLUS_ONE_DICE_RANGED`. Rojo: `TOUGH` (*Duro: ignora la 1.ª herida recibida en cada Fase de Zombis*) / `POINT_BLANK` / `IS_THAT_ALL_YOU_VE_GOT`.
+    9. **La Médium (`maxHp: 3`):** Rasgo `HALLOWEEN_HUNTER` + Azul: `INTO_THE_BEYOND` (*Hacia el más allá: si cae a 0 PV, se convierte en Fantasma con 3 acciones/turno, inmunidad a zombis, `SLIPPERY` y habilidad 1/turno de otorgar +1 Acción gratuita a un superviviente en su zona, sin contar como baja para derrota*). Amarillo: `PLUS_ONE_ACTION`. Naranja: `MEDIC` (*Médico: 1/turno cura 1 PV a un superviviente en su zona*) / `LOW_PROFILE`. Rojo: `BORN_LEADER` (*Líder nato: 1/turno cede 1 acción gratuita a otro superviviente*) / `LIFESAVER` (*Socorrista: movimiento gratuito hacia zona con zombis arrastrando aliados*) / `LUCKY_REROLL`.
+
 
 ### 3.3. Entidades Zombis
 1. **Caminante (Walker):** 1 acción, 1 HP (Daño 1 para matar), 1 XP.
@@ -279,7 +294,9 @@ Estructura recomendada dentro de `src/app/`:
     * *Zantetsuken (Katana Macarra):* `0–0`, `3 dados`, `3+`, `Daño 2`, silenciosa.
     * *Nailbat (Bate con Clavos):* `0–0`, `3 dados`, `3+`, `Daño 2`, silenciosa.
     * *Concrete Saw (Sierra de Hormigón):* `0–0`, `4 dados`, `4+`, `Daño 3`, ruidosa, abre puertas haciendo ruido.
-* **Intercambiar Objetos entre Supervivientes (1 Acción):** Si el superviviente activo comparte la **misma zona** (`zoneId`) con otro superviviente, se habilita el botón **"Intercambiar"** en el HUD. Al pulsarlo, se abre una vista dual con los inventarios (`equipped` y `backpack`) de ambos supervivientes, permitiendo mover y reorganizar libremente objetos entre los dos por el coste de **1 única acción** para el superviviente activo al confirmar.
+* **Intercambiar Objetos entre Supervivientes (1 Acción — Selección de Compañero):** Si el superviviente activo comparte la **misma zona lógica** (`BoardService.getLogicalZoneIds(survivor.zoneId, zones)`) con otro u otros supervivientes vivos, se habilita el botón **"Intercambiar"** en el HUD:
+  * **1 único compañero en la zona:** Abre directamente la vista dual de inventario con ese compañero.
+  * **2 o más compañeros en la zona:** Muestra primero un selector rápido de compañero (o un desplegable en la cabecera del propio modal de intercambio) listando a todos los supervivientes vivos presentes en esa zona lógica para que el jugador elija con quién intercambiar, consumiendo **1 única acción** del superviviente activo al confirmar.
 * **Deshacer Acciones (Undo paso a paso):** Durante la **Fase de Jugadores**, el jugador dispone de un botón **"Deshacer Acción"** en el HUD que revierte las acciones realizadas **una a una en orden inverso** (LIFO) dentro del turno actual (movimientos, apertura de puertas, ataques, reorganización de inventario, búsquedas, ruido). El historial de deshacer se limpia automáticamente al finalizar la Fase de Jugadores e iniciar la Fase de Zombis.
 * **Coste de Movimiento y Escape:** Moverse a una zona adyacente ortogonal cuesta **1 acción base**, más **1 acción adicional por cada zombi presente en la zona de origen** (ej. salir de una casilla con 2 zombis cuesta `1 + 2 = 3 acciones`). Si el superviviente no tiene `actionsLeft` suficientes para cubrir el coste total, no puede abandonar la zona.
 * **Reorganizar Inventario e Inspección de Equipo (1 Acción):**
@@ -287,6 +304,12 @@ Estructura recomendada dentro de `src/app/`:
   * **Tooltip de Armas/Objetos:** Tanto en los huecos equipados como al hacer hover/posicionarse sobre cualquier objeto de la mochila (`backpack`), se debe mostrar un tooltip o panel de detalle con todas sus estadísticas (`range`, `dice`, `accuracy`, `damage`, `isNoisy`, `canOpenDoors`).
 * **Reglas de Combate y Prioridad de Blancos:**
   * **Habilidad Suerte (`LUCKY_REROLL`):** Cuando un superviviente con `LUCKY_REROLL` realiza un ataque (cuerpo a cuerpo o a distancia), el `CombatService` evalúa los dados iniciales contra `effectiveAccuracy`. Si existen dados fallidos (`roll < effectiveAccuracy`), vuelve a lanzar automáticamente una única vez todos los dados fallidos, suma los nuevos éxitos al total de impactos y registra tanto la tirada inicial como la repetición por Suerte en el `combatLog`.
+* **Armas a 1 Mano vs. 2 Manos (`handsRequired`) y Par Conjuntado (`Dual Wield`):**
+    * **Clasificación de Manos (`handsRequired: 1 | 2`):** Cada arma/objeto indica cuántas manos requiere para ser equipada:
+      * **Armas de 1 Mano (`handsRequired: 1`):** *Sartén, Palanca, Bate de Béisbol, Machete, Katana, Kukri, Pistola, Pistola Silenciada, Revólver, Subfusil, Escopeta Recortada, Cóctel Molotov, Evil Twins, Nico's Special, Zantetsuken, Nailbat*. Permiten equipar **2 objetos de 1 mano simultáneamente** (uno en `equipped[0]` y otro en `equipped[1]`).
+      * **Armas de 2 Manos (`handsRequired: 2`):** *Hacha de Bombero, Motosierra, Escopeta, Rifle, Rifle de Francotirador, Ballesta, Golden AK-47, Pa's Gun, Ma's Shotgun, Concrete Saw*. Ocupan **ambas manos (`equipped[0]` y `equipped[1]`)** al equiparse: si el superviviente equipa un arma de 2 manos, la otra mano queda automáticamente bloqueada/ocupada como ranura secundaria (enviando cualquier objeto previo de esa mano a la mochila `backpack` o impidiendo equipar si no hay espacio).
+    * **Par Conjuntado / Armas Emparejadas (`Dual Wield` — Exclusivo de 1 Mano):** Únicamente cuando un superviviente lleva **dos armas idénticas de 1 mano (`handsRequired === 1` y `dualWieldable === true`)** equipadas simultáneamente en `equipped[0]` y `equipped[1]` (ej. 2 *Pistolas*, 2 *Pistolas Silenciadas*, 2 *Subfusiles*, 2 *Escopetas Recortadas*, 2 *Machetes*, 2 *Kukris*), el ataque se resuelve como una **única acción de combate conjuntada** lanzando el **doble de dados base del arma (`weapon.dice * 2`)** por **1 única acción** y generando ruido una sola vez. Nunca aplica a armas de 2 manos.
+
   * **Cálculo de Daño Efectivo (`effectiveDamage`):** Antes de resolver los impactos en `CombatService`, se calcula `effectiveDamage = weapon.damage + (hasSkill('PLUS_ONE_DAMAGE') ? 1 : 0)`. Para eliminar a un objetivo debe cumplirse `effectiveDamage >= ZOMBIE_CATALOG[zombie.type].minDamageRequired` (1 para Walker/Runner, 2 para Fatty, 3 para Abomination).
   * **1 Dado Exitoso = Máximo 1 Objetivo Eliminado:** Cada dado que iguale o supere `effectiveAccuracy` genera **1 único golpe** capaz de eliminar como máximo a **1 sola entidad objetivo**. El exceso de daño de un arma (ej. Daño 2 contra Caminantes de 1 HP) nunca se reparte ni elimina a un segundo zombi.
   * **No acumulación entre dados:** Si `effectiveDamage < minDamageRequired` (ej. Daño 2 contra una Abominación que requiere 3), el objetivo no muere ni pierde HP residual entre turnos, pero en combate a distancia absorbe los impactos y detiene el daño hacia objetivos de menor prioridad.
@@ -665,6 +688,49 @@ Estructura recomendada dentro de `src/app/`:
   -- insert into public.app_admins (user_id, email)
   -- select id, email from auth.users where email = 'tu-correo@ejemplo.com';
   ```
+* **Catálogo Global de Supervivientes Editables (`survivor_catalog`):**
+  * Todos los usuarios autenticados leen el catálogo global desde `public.survivor_catalog` (si no hay conexión o la tabla está vacía, la app usa automáticamente el catálogo local `SURVIVOR_CATALOG` estático como respaldo offline).
+  * Únicamente los usuarios registrados en `public.app_admins` (`is_super_admin() = true`) pueden crear, editar, clonar o eliminar supervivientes en `survivor_catalog`.
+  ```sql
+  create table public.survivor_catalog (
+    id text primary key, -- ej. 'alex', 'cazavampiros', 'custom_survivor_1'
+    name text not null,
+    role_title text not null default 'Superviviente',
+    story text not null default '',
+    pack_id text not null default 'STANDARD', -- ej. 'STANDARD', 'HALLOWEEN' o lote personalizado
+    max_hp int not null default 3 check (max_hp between 1 and 6),
+    avatar_image text, -- Data URL comprimido (WebP/JPEG < 80 KB) para ficha del tablero y tarjeta
+    starting_weapon_id text,
+    passive_traits jsonb not null default '[]'::jsonb,
+    skill_tree jsonb not null, -- Objeto SurvivorSkillTree { BLUE, YELLOW, ORANGE, RED }
+    is_built_in boolean not null default false,
+    updated_by uuid references auth.users(id),
+    updated_at timestamptz not null default now()
+  );
+
+  alter table public.survivor_catalog enable row level security;
+
+  -- Todos los usuarios autenticados pueden leer el catálogo global de supervivientes
+  create policy survivor_catalog_select_authenticated on public.survivor_catalog
+    for select to authenticated
+    using (true);
+
+  -- Solo el superusuario puede insertar, actualizar o eliminar supervivientes
+  create policy survivor_catalog_admin_insert on public.survivor_catalog
+    for insert to authenticated
+    with check (public.is_super_admin());
+
+  create policy survivor_catalog_admin_update on public.survivor_catalog
+    for update to authenticated
+    using (public.is_super_admin())
+    with check (public.is_super_admin());
+
+  create policy survivor_catalog_admin_delete on public.survivor_catalog
+    for delete to authenticated
+    using (public.is_super_admin() and is_built_in = false);
+
+  grant select, insert, update, delete on table public.survivor_catalog to authenticated;
+  ```
 
   3. **SQL de la RPC de borrado seguro (añadir en Supabase):**
      ```sql
@@ -766,6 +832,7 @@ export interface Weapon {
   id: string;
   name: string;
   category?: WeaponCategory;
+  handsRequired: 1 | 2;           // 1 = arma de una mano, 2 = ocupa ambas ranuras de mano
   range: [number, number]; // [min, max] ej. [0, 0] melee, [1, 3] rifle
   dice: number;
   accuracy: number;        // Valor mínimo en d6 (ej. 4 significa 4+)
@@ -794,6 +861,8 @@ export interface OpenGameSummary {
   updated_at: string;
 }
 
+export type SurvivorPackId = 'STANDARD' | 'HALLOWEEN';
+
 export type SkillId =
   | 'START_WITH_WEAPON'
   | 'FREE_SEARCH'
@@ -806,7 +875,36 @@ export type SkillId =
   | 'FREE_RANGED_ACTION'
   | 'FREE_MOVE_ACTION'
   | 'SPRINT'
-  | 'LUCKY_REROLL';
+  | 'LUCKY_REROLL'
+  // Habilidades Lote Halloween:
+  | 'HALLOWEEN_HUNTER'
+  | 'SLAYER_MELEE_ABOM'
+  | 'FINAL_TWIST'
+  | 'SHOVE'
+  | 'SUPER_STRENGTH'
+  | 'CHARGE'
+  | 'IS_THAT_ALL_YOU_VE_GOT'
+  | 'BAT_FORM'
+  | 'REGENERATION'
+  | 'LOW_PROFILE'
+  | 'TAUNT'
+  | 'NOISE_MASTER'
+  | 'SLIPPERY'
+  | 'BLOODLUST_MELEE'
+  | 'TOTALLY_BAKED'
+  | 'HOARD'
+  | 'POINT_BLANK'
+  // Nuevas habilidades Lote Halloween (6–9):
+  | 'NOT_UP_THE_STAIRS'
+  | 'SMELL_MY_FINGER'
+  | 'SNIPER'
+  | 'HIT_AND_RUN'
+  | 'HIDE_AND_SEEK'
+  | 'TOUGH'
+  | 'INTO_THE_BEYOND'
+  | 'MEDIC'
+  | 'BORN_LEADER'
+  | 'LIFESAVER';
 
 export interface SurvivorTurnBonuses {
   freeSearchUsed: boolean;
@@ -849,6 +947,22 @@ export interface Survivor {
   pendingLevelUpTier: DangerLevel | null;
   stats: SurvivorMatchStats;
   hasEndedTurn?: boolean; // true cuando el superviviente ha finalizado su turno en la ronda actual
+  packId?: SurvivorPackId;
+  passiveTraits?: Skill[];           // Rasgos permanentes como HALLOWEEN_HUNTER o BAT_FORM
+  finalTwistUsedThisMatch?: boolean; // Controla uso 1/partida de Giro Final
+  finalTwistShieldActive?: boolean;  // true mientras dura la inmunidad en Fase de Zombis
+  forcedFirstActionSearch?: boolean; // true cuando El Zampabollos saca 1 en Fumado Perdido
+  freeNoiseActionsLeft?: number;     // 3 por turno para Charlatán del Cine
+  notUpTheStairsSaveUsed?: boolean; // 1/partida salva a Reina del Grito con 1 PV
+  smellMyFingerUsed?: boolean;      // 1/partida de Agente «Especial»
+  isHidden?: boolean;               // true cuando La Novia usa Al escondite (se limpia al hacer cualquier acción)
+  isGhost?: boolean;                // true cuando La Médium cae y pasa a forma Fantasma
+  ghostGrantedActionUsed?: boolean; // 1/turno del Fantasma para dar +1 acción a un aliado
+  roleTitle?: string;                // ej. "Exploradora Ágil", "Cazadora Nocturna"
+  story?: string;                    // Historia/biografía editable del superviviente
+  avatarImage?: string;              // Imagen/retrato comprimido (Data URL) mostrado en tarjeta y ficha del tablero
+  packId?: SurvivorPackId | string;  // Pestaña/lote al que pertenece ('STANDARD', 'HALLOWEEN', etc.)
+  passiveTraits?: Skill[];
 }
 
 export interface SurvivorMatchStats {
@@ -965,6 +1079,7 @@ export interface Zombie {
   linkedTrapId?: string;
   uniqueBossId?: string;   // Identificador único de jefe reincidente (ej. 'killer_abomination')
   bossDisplayName?: string;
+  stunnedTurnsRemaining?: number;   // Aturdimiento individual (ej. Abominación aturdida por ¡Huele mi dedo!)
 }
 
 // Añadir debajo de la interfaz Zombie en la Sección 4:
@@ -1450,7 +1565,27 @@ export interface SupabaseGameRow {
       * **Permisos en Lobby y Editor (`LobbyComponent` & `MissionEditorComponent`):**
         * Si `isSuperAdmin()` es `true`, mostrar un badge **`👑 SUPERUSUARIO`** en el Lobby y habilitar el botón **"✏️ Editar Oficial"** directamente en cada misión de la pestaña **Oficiales** (manteniendo también **"Clonar"**).
         * Al guardar una misión oficial (`mission.isPredefined === true`) siendo superusuario, invocar la RPC `admin_upsert_official_mission(...)` para actualizar la misión oficial en Supabase para todos los usuarios.
-
+  23. **Pestañas de Lotes de Supervivientes en el Lobby y Mecánicas del Lote Halloween (`LobbyComponent`, `CombatService`, `BoardService` & `GameStateService`):**
+      * **Pestañas de Lotes en el Lobby (`STANDARD` / `HALLOWEEN`):** Organizar el catálogo de supervivientes del Lobby en pestañas (`Estándar`, `Halloween`), permitiendo reclamar personajes de distintas pestañas para formar un mismo equipo mixto.
+      * **Implementación de Mecánicas Halloween:**
+        * **`HALLOWEEN_HUNTER` y `SLAYER_MELEE_ABOM` (`CombatService`):** Sumar `+1` dado si la zona objetivo contiene una Abominación; sumar `+1` daño cuerpo a cuerpo 1/turno con *Cazavampiros* contra zonas con Abominación.
+        * **`SLIPPERY` y `BAT_FORM` (`BoardService`):** Con *Escurridizo*, coste de escape `0` por zombis; con *Forma de murciélago*, permitir 1 movimiento gratuito de hasta 2 zonas lógicas por turno ignorando zombis.
+        * **`SHOVE`, `TAUNT`, `CHARGE` y `BLOODLUST_MELEE` (`GameStateService`):** Botones de acción en el HUD para empujar zombis de la casilla a una adyacente abierta (`SHOVE`), atraer zombis visibles adyacentes (`TAUNT`), moverse gratis hacia zombis (`CHARGE`) o moverse + atacar cuerpo a cuerpo gratis (`BLOODLUST_MELEE`).
+        * **`FINAL_TWIST` y `IS_THAT_ALL_YOU_VE_GOT` (`GameStateService` & `AiDirectorService`):** Activar escudo 1/partida de *Crop-Top Ray* (inmune a ataques en Fase de Zombis) y permitir descartar 1 carta del inventario para prevenir 1 herida.
+        * **`NOISE_MASTER` y `TOTALLY_BAKED` (`GameStateService`):** Conceder 3 acciones de ruido gratuitas/turno + desplazamiento de fichas de ruido al *Charlatán del Cine*, y ejecutar la tirada automática `1d6` al iniciar el turno de *El Zampabollos* (`1` = búsqueda obligatoria si es posible; `5+` = `+1` acción gratuita).
+        * **`REGENERATION`, `SUPER_STRENGTH`, `LOW_PROFILE`, `HOARD` y `POINT_BLANK`:** Curar `+1 PV` al final de ronda (`REGENERATION`), elevar daño base cuerpo a cuerpo a mínimo 2 (`SUPER_STRENGTH`), ignorar fuego amigo (`LOW_PROFILE`), ampliar mochila a 4 huecos (`HOARD`) y permitir disparo a rango `0` ignorando prioridad de blancos (`POINT_BLANK`).
+      * **Ampliación Lote Halloween (Supervivientes 6–9):**
+        * **`NOT_UP_THE_STAIRS` (*Reina del Grito*):** Permitir 1 movimiento gratuito/turno siempre que la casilla destino no sea `BUILDING`; si va a morir (`hp <= 0`) y `!notUpTheStairsSaveUsed`, dejarla a `1 PV`, marcar `notUpTheStairsSaveUsed = true` y desplazarla 1 zona válida ignorando zombis.
+        * **`SMELL_MY_FINGER`, `SNIPER` y `HIT_AND_RUN` (*Agente «Especial»*):** Botón 1/partida (`1 acción`) para aturdir 1 Abominación de su zona (`stunnedTurnsRemaining = 1` en `AiDirectorService`); permitir elegir blanco a distancia con cualquier arma (`SNIPER`) y otorgar 1 movimiento gratuito tras matar al menos 1 zombi en un ataque (`HIT_AND_RUN`).
+        * **`HIDE_AND_SEEK` y `TOUGH` (*La Novia*):** Botón al final de su turno en `BUILDING` sin zombis ni ruido para activar `isHidden = true` (ignorada por `AiDirectorService` hasta que ejecute una acción), y bloqueo automático de la 1.ª herida recibida en cada Fase de Zombis (`TOUGH`).
+        * **`INTO_THE_BEYOND`, `MEDIC`, `BORN_LEADER` y `LIFESAVER` (*La Médium*):** Si cae a `0 PV`, transformarla en `isGhost = true` (`maxActions: 3`, sin contar como muerta en la condición de derrota ni en `EXIT`, inmune a zombis, con `SLIPPERY` y acción 1/turno de dar `+1` acción gratuita a un aliado en su zona), además de implementar las acciones de apoyo `MEDIC` (curar 1 PV), `BORN_LEADER` (ceder 1 acción) y `LIFESAVER` (rescate con movimiento).
+  24. **Catálogo Global en Nube y Editor de Supervivientes para Superusuario (`SurvivorCatalogService` & `SurvivorEditorComponent`):**
+      * **Carga Híbrida (`SurvivorCatalogService`):** Al iniciar sesión, consultar `public.survivor_catalog` y fusionar los registros con el catálogo local estático (priorizando la versión editada en Supabase cuando coincida el `id`). Si no hay conexión o sesión, usar `SURVIVOR_CATALOG` local. Si el superusuario pulsa **"🔄 Sincronizar Catálogo Base a Nube"**, subir los personajes estáticos iniciales a `survivor_catalog`.
+      * **Acceso Exclusivo Superusuario (`isSuperAdmin()`):** En el Lobby (junto a la selección de supervivientes), mostrar el botón **"🧬 Editor de Supervivientes"** y un botón **"✏️ Editar"** en cada tarjeta únicamente cuando `isSuperAdmin()` sea `true`.
+      * **Funcionalidades de `SurvivorEditorComponent` (< 200 líneas por archivo):**
+        1. **Crear / Editar / Clonar:** Permitir editar cualquier superviviente existente o pulsar **"📋 Clonar como plantilla"** para duplicar sus estadísticas, retrato y árbol de habilidades bajo un nuevo `id`.
+        2. **Campos Editables:** Nombre (`name`), título/rol (`roleTitle`), historia/biografía (`story`), puntos de vida máximos (`maxHp`), arma inicial (`startingWeaponId`), **Pestaña / Lote** (`packId`: `'STANDARD'`, `'HALLOWEEN'` o etiqueta personalizada) y **Árbol de Habilidades completo** (seleccionando habilidades del catálogo `SKILL_CATALOG` para rasgos pasivos, `BLUE`, `YELLOW`, `ORANGE` y `RED`).
+        3. **Retrato para Ficha de Tablero (`avatarImage`):** Subir una imagen local (`<input type="file" accept="image/*">`), recortarla/comprimirla en cliente con `<canvas>` a formato cuadrado (`160×160 px`, WebP/JPEG `< 60 KB`) con vista previa en vivo de cómo se verá dentro de la ficha circular del tablero (`BoardComponent`) y la tarjeta del Lobby.
 
 ---
 

@@ -64,8 +64,17 @@
   <app-survivor-skills [survivor]="survivor" (closed)="inspectedSurvivorId.set(null)" />
 }
 
-@if (tradeOpen() && state.nearbySurvivor(); as partner) {
-  <app-trade [survivor]="state.activeSurvivor()" [partner]="partner" (closed)="tradeOpen.set(false)" (confirmed)="confirmTrade($event)" />
+@defer (when tradeOpen()) {
+  @if (tradeOpen() && selectedTradePartner(); as partner) {
+    <app-trade
+      [survivor]="state.activeSurvivor()"
+      [partner]="partner"
+      [tradePartners]="state.tradePartners()"
+      (partnerSelected)="selectTradePartner($event)"
+      (closed)="tradeOpen.set(false)"
+      (confirmed)="confirmTrade($event)"
+    />
+  }
 }
 
 @if (state.pendingDamage(); as pendingDamage) {
@@ -111,6 +120,13 @@
                   (click)="adjustDamage(survivor.id, 1)"
                 >+</button>
               </div>
+              @if (state.canCancelPendingWoundFor(survivor.id)) {
+                <button
+                  type="button"
+                  class="cancel-wound"
+                  (click)="state.cancelPendingWound(survivor.id)"
+                >Descartar una carta para cancelar una herida</button>
+              }
             </article>
           }
         }

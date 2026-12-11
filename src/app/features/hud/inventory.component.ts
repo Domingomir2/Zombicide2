@@ -1,5 +1,9 @@
 import { Component, effect, inject, input, output, signal } from '@angular/core';
 import type { Weapon } from '../../core/models/card.models';
+import {
+  normalizeHandInventory,
+  weaponHandsRequired,
+} from '../../core/models/weapon-inventory.utils';
 import { GameStateService } from '../../core/services/game-state.service';
 
 @Component({
@@ -25,6 +29,7 @@ export class InventoryComponent {
   }
 
   protected selectSlot(slotIndex: number): void {
+    if (this.isBlockedHandSlot(slotIndex)) return;
     const selected = this.selectedSlot();
     if (selected === null) {
       this.selectedSlot.set(slotIndex);
@@ -35,11 +40,25 @@ export class InventoryComponent {
       return;
     }
 
-    this.draft.update((slots) => {
-      const next = [...slots];
-      [next[selected], next[slotIndex]] = [next[slotIndex], next[selected]];
-      return next;
-    });
+    const next = [...this.draft()];
+    [next[selected], next[slotIndex]] = [next[slotIndex], next[selected]];
+    const capacity = this.backpackCapacity();
+    const normalized = normalizeHandInventory(
+      [next[0], next[1]],
+      next.slice(2, 2 + capacity),
+    );
+    if (!normalized) {
+      this.selectedSlot.set(null);
+      this.errorMessage.set(
+        'No hay espacio en la mochila para liberar la otra mano. Libera un hueco primero.',
+      );
+      return;
+    }
+    this.draft.set([
+      ...normalized.equipped,
+      ...normalized.backpack,
+      ...next.slice(2 + capacity),
+    ]);
     this.selectedSlot.set(null);
     this.errorMessage.set('');
   }
@@ -47,9 +66,15 @@ export class InventoryComponent {
   protected selectPendingChoice(weapon: Weapon): void {
     this.state.choosePendingFoundChoice(weapon.id);
     this.draft.update((slots) => {
-      if (slots.length < 6) return [...slots, weapon];
+      const pendingIndex = this.pendingSlotIndex();
+      if (slots.length <= pendingIndex) {
+        return [
+          ...slots.slice(0, pendingIndex),
+          weapon,
+        ];
+      }
       const next = [...slots];
-      next[5] = weapon;
+      next[pendingIndex] = weapon;
       return next;
     });
     this.selectedSlot.set(null);
@@ -81,16 +106,43 @@ export class InventoryComponent {
 
   protected weaponTooltip(weapon: Weapon | null): string {
     if (!weapon) return 'Espacio vacío';
-    const stats = `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
+    const stats = `${weapon.name} · Manos: ${this.handsBadge(weapon)} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
     return weapon.specialRule ? `${stats} · ${weapon.specialRule}` : stats;
   }
 
+  protected handsBadge(weapon: Weapon): string {
+    return `${weaponHandsRequired(weapon)}M`;
+  }
+
+  protected isSecondHandOccupied(): boolean {
+    const hands = this.draft().slice(0, 2);
+    return hands[1] === null && hands.some(
+      (weapon) => weaponHandsRequired(weapon) === 2,
+    );
+  }
+
+  protected isBlockedHandSlot(slotIndex: number): boolean {
+    return slotIndex === 1 && this.isSecondHandOccupied();
+  }
+
+  protected backpackCapacity(): number {
+    return this.state.backpackCapacity(this.state.activeSurvivor());
+  }
+
+  protected pendingSlotIndex(): number {
+    return 2 + this.backpackCapacity();
+  }
+
   protected canConfirm(): boolean {
+    const expectedLength = this.pendingSlotIndex() + Number(this.pendingWeapon() !== null);
     if (this.pendingWeapon()) {
-      return this.draft().length === 6 && this.draft()[5] === null;
+      return this.draft().length === expectedLength &&
+        this.draft()[this.pendingSlotIndex()] === null;
     }
-    if (this.state.isFreeInventoryReorg()) return this.draft().length === 5;
-    return this.state.activeSurvivor().actionsLeft >= 1;
+    if (this.state.isFreeInventoryReorg()) return this.draft().length === expectedLength;
+    const survivor = this.state.activeSurvivor();
+    return survivor.actionsLeft >= 1 ||
+      this.state.hasAvailableBakedFreeAction(survivor);
   }
 
   protected undoPendingSearch(): void {
@@ -102,13 +154,14 @@ export class InventoryComponent {
 
   protected confirm(): void {
     const slots = this.draft();
-    if (slots.length !== (this.pendingWeapon() ? 6 : 5)) return;
-    if (this.pendingWeapon() && slots[5] !== null) {
+    const expectedLength = this.pendingSlotIndex() + Number(this.pendingWeapon() !== null);
+    if (slots.length !== expectedLength) return;
+    if (this.pendingWeapon() && slots[this.pendingSlotIndex()] !== null) {
       this.errorMessage.set('Mueve el arma encontrada a un espacio libre o descártala antes de confirmar.');
       return;
     }
     const equipped: [Weapon | null, Weapon | null] = [slots[0], slots[1]];
-    const backpack = slots.slice(2, 5);
+    const backpack = slots.slice(2, this.pendingSlotIndex());
     if (!this.state.commitInventory(this.state.activeSurvivorId(), equipped, backpack)) {
       this.errorMessage.set(
         this.state.isFreeInventoryReorg()
@@ -123,12 +176,18 @@ export class InventoryComponent {
 
   private resetDraft(): void {
     const survivor = this.state.activeSurvivor();
+    const normalized = normalizeHandInventory(survivor.equipped, survivor.backpack);
+    const equipped = normalized?.equipped ?? survivor.equipped;
+    const backpack = [...(normalized?.backpack ?? survivor.backpack)];
+    while (backpack.length < this.backpackCapacity()) backpack.push(null);
     this.draft.set([
-      ...survivor.equipped,
-      ...survivor.backpack,
+      ...equipped,
+      ...backpack,
       ...(this.pendingWeapon() ? [this.pendingWeapon()] : []),
     ]);
     this.selectedSlot.set(null);
-    this.errorMessage.set('');
+    this.errorMessage.set(
+      normalized ? '' : 'Mochila llena: mueve o descarta un objeto para liberar la segunda mano.',
+    );
   }
 }
