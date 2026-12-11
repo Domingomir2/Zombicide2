@@ -81,8 +81,8 @@ export class TeamPanelComponent {
     return this.state.phase() === 'PLAYERS' &&
       survivor !== undefined &&
       neighbor !== undefined &&
-      survivor.hp > 0 &&
-      neighbor.hp > 0 &&
+      this.state.isSurvivorAlive(survivor) &&
+      this.state.isSurvivorAlive(neighbor) &&
       survivor.hasEndedTurn !== true &&
       neighbor.hasEndedTurn !== true;
   }

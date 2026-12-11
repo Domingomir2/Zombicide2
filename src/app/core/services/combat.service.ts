@@ -55,23 +55,40 @@ export class CombatService {
     return matchesWeapon(first) && matchesWeapon(second);
   }
 
-  attackDiceCount(survivor: Survivor, weapon: Weapon): number {
+  attackDiceCount(
+    survivor: Survivor,
+    weapon: Weapon,
+    targetZoneId?: string,
+  ): number {
     const baseDice = weapon.dice * (this.isDualWielding(survivor, weapon) ? 2 : 1);
     const isRanged = weapon.range[1] >= 1;
     const bonusDice = survivor.unlockedSkills.filter(
       (skill) =>
-        skill.id === 'PLUS_ONE_DICE' &&
-        (skill.weaponRange !== 'RANGED' || isRanged),
+        (skill.id === 'PLUS_ONE_DICE' &&
+          (skill.weaponRange !== 'RANGED' || isRanged)) ||
+        (skill.id === 'PLUS_ONE_DICE_MELEE' && !isRanged) ||
+        (skill.id === 'PLUS_ONE_DICE_RANGED' && isRanged),
     ).length;
-    return baseDice + bonusDice;
+    const targetZoneHasAbomination = targetZoneId !== undefined &&
+      this.state.zombies().some((zombie) =>
+        zombie.type === 'ABOMINATION' &&
+        this.boardService.areSameLogicalZone(zombie.zoneId, targetZoneId, this.state.zones()),
+      );
+    return baseDice + bonusDice + Number(
+      targetZoneHasAbomination && this.state.hasSurvivorSkill(survivor, 'HALLOWEEN_HUNTER'),
+    );
   }
 
   /** Uses BoardService's logical-zone range and line-of-sight rules for attack targets. */
   getValidTargetZones(weapon: Weapon, survivor: Survivor): Zone[] {
     if (this.state.isSurvivorInVehicle(survivor.id)) return [];
     const isMolotov = this.isMolotovWeapon(weapon);
+    const attackWeapon = this.state.hasSurvivorSkill(survivor, 'POINT_BLANK') &&
+        weapon.range[1] >= 1
+      ? { ...weapon, range: [0, weapon.range[1]] as Weapon['range'] }
+      : weapon;
     return this.boardService
-      .getValidAttackZones(survivor.zoneId, weapon, this.state.zones())
+      .getValidAttackZones(survivor.zoneId, attackWeapon, this.state.zones())
       .filter((zone) => {
         const logicalZoneIds = new Set(
           this.boardService.getLogicalZoneIds(zone.id, this.state.zones()),
@@ -116,7 +133,17 @@ export class CombatService {
     }
 
     const isRanged = mode !== null && mode.weapon.range[1] >= 1;
-    const choosesSpecificTarget = mode?.weapon.ignoreTargetPriority === true;
+    const choosesSpecificTarget = mode?.weapon.ignoreTargetPriority === true ||
+      (mode !== null &&
+        isRanged &&
+        this.state.hasSurvivorSkill(survivor, 'SNIPER')) ||
+      (mode !== null &&
+        this.state.hasSurvivorSkill(survivor, 'POINT_BLANK') &&
+        this.boardService.areSameLogicalZone(
+          mode.zoneId ?? survivor.zoneId,
+          survivor.zoneId,
+          this.state.zones(),
+        ));
     const skills = survivor.unlockedSkills.map((skill) => skill.id);
     const freeAttackBonus = mode
       ? this.state.availableFreeAttackBonus(survivor, mode.weapon)
@@ -148,7 +175,9 @@ export class CombatService {
             mode.zoneId,
             this.state.zones(),
           ))) ||
-      (survivor.actionsLeft < 1 && freeAttackBonus === null) ||
+      (survivor.actionsLeft < 1 &&
+        freeAttackBonus === null &&
+        !this.state.hasAvailableBakedFreeAction(survivor)) ||
       !survivor.equipped.some((weapon) => weapon?.id === mode.weapon.id) ||
       !validTargetZoneIds.has(mode.zoneId)
     ) {
@@ -156,14 +185,27 @@ export class CombatService {
     }
 
     const isDualWielding = this.isDualWielding(survivor, mode.weapon);
-    const diceCount = this.attackDiceCount(survivor, mode.weapon);
+    const diceCount = this.attackDiceCount(survivor, mode.weapon, mode.zoneId);
     const effectiveAccuracy = Math.max(
       2,
-      mode.weapon.accuracy - Number(skills.includes('PLUS_ONE_TO_HIT')),
+      mode.weapon.accuracy -
+        Number(skills.includes('PLUS_ONE_TO_HIT')) -
+        Number(!isRanged && this.state.hasSurvivorSkill(survivor, 'PLUS_ONE_TO_HIT_MELEE')),
     );
-    const effectiveDamage = mode.weapon.damage + Number(
-      survivor.unlockedSkills.some((skill) => skill.id === 'PLUS_ONE_DAMAGE'),
+    const targetHasAbomination = this.state.zombies().some((target) =>
+      target.type === 'ABOMINATION' &&
+      this.boardService.areSameLogicalZone(target.zoneId, mode.zoneId!, this.state.zones()),
     );
+    const slayerBonus = !isRanged &&
+      targetHasAbomination &&
+      this.state.hasSurvivorSkill(survivor, 'SLAYER_MELEE_ABOM') &&
+      !survivor.turnBonuses.slayerMeleeAbomUsed;
+    const baseDamage = !isRanged && this.state.hasSurvivorSkill(survivor, 'SUPER_STRENGTH')
+      ? Math.max(2, mode.weapon.damage)
+      : mode.weapon.damage;
+    const effectiveDamage = baseDamage +
+      Number(survivor.unlockedSkills.some((skill) => skill.id === 'PLUS_ONE_DAMAGE')) +
+      Number(slayerBonus);
     const initialRoll = Array.from({ length: diceCount }, () =>
       Math.floor(Math.random() * 6) + 1,
     );
@@ -208,6 +250,7 @@ export class CombatService {
         `${survivor.name} ataca con Par Conjuntado de ${mode.weapon.name} (${diceCount} dados).`,
       );
     }
+    if (slayerBonus) this.state.consumeSlayerMeleeBonus(survivor.id);
 
     if (isRanged) {
       const rangedResult = this.resolveRangedHits(
@@ -234,6 +277,10 @@ export class CombatService {
     }
 
     this.state.cancelTargeting();
+    if (killedTargets.length > 0) this.state.grantHitAndRunMove(survivor.id);
+    if (survivor.bloodlustAttackPending === true) {
+      this.state.finishBloodlustAttack(survivor.id);
+    }
     this.state.completeSurvivorAction(survivor.id);
     const uniqueTargetNames = [...new Set(targetNames)];
     return {
@@ -260,7 +307,9 @@ export class CombatService {
       this.state.isSurvivorInVehicle(survivor.id) ||
       mode.stage !== 'RESOLVE' ||
       targetZoneId === null ||
-      (survivor.actionsLeft < 1 && freeAttackBonus === null) ||
+      (survivor.actionsLeft < 1 &&
+        freeAttackBonus === null &&
+        !this.state.hasAvailableBakedFreeAction(survivor)) ||
       !survivor.equipped.some((weapon) => weapon?.id === mode.weapon.id) ||
       !this.getValidTargetZones(mode.weapon, survivor).some((zone) => zone.id === targetZoneId)
     ) {
@@ -273,6 +322,7 @@ export class CombatService {
     )) return null;
 
     const result = this.resolveMolotov(targetZoneId, survivor);
+    if (result.killedTargets.length > 0) this.state.grantHitAndRunMove(survivor.id);
     if (!this.state.discardInventoryWeapon(survivor.id, mode.weapon)) {
       throw new Error('No se pudo consumir el Cóctel Molotov.');
     }
@@ -347,7 +397,10 @@ export class CombatService {
       const survivor = selectedZombieId
         ? undefined
         : this.state.survivors().find(
-            (candidate) => candidate.hp > 0 && targetZoneIds.has(candidate.zoneId),
+            (candidate) =>
+              candidate.hp > 0 &&
+              targetZoneIds.has(candidate.zoneId) &&
+              !this.state.hasSurvivorSkill(candidate, 'LOW_PROFILE'),
           );
       if (survivor) {
         targetId ??= survivor.id;
@@ -410,7 +463,9 @@ export class CombatService {
     }
 
     for (const target of this.state.survivors().filter((candidate) =>
-      candidate.hp > 0 && targetZoneIds.has(candidate.zoneId),
+      candidate.hp > 0 &&
+      targetZoneIds.has(candidate.zoneId) &&
+      !this.state.hasSurvivorSkill(candidate, 'LOW_PROFILE'),
     )) {
       targetId ??= target.id;
       targetNames.push(target.name);

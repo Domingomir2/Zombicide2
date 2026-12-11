@@ -47,7 +47,7 @@
 .damage-total span { color:#ffb09f;font-size:8px;letter-spacing:.12em;text-transform:uppercase; }
 .damage-total strong { color:#ff8b74;font:700 24px 'IBM Plex Mono',monospace; }
 .damage-survivor-list { display:grid;gap:7px; }
-.damage-survivor { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);background:#202520; }
+.damage-survivor { display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 12px;padding:10px 12px;border:1px solid var(--line);background:#202520; }
 .damage-survivor-identity strong,.damage-survivor-identity span { display:block; }
 .damage-survivor-identity strong { color:var(--ink);font-family:'Barlow Condensed',sans-serif;font-size:17px;text-transform:uppercase; }
 .damage-survivor-identity span { margin-top:2px;color:var(--muted);font:9px 'IBM Plex Mono',monospace; }
@@ -56,6 +56,7 @@
 .damage-controls output { min-width:20px;color:#ff9a84;font:700 15px 'IBM Plex Mono',monospace;text-align:center; }
 .damage-controls button:disabled { opacity:.35;cursor:not-allowed; }
 .damage-controls button:not(:disabled):hover { border-color:var(--acid);color:var(--acid); }
+.cancel-wound { grid-column:1/-1;min-height:30px;border:1px solid #aa9658;background:#292613;color:#eadb9b;font-size:8px;text-transform:uppercase;cursor:pointer; }
 .damage-allocation-footer { display:grid;gap:9px;margin-top:14px; }
 .damage-allocation-footer>span { color:var(--muted);font:9px 'IBM Plex Mono',monospace;text-align:right; }
 .confirm-damage { min-height:40px;border:1px solid var(--acid);background:var(--acid);color:#171b18;font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;cursor:pointer; }

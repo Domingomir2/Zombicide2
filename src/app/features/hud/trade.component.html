@@ -24,7 +24,7 @@
     <div class="trade-participants">
       @for (participant of [
         { name: survivor().name, slots: survivorSlots(), offset: 0 },
-        { name: partner().name, slots: partnerSlots(), offset: 5 }
+        { name: partner().name, slots: partnerSlots(), offset: survivorSlots().length }
       ]; track participant.offset) {
         <section class="trade-inventory">
           <h3>{{ participant.name }}</h3>
@@ -41,7 +41,7 @@
               </button>
             }
           </div>
-          <div class="trade-bag">
+          <div class="trade-bag" [class.hoard]="participant.slots.length > 5">
             @for (weapon of participant.slots.slice(2); track $index) {
               <button
                 type="button"

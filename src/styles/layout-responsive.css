@@ -1,0 +1,85 @@
+@media (max-width: 420px) {
+  .game-shell .topbar {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .game-shell .cloud-copy b {
+    font-size: 11px;
+  }
+}
+
+@media (min-width: 681px) and (max-width: 980px) {
+  .game-shell .topbar {
+    gap: 12px;
+    padding-inline: 12px;
+  }
+
+  .game-shell .brand-lockup {
+    gap: 8px;
+  }
+
+  .game-shell .brand-lockup p {
+    display: none;
+  }
+
+  .game-shell .brand-lockup h1 {
+    font-size: 20px;
+  }
+
+  .game-shell .turn-status.has-cloud-status {
+    grid-template-columns: 64px 102px 96px minmax(230px, 1fr);
+  }
+}
+
+@media (max-width: 680px) {
+  .game-shell .turn-status,
+  .game-shell .turn-status.has-cloud-status {
+    width: min(220px, 62vw);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+
+  .game-shell .turn-status.has-cloud-status > .cloud-status {
+    min-width: 0;
+    gap: 4px;
+    padding-inline: 4px;
+  }
+
+  .game-shell .turn-status .cloud-status .lobby-return {
+    padding: 3px 4px;
+    font-size: 7px;
+    letter-spacing: .04em;
+  }
+
+  .game-shell .turn-status .cloud-copy span {
+    font-size: 7px;
+  }
+
+  .game-shell .turn-status .cloud-copy b {
+    font-size: 9px;
+  }
+}
+
+@media (max-width: 420px) {
+  .game-shell .brand-lockup h1 {
+    font-size: 16px;
+  }
+
+  .game-shell .brand-mark {
+    display: none;
+  }
+
+  .game-shell .turn-status,
+  .game-shell .turn-status.has-cloud-status {
+    width: min(176px, 58vw);
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  .game-shell .turn-status > div {
+    padding-inline: 5px;
+  }
+
+  .game-shell .turn-status .cloud-copy span {
+    font-size: 7px;
+  }
+}

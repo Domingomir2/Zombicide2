@@ -55,32 +55,7 @@
           </div>
         </section>
 
-        <section class="skill-section skill-progression">
-          <h3>Progresión de habilidades</h3>
-          @for (tier of tiers; track tier) {
-            @if (tier === 'YELLOW' || tier === 'ORANGE' || tier === 'RED') {
-              <div class="tier-row" [class.tier-pending]="current.pendingLevelUpTier === tier">
-                <div class="tier-heading">
-                  <strong>{{ tierLabel(tier) }}</strong>
-                  <span>{{ tierStatus(current, tier) }}</span>
-                </div>
-                <div class="future-skill-list">
-                  @for (skill of current.skillTree[tier]; track skill.id) {
-                    <div class="future-skill" [class.skill-active]="isUnlocked(current, skill)">
-                      <b>{{ skill.name }}</b>
-                      <small>{{ skill.description }}</small>
-                      @if (isUnlocked(current, skill)) {
-                        <em>Activa</em>
-                      } @else if (tierIsUnlocked(current, tier)) {
-                        <em>No elegida</em>
-                      }
-                    </div>
-                  }
-                </div>
-              </div>
-            }
-          }
-        </section>
+        <app-survivor-skill-progression [survivor]="current" />
 
         @if (!required()) {
           <footer><button type="button" class="skills-confirm" (click)="closed.emit()">Cerrar expediente</button></footer>

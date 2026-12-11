@@ -50,15 +50,16 @@ export class TradeComponent {
 
     const nextSurvivor = [...this.survivorSlots()];
     const nextPartner = [...this.partnerSlots()];
-    const getWeapon = (index: number) => index < 5
+    const survivorOffset = nextSurvivor.length;
+    const getWeapon = (index: number) => index < survivorOffset
       ? nextSurvivor[index]
-      : nextPartner[index - 5];
+      : nextPartner[index - survivorOffset];
     const firstWeapon = getWeapon(selected);
     const secondWeapon = getWeapon(slotIndex);
-    if (selected < 5) nextSurvivor[selected] = secondWeapon;
-    else nextPartner[selected - 5] = secondWeapon;
-    if (slotIndex < 5) nextSurvivor[slotIndex] = firstWeapon;
-    else nextPartner[slotIndex - 5] = firstWeapon;
+    if (selected < survivorOffset) nextSurvivor[selected] = secondWeapon;
+    else nextPartner[selected - survivorOffset] = secondWeapon;
+    if (slotIndex < survivorOffset) nextSurvivor[slotIndex] = firstWeapon;
+    else nextPartner[slotIndex - survivorOffset] = firstWeapon;
     this.survivorSlots.set(nextSurvivor);
     this.partnerSlots.set(nextPartner);
     this.selectedSlot.set(null);

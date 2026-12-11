@@ -333,8 +333,27 @@
         Supervivientes asignados · {{ claimedSurvivorCount() }} / {{ missionSurvivorLimit() }}
       </p>
 
+      <div class="survivor-pack-tabs" role="tablist" aria-label="Lotes de supervivientes">
+        <button type="button" role="tab" [attr.aria-selected]="survivorPackTab() === 'STANDARD'"
+          [class.active]="survivorPackTab() === 'STANDARD'" (click)="survivorPackTab.set('STANDARD')">
+          Estándar · 8
+        </button>
+        <button type="button" role="tab" [attr.aria-selected]="survivorPackTab() === 'HALLOWEEN'"
+          [class.active]="survivorPackTab() === 'HALLOWEEN'" (click)="survivorPackTab.set('HALLOWEEN')">
+          Halloween · 5
+        </button>
+      </div>
+      <p class="active-team-summary" aria-live="polite">
+        Equipo activo:
+        @for (survivor of claimedSurvivors(); track survivor.id) {
+          <strong>{{ survivor.name }}</strong>
+        } @empty {
+          <span>Sin seleccionar</span>
+        }
+      </p>
+
       <div class="survivor-assignments">
-        @for (survivor of state.survivors(); track survivor.id) {
+        @for (survivor of visibleSurvivors(); track survivor.id) {
           <app-lobby-survivor-card
             [survivor]="survivor"
             [assignedToMe]="isSurvivorControlledByMe(survivor.id)"

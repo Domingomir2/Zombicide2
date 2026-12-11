@@ -9,6 +9,11 @@
       @if (supabaseSync.isInSession()) {
         <p class="controller-line">{{ state.canControlSurvivor(state.activeSurvivorId()) ? 'Tu superviviente' : 'Controla: ' + (state.playerNameForSurvivor(state.activeSurvivorId()) ?? 'Sin asignar') }}</p>
       }
+      @if (state.activeSurvivor().isGhost) {
+        <p class="tactical-status" role="status">Fantasma · ignorada por los zombis</p>
+      } @else if (state.activeSurvivor().isHidden) {
+        <p class="tactical-status" role="status">Escondida · los zombis la ignoran</p>
+      }
     </div>
     <span class="action-pips" [attr.aria-label]="actionPipsLabel(state.activeSurvivor())">
       @for (action of actionSlots; track action) {
@@ -32,6 +37,15 @@
       Objetos clave (ID): {{ state.activeSurvivorKeyItemIds().join(', ') }}
     </p>
   }
+  @if (state.activeSurvivor().passiveTraits; as passiveTraits) {
+    @if (passiveTraits.length > 0) {
+      <div class="passive-traits" aria-label="Rasgos permanentes">
+        @for (trait of passiveTraits; track trait.id) {
+          <span>{{ trait.name }}</span>
+        }
+      </div>
+    }
+  }
 
   <div class="equipment">
     <h4>Equipo equipado</h4>
@@ -49,8 +63,8 @@
   </div>
 
   <div class="backpack">
-    <h4>Mochila</h4>
-    <div class="backpack-slots">
+    <h4>Mochila @if (state.backpackCapacity(state.activeSurvivor()) === 4) { <span class="hoard-badge">HOARD +1</span> }</h4>
+    <div class="backpack-slots" [class.hoard]="state.backpackCapacity(state.activeSurvivor()) === 4">
       @for (weapon of state.activeSurvivor().backpack; track $index) {
         <span [class.filled]="weapon !== null" [attr.title]="weapon ? weaponTooltip(weapon) : null">{{ weapon?.name ?? '+' }}</span>
       }
@@ -59,8 +73,82 @@
 
   <div class="action-console">
     <h4>Acciones de combate</h4>
+    @if (state.activeSurvivor().forcedFirstActionSearch) {
+      <p class="tactical-status" role="status">Fumado Perdido: debes Buscar primero si es posible.</p>
+    }
+    @if (state.activeSurvivor().bloodlustAttackPending) {
+      <p class="tactical-status" role="status">Sed de Sangre: realiza un ataque cuerpo a cuerpo gratuito.</p>
+    }
+    @if (state.activeSurvivor().turnBonuses.hitAndRunMoveAvailable) {
+      <p class="tactical-status" role="status">Ataque y retirada: tienes un movimiento gratuito.</p>
+    }
     @if (dualWieldingWeapon(); as weapon) {
       <p class="dual-wielding-badge" role="status">⚡ Par Conjuntado (×2 dados) · {{ weapon.name }}</p>
+    }
+    @if (state.canActivateFinalTwist()) {
+      <button class="action-button halloween-action" type="button" (click)="state.activateFinalTwist()">Giro Final · proteger zona</button>
+    }
+    @for (zombie of state.smellMyFingerTargets(); track zombie.id) {
+      <button class="action-button halloween-action" type="button" (click)="state.smellMyFinger(zombie.id)">
+        ¡Huele mi dedo! · aturdir Abominación (1 acción)
+      </button>
+    }
+    @if (state.canHideAndSeek()) {
+      <button class="action-button halloween-action" type="button" (click)="state.hideAndSeek()">
+        Esconderse y terminar turno
+      </button>
+    }
+    @for (target of state.medicTargets(); track target.id) {
+      <button class="action-button halloween-action" type="button" (click)="state.healWithMedic(target.id)">
+        Médico · curar a {{ target.name }} (+1 PV)
+      </button>
+    }
+    @for (target of state.bornLeaderTargets(); track target.id) {
+      <button class="action-button halloween-action" type="button" (click)="state.giveBornLeaderAction(target.id)">
+        Líder nata · dar una acción a {{ target.name }}
+      </button>
+    }
+    @for (target of state.ghostActionTargets(); track target.id) {
+      <button class="action-button halloween-action" type="button" (click)="state.giveGhostAction(target.id)">
+        Otorgar Acción (Fantasma) a {{ target.name }}
+      </button>
+    }
+    @for (destination of state.lifesaverDestinationZoneIds(); track destination) {
+      <button class="action-button halloween-action" type="button" (click)="state.lifesaverMoveToZone(destination)">
+        Socorrista · rescatar aliados hacia {{ destination }}
+      </button>
+    }
+    @for (destination of state.shoveDestinationZoneIds(); track destination) {
+      <button class="action-button halloween-action" type="button" [disabled]="!state.canUseTacticalAction()" (click)="state.shoveZombies(destination)">
+        Empujar zombis a {{ destination }}
+      </button>
+    }
+    @if (state.hasSurvivorSkill(state.activeSurvivor(), 'TAUNT')) {
+      <button class="action-button halloween-action" type="button" [disabled]="!state.canActivateTaunt()" (click)="state.tauntZombies()">Provocar zombis</button>
+    }
+    @for (destination of state.chargeDestinationZoneIds(); track destination) {
+      <button class="action-button halloween-action" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="state.chargeToZone(destination)">
+        Acometida gratis a {{ destination }}
+      </button>
+    }
+    @for (destination of state.bloodlustDestinationZoneIds(); track destination) {
+      <button class="action-button halloween-action" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="state.bloodlustMoveToZone(destination)">
+        Sed de Sangre · {{ destination }}
+      </button>
+    }
+    @if (state.noiseShiftSourceZoneId(); as sourceZoneId) {
+      @for (destination of state.noiseShiftDestinationZoneIds(); track destination) {
+        <button class="action-button halloween-action" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="state.shiftNoiseToken(destination)">
+          Mover ruido de {{ sourceZoneId }} a {{ destination }}
+        </button>
+      }
+      <button class="action-button" type="button" (click)="state.noiseShiftSourceZoneId.set(null)">Cancelar movimiento de ruido</button>
+    } @else if (state.hasSurvivorSkill(state.activeSurvivor(), 'NOISE_MASTER') && !state.activeSurvivor().turnBonuses.freeNoiseShiftUsed) {
+      @for (zone of state.zonesWithNoiseTokens(); track zone.id) {
+        <button class="action-button halloween-action" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="state.beginNoiseShift(zone.id)">
+          Mover ruido desde {{ zone.id }}
+        </button>
+      }
     }
     @for (weapon of state.activeSurvivor().equipped; track $index) {
       @if (weapon) {
@@ -76,10 +164,10 @@
       @if (state.isSurvivorInVehicle(state.activeSurvivorId())) {
         <p class="targeting-prompt">Los ocupantes no pueden atacar desde el coche.</p>
       }
-      <button class="action-button attack" type="button" [disabled]="!state.canControlActiveSurvivor() || state.isSurvivorInVehicle(state.activeSurvivorId())" (click)="attack()">Atacar{{ attackDiceLabel() }}{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
+      <button class="action-button attack" type="button" [disabled]="!canAttackSelected() || state.isSurvivorInVehicle(state.activeSurvivorId())" (click)="attack()">Atacar{{ attackDiceLabel() }}{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
     }
     @if (state.activeLogicalZoneVehicles().length === 0) {
-      <button class="action-button search" type="button" [disabled]="!state.canSearchActiveSurvivor()" (click)="state.search()">Buscar{{ searchIsFree() ? ' (Gratis)' : '' }}</button>
+      <button class="action-button search" type="button" [disabled]="!state.canSearchActiveSurvivor()" (click)="state.search()">Buscar{{ state.activeSurvivor().forcedFirstActionSearch ? ' (PRIMERO)' : searchIsFree() ? ' (Gratis)' : '' }}</button>
     }
     @if (state.vehicleForSurvivor(state.activeSurvivorId()); as occupiedVehicle) {
       @if (occupiedVehicle.driverSurvivorId === state.activeSurvivorId()) {
@@ -180,10 +268,10 @@
         Activar Interruptor {{ switchColor === 'BLUE' ? 'Azul' : 'Verde' }}
       </button>
     }
-    <button class="action-button" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="makeNoise()">Hacer ruido</button>
-    <button class="action-button inventory" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="inventoryRequested.emit()">Inventario</button>
+    <button class="action-button" type="button" [disabled]="!state.canMakeNoise()" (click)="makeNoise()">Hacer ruido{{ state.activeSurvivor().freeNoiseActionsLeft ? ' (Gratis · ' + state.activeSurvivor().freeNoiseActionsLeft + ')' : '' }}</button>
+    <button class="action-button inventory" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().forcedFirstActionSearch || (state.activeSurvivor().actionsLeft < 1 && !state.hasAvailableBakedFreeAction(state.activeSurvivor())) || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="inventoryRequested.emit()">Inventario</button>
     @if (state.tradePartners().length > 0) {
-      <button class="action-button trade" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null" (click)="tradeRequested.emit()">Intercambiar Objetos</button>
+      <button class="action-button trade" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().forcedFirstActionSearch || (state.activeSurvivor().actionsLeft < 1 && !state.hasAvailableBakedFreeAction(state.activeSurvivor())) || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null" (click)="tradeRequested.emit()">Intercambiar Objetos</button>
     }
     <button class="action-button undo" type="button" [disabled]="!state.canUndoLastAction() || state.phase() !== 'PLAYERS'" [attr.title]="state.nextUndoAction() ? 'Deshacer: ' + state.nextUndoAction() : 'No hay acciones para deshacer'" (click)="state.undoLastAction()">Deshacer</button>
     <button class="action-button end-turn" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().hasEndedTurn === true || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null || state.pendingFoundItem() !== null || state.isFreeInventoryReorg() || state.targetingMode() !== null || state.pendingDamage() !== null" (click)="endTurn()">Fin del Turno</button>

@@ -161,6 +161,7 @@ export class AiDirectorService {
       (candidate) => candidate.id === zombieId && candidate.hp > 0,
     );
     if (!zombie) return;
+    if ((zombie.stunnedTurnsRemaining ?? 0) > 0) return;
     if (
       (zombie.isGameMaster === true || zombie.uniqueBossId !== undefined) &&
       this.state.bossStunnedTurns() > 0
@@ -170,6 +171,8 @@ export class AiDirectorService {
     const survivorsInZone = this.state.survivors().filter(
       (survivor) =>
         survivor.hp > 0 &&
+        survivor.isGhost !== true &&
+        survivor.isHidden !== true &&
         this.boardService.areSameLogicalZone(zombie.zoneId, survivor.zoneId, zones),
     );
     if (survivorsInZone.length > 0) {
@@ -188,6 +191,8 @@ export class AiDirectorService {
       .survivors()
       .filter((survivor) =>
         survivor.hp > 0 &&
+        survivor.isGhost !== true &&
+        survivor.isHidden !== true &&
         this.boardService.hasLineOfSight(zones, zombie.zoneId, survivor.zoneId),
       );
 
@@ -280,7 +285,10 @@ export class AiDirectorService {
       const survivors = this.state.survivors().filter((survivor) => {
         const zone = zonesById.get(survivor.zoneId);
         return survivor.hp > 0 &&
+          survivor.isGhost !== true &&
+          survivor.isHidden !== true &&
           !this.state.isSurvivorInVehicle(survivor.id) &&
+          survivor.finalTwistShieldActive !== true &&
           zone !== undefined &&
           (zone.roomGroupId ?? zone.id) === logicalZoneKey;
       });
@@ -292,7 +300,17 @@ export class AiDirectorService {
         representativeZoneId,
         zoneAttacks,
       );
-      if (survivors.length === 1) {
+      const combinedHealth = survivors.reduce(
+        (total, survivor) => total + survivor.hp,
+        0,
+      );
+      const availableCancellationCount = survivors.reduce(
+        (total, survivor) => total + this.state.woundCancelCardCount(survivor.id),
+        0,
+      );
+      const canCancelWound = availableCancellationCount > 0 &&
+        totalDamage <= combinedHealth + availableCancellationCount;
+      if (survivors.length === 1 && !canCancelWound) {
         const survivor = survivors[0];
         this.state.damageSurvivor(survivor.id, totalDamage, sourceDescription);
         this.state.addCombatLog(
@@ -300,11 +318,7 @@ export class AiDirectorService {
         );
         this.state.markLocalMutation();
       } else {
-        const combinedHealth = survivors.reduce(
-          (total, survivor) => total + survivor.hp,
-          0,
-        );
-        if (totalDamage >= combinedHealth) {
+        if (totalDamage >= combinedHealth && !canCancelWound) {
           for (const survivor of survivors) {
             this.state.damageSurvivor(survivor.id, survivor.hp, sourceDescription);
           }
@@ -354,7 +368,12 @@ export class AiDirectorService {
 
   private getNoisiestZoneIds(): string[] {
     const zones = this.state.zones();
-    const livingSurvivors = this.state.survivors().filter((survivor) => survivor.hp > 0);
+    const livingSurvivors = this.state.survivors().filter(
+      (survivor) =>
+        survivor.hp > 0 &&
+        survivor.isGhost !== true &&
+        survivor.isHidden !== true,
+    );
     const totalNoiseByZone = zones.flatMap((zone) => {
       if (zone.type === 'VOID') return [];
       const logicalZoneIds = this.boardService.getLogicalZoneIds(zone.id, zones);

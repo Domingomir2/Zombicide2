@@ -179,5 +179,49 @@
   letter-spacing: .08em;
 }
 
+.survivor-pack-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 12px 0 6px;
+}
+
+.survivor-pack-tabs button {
+  min-height: 34px;
+  border: 1px solid #343d34;
+  background: #121713;
+  color: #a7afa8;
+  font: 9px 'IBM Plex Mono', monospace;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.survivor-pack-tabs button.active {
+  border-color: #718067;
+  background: #232820;
+  color: #d5ef63;
+}
+
+.survivor-pack-tabs button:focus-visible {
+  outline: 2px solid #d5ef63;
+  outline-offset: 2px;
+}
+
+.active-team-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: #89948a;
+  font: 9px 'IBM Plex Mono', monospace;
+}
+
+.active-team-summary strong {
+  padding: 3px 6px;
+  border: 1px solid #718067;
+  color: #d5ef63;
+}
+
 .mission-catalog-list.super-admin-list { max-height: 402px; }
 .mission-catalog-list .mission-row.super-admin-row { height: 96px; min-height: 96px; }

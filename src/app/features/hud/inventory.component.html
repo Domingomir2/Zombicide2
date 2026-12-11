@@ -64,7 +64,7 @@
         <section>
           <h3>Mochila</h3>
           <div class="slot-list">
-            @for (weapon of draft().slice(2, 5); track $index) {
+            @for (weapon of draft().slice(2, 2 + backpackCapacity()); track $index) {
               <button
                 type="button"
                 class="inventory-slot"
@@ -72,7 +72,7 @@
                 [class.selected]="selectedSlot() === $index + 2"
                 (click)="selectSlot($index + 2)"
               >
-                <span>ESPACIO {{ $index + 1 }}</span>
+                <span>ESPACIO {{ $index + 1 }} @if ($index === 3) { · HOARD }</span>
                 <strong>{{ weapon?.name ?? 'Vacío' }} @if (weapon) { <span class="hands-badge">{{ handsBadge(weapon) }}</span> }</strong>
               </button>
             }
@@ -102,12 +102,12 @@
           <button
             type="button"
             class="inventory-slot"
-            [class.selected]="selectedSlot() === 5"
-            [attr.title]="weaponTooltip(draft()[5] ?? null)"
-            (click)="selectSlot(5)"
+            [class.selected]="selectedSlot() === pendingSlotIndex()"
+            [attr.title]="weaponTooltip(draft()[pendingSlotIndex()] ?? null)"
+            (click)="selectSlot(pendingSlotIndex())"
           >
             <span>FUERA DEL INVENTARIO</span>
-            <strong>{{ draft()[5]?.name ?? 'Hueco libre' }} @if (draft()[5]; as weapon) { <span class="hands-badge">{{ handsBadge(weapon) }}</span> }</strong>
+            <strong>{{ draft()[pendingSlotIndex()]?.name ?? 'Hueco libre' }} @if (draft()[pendingSlotIndex()]; as weapon) { <span class="hands-badge">{{ handsBadge(weapon) }}</span> }</strong>
           </button>
         </section>
       }

@@ -88,9 +88,31 @@ export class BoardService {
     );
   }
 
-  getMoveCost(zombies: Zombie[], originZoneId: string, zones: Zone[]): number {
+  getMoveCost(
+    zombies: Zombie[],
+    originZoneId: string,
+    zones: Zone[],
+    slippery = false,
+  ): number {
+    if (slippery) return 1;
     const logicalZoneIds = new Set(this.getLogicalZoneIds(originZoneId, zones));
     return 1 + zombies.filter((zombie) => logicalZoneIds.has(zombie.zoneId)).length;
+  }
+
+  getZonesWithinLogicalDistance(
+    zones: Zone[],
+    startZoneId: string,
+    maxSteps: number,
+  ): Zone[] {
+    const start = zones.find((zone) => zone.id === startZoneId);
+    if (!start || start.type === 'VOID' || maxSteps < 1) return [];
+    return zones.filter((zone) => {
+      if (zone.type === 'VOID' || this.areSameLogicalZone(startZoneId, zone.id, zones)) {
+        return false;
+      }
+      const path = this.findShortestPath(zones, startZoneId, zone.id);
+      return path.length > 1 && path.length - 1 <= maxSteps;
+    });
   }
 
   getZonesInRange(zones: Zone[], originZoneId: string, range: Weapon['range']): Zone[] {

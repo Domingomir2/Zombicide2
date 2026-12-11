@@ -104,6 +104,7 @@
 .trade-bag {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.trade-bag.hoard { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 .trade-slot {
   min-width: 0;

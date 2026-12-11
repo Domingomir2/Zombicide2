@@ -120,6 +120,13 @@
                   (click)="adjustDamage(survivor.id, 1)"
                 >+</button>
               </div>
+              @if (state.canCancelPendingWoundFor(survivor.id)) {
+                <button
+                  type="button"
+                  class="cancel-wound"
+                  (click)="state.cancelPendingWound(survivor.id)"
+                >Descartar una carta para cancelar una herida</button>
+              }
             </article>
           }
         }

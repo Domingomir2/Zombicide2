@@ -85,6 +85,14 @@ export class ActiveSurvivorPanelComponent {
     return weapon !== null && this.state.availableFreeAttackBonus(survivor, weapon) !== null;
   }
 
+  protected canAttackSelected(): boolean {
+    const survivor = this.state.activeSurvivor();
+    const weapon = this.getSelectedAttackWeapon(survivor);
+    return this.state.canControlActiveSurvivor() &&
+      !survivor.forcedFirstActionSearch &&
+      (!survivor.bloodlustAttackPending || weapon?.range[1] === 0);
+  }
+
   protected dualWieldingWeapon(): Weapon | null {
     const survivor = this.state.activeSurvivor();
     const weapon = survivor.equipped.find((item): item is Weapon => item !== null);
@@ -95,7 +103,11 @@ export class ActiveSurvivorPanelComponent {
     const survivor = this.state.activeSurvivor();
     const weapon = this.getSelectedAttackWeapon(survivor);
     if (!weapon) return '';
-    const diceCount = this.combat.attackDiceCount(survivor, weapon);
+    const diceCount = this.combat.attackDiceCount(
+      survivor,
+      weapon,
+      this.state.targetingMode()?.zoneId ?? undefined,
+    );
     return ` · ${diceCount} dado${diceCount === 1 ? '' : 's'}`;
   }
 
@@ -124,6 +136,7 @@ export class ActiveSurvivorPanelComponent {
     if (!weapon) return;
 
     const isMelee = weapon.range[1] === 0;
+    if (survivor.forcedFirstActionSearch || (survivor.bloodlustAttackPending && !isMelee)) return;
     const automaticMeleeTarget = isMelee
       ? this.state.getAutomaticMeleeTarget(survivor)
       : null;

@@ -1,0 +1,73 @@
+.finished-exit-backdrop {
+  position: fixed;
+  z-index: 120;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 11, 9, .93);
+  backdrop-filter: blur(7px);
+}
+
+.finished-exit-dialog {
+  width: min(100%, 520px);
+  padding: clamp(24px, 5vw, 36px);
+  border: 1px solid #68704f;
+  background: linear-gradient(135deg, rgba(213,239,99,.055), transparent 48%), #171b18;
+  box-shadow: 0 24px 80px rgba(0,0,0,.58);
+}
+
+.dialog-kicker {
+  color: #d5ef63;
+  font-size: 9px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+}
+
+.finished-exit-dialog h2 {
+  margin: 10px 0;
+  color: #d8ddd7;
+  font: clamp(32px, 6vw, 46px)/1 'Barlow Condensed', sans-serif;
+}
+
+.finished-exit-dialog > p {
+  color: #8d968f;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.finished-exit-dialog > .finished-exit-error {
+  color: #ff9a84;
+}
+
+.finished-exit-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.finished-exit-actions button {
+  min-height: 44px;
+  border: 1px solid #3b433d;
+  background: #1d221e;
+  color: #d8ddd7;
+  font-size: 10px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.finished-exit-actions .close-finished-game {
+  border-color: #f05b43;
+  background: #2a1b18;
+  color: #ffb09f;
+}
+
+.finished-exit-actions .leave-finished-game {
+  border-color: #697a55;
+  color: #d5ef63;
+}
+
+.finished-exit-actions button:disabled {
+  opacity: .5;
+  cursor: wait;
+}

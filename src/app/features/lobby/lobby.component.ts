@@ -1,5 +1,5 @@
 import { Component, computed, inject, OnInit, output, signal } from '@angular/core';
-import type { Survivor } from '../../core/models/entity.models';
+import type { Survivor, SurvivorPackId } from '../../core/models/entity.models';
 import type { Mission } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 import { GameStateService } from '../../core/services/game-state.service';
@@ -75,6 +75,14 @@ export class LobbyComponent implements OnInit {
   protected readonly claimedSurvivorIds = computed(
     () => new Set(this.sync.players().flatMap((player) => player.controlledSurvivorIds)),
   );
+  protected readonly survivorPackTab = signal<SurvivorPackId>('STANDARD');
+  protected readonly visibleSurvivors = computed(() => this.state.survivors().filter(
+    (survivor) => (survivor.packId ?? 'STANDARD') === this.survivorPackTab(),
+  ));
+  protected readonly claimedSurvivors = computed(() => {
+    const claimedIds = this.claimedSurvivorIds();
+    return this.state.survivors().filter((survivor) => claimedIds.has(survivor.id));
+  });
   protected readonly claimedSurvivorCount = computed(() => this.claimedSurvivorIds().size);
   protected readonly missionBriefing = computed<MissionBriefingData | null>(() => {
     if (this.sync.isInSession() && this.state.mission()) {
