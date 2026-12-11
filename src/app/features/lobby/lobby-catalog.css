@@ -72,7 +72,7 @@
 
 .mission-catalog-list {
   display: grid;
-  grid-auto-rows: 72px;
+  grid-auto-rows: max-content;
   gap: 6px;
   max-height: 306px;
   overflow-y: auto;
@@ -164,3 +164,20 @@
   color: #d5ef63;
   font: 9px 'IBM Plex Mono', monospace;
 }
+
+.lobby-user-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.super-admin-badge {
+  padding: 6px 8px;
+  border: 1px solid #d5ef63;
+  color: #d5ef63;
+  font: 9px 'IBM Plex Mono', monospace;
+  letter-spacing: .08em;
+}
+
+.mission-catalog-list.super-admin-list { max-height: 402px; }
+.mission-catalog-list .mission-row.super-admin-row { height: 96px; min-height: 96px; }

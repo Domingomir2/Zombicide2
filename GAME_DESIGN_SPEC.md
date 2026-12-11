@@ -621,6 +621,50 @@ Estructura recomendada dentro de `src/app/`:
 
   grant select, insert, update, delete on table public.user_missions to authenticated;
   ```
+* **Rol de Superusuario (`app_admins`) y Edición de Misiones Oficiales:**
+  * Para permitir que un usuario administrador concreto pueda editar las misiones oficiales (`is_predefined = true`) y propagar esos cambios a todos los usuarios, se crea la tabla `public.app_admins` (gestionada desde el SQL Editor de Supabase) y la función auxiliar `public.is_super_admin()`:
+  ```sql
+  create table public.app_admins (
+    user_id uuid primary key references auth.users(id) on delete cascade,
+    email text not null unique,
+    granted_at timestamptz not null default now()
+  );
+
+  alter table public.app_admins enable row level security;
+
+  -- Cada usuario autenticado solo puede consultar si él mismo es superusuario
+  create policy app_admins_select_self on public.app_admins
+    for select to authenticated
+    using (user_id = auth.uid());
+
+  grant select on table public.app_admins to authenticated;
+
+  -- Función segura para comprobar en políticas RLS y RPC si auth.uid() es superusuario
+  create or replace function public.is_super_admin()
+  returns boolean
+  language sql stable security definer set search_path = public as \[select exists ( select 1 from public.app_admins where user_id = auth.uid() );\];
+
+  revoke all on function public.is_super_admin() from public;
+  grant execute on function public.is_super_admin() to authenticated;
+
+  -- RPC para que el superusuario guarde una misión oficial y la actualice en todos los usuarios
+  create or replace function public.admin_upsert_official_mission(
+    p_mission_key text,
+    p_name text,
+    p_description text,
+    p_survivor_count int,
+    p_grid_size int,
+    p_mission_data jsonb
+  ) returns void
+  language plpgsql security definer set search_path = public as \[ declare v_admin_email text; begin if not public.is_super_admin() then raise exception 'forbidden_super_admin_only'; end if;      select email into v_admin_email from public.app_admins where user_id = auth.uid();      -- 1. Actualiza la copia oficial en todos los usuarios que ya la tengan update public.user_missions set name = p_name, description = p_description, survivor_count = p_survivor_count, grid_size = p_grid_size, mission_data = p_mission_data, updated_at = now() where mission_key = p_mission_key and is_predefined = true;      -- 2. Asegura que el propio superusuario la tenga creada/actualizada insert into public.user_missions ( user_id, owner_email, mission_key, name, description, is_predefined, survivor_count, grid_size, mission_data, updated_at ) values ( auth.uid(), coalesce(v_admin_email, 'admin@deadsector'), p_mission_key, p_name, p_description, true, p_survivor_count, p_grid_size, p_mission_data, now() ) on conflict (user_id, mission_key) do update set name = excluded.name, description = excluded.description, survivor_count = excluded.survivor_count, grid_size = excluded.grid_size, mission_data = excluded.mission_data, updated_at = now(); end; \];
+
+  revoke all on function public.admin_upsert_official_mission(text, text, text, int, int, jsonb) from public;
+  grant execute on function public.admin_upsert_official_mission(text, text, text, int, int, jsonb) to authenticated;
+
+  -- Ejemplo para otorgar permisos de superusuario desde el SQL Editor de Supabase:
+  -- insert into public.app_admins (user_id, email)
+  -- select id, email from auth.users where email = 'tu-correo@ejemplo.com';
+  ```
 
   3. **SQL de la RPC de borrado seguro (añadir en Supabase):**
      ```sql
@@ -1391,6 +1435,11 @@ export interface SupabaseGameRow {
         18. **La Cárcel de Alta Seguridad (`9×9`, 5 supervivientes):** Módulos de celdas agrupados, puertas de seguridad Azul y Verde controladas por interruptores remotos, trampa de celda cerrada (`ALLY_ACTIONS_RESCUE`), **Nota #1** que cierra todas las puertas (`CLOSE_ALL_DOORS`) e invoca al *Game Master*.
         19. **El Metro Colapsado (`9×9`, 4 supervivientes):** Túneles subterráneos irregulares con muros de derrumbe (`VOID`), andenes agrupados, visibilidad reducida por puertas cerradas, 3 cajas de explosivos y salida a la superficie.
         20. **Apocalipsis en Dead Sector (`9×9`, 6 supervivientes):** Escenario definitivo de 9×9 que combina 2 vehículos (`POLICE_CAR` + `PIMP_MOBILE`), 4 spawns numerados (`#1–#4`), sorteo de objetivos Azul/Verde, Cajas de Arma Macarra, 5 objetivos narrativos y extracción total del escuadrón.
+  22. **Rol de Superusuario (`isSuperAdmin`) y Edición de Misiones Oficiales:**
+      * **Detección al Iniciar Sesión (`SupabaseSyncService` / `MissionService`):** Al autenticar al usuario, consultar `public.is_super_admin()` (o `select user_id from public.app_admins where user_id = auth.uid()`) y exponer un Signal `isSuperAdmin = signal(false)`.
+      * **Permisos en Lobby y Editor (`LobbyComponent` & `MissionEditorComponent`):**
+        * Si `isSuperAdmin()` es `true`, mostrar un badge **`👑 SUPERUSUARIO`** en el Lobby y habilitar el botón **"✏️ Editar Oficial"** directamente en cada misión de la pestaña **Oficiales** (manteniendo también **"Clonar"**).
+        * Al guardar una misión oficial (`mission.isPredefined === true`) siendo superusuario, invocar la RPC `admin_upsert_official_mission(...)` para actualizar la misión oficial en Supabase para todos los usuarios.
 
 
 ---

@@ -1444,7 +1444,7 @@ export class MissionEditorComponent implements OnInit {
     this.busy.set(true);
     this.error.set('');
     try {
-      this.saved.emit(await this.missions.saveCustomMission(draft));
+      this.saved.emit(await this.missions.saveMission(draft));
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'No se pudo guardar la misión.');
     } finally {

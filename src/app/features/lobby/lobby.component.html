@@ -83,9 +83,14 @@
           </button>
         </div>
       } @else {
-        <button type="button" class="leave-room auth-signout" [disabled]="authBusy()" (click)="signOut()">
-          Cerrar sesión
-        </button>
+        <div class="lobby-user-bar">
+          @if (sync.isSuperAdmin()) {
+            <span class="super-admin-badge">👑 SUPERUSUARIO</span>
+          }
+          <button type="button" class="leave-room auth-signout" [disabled]="authBusy()" (click)="signOut()">
+            Cerrar sesión
+          </button>
+        </div>
       }
 
       <label class="lobby-field">
@@ -185,12 +190,17 @@
         <div
           id="mission-catalog-list"
           class="mission-catalog-list"
+          [class.super-admin-list]="sync.isSuperAdmin() && missionCatalogTab() === 'OFFICIAL'"
           role="tabpanel"
           [attr.aria-labelledby]="missionCatalogTab() === 'OFFICIAL' ? 'official-missions-tab' : 'custom-missions-tab'"
         >
           @let catalogMissions = missionCatalogTab() === 'OFFICIAL' ? officialMissions() : customMissions();
           @for (mission of catalogMissions; track mission.id) {
-            <article class="mission-row" [class.selected]="selectedMissionId() === mission.id">
+            <article
+              class="mission-row"
+              [class.selected]="selectedMissionId() === mission.id"
+              [class.super-admin-row]="sync.isSuperAdmin() && mission.isPredefined"
+            >
               <button
                 type="button"
                 class="mission-choice"
@@ -208,6 +218,14 @@
                   Ver Detalle
                 </button>
                 @if (missionCatalogTab() === 'OFFICIAL') {
+                  @if (sync.isSuperAdmin()) {
+                    <button
+                      type="button"
+                      class="mission-action"
+                      [disabled]="busy()"
+                      (click)="editOfficialMission(mission)"
+                    >Editar Misión Oficial</button>
+                  }
                   <button type="button" class="mission-action" [disabled]="busy()" (click)="cloneMission(mission)">
                     Clonar y Editar
                   </button>

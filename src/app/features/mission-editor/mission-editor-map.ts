@@ -81,7 +81,7 @@ export const makeMissionDraft = (
     exitStartsLocked: source?.exitStartsLocked ?? false,
     notes: structuredClone(source?.notes ?? []),
     boardBackgroundImage: source?.boardBackgroundImage,
-    isPredefined: false,
+    isPredefined: source?.isPredefined ?? false,
     survivorCount,
     gridSize: source?.gridSize ?? 6,
     zones: configuredZones,

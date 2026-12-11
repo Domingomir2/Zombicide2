@@ -1,6 +1,12 @@
 <section class="editor-shell" aria-labelledby="editor-title">
   <header class="editor-heading">
-    <div><span>Cartografía operativa</span><h2 id="editor-title">Editor de Misiones</h2></div>
+    <div>
+      <span>Cartografía operativa</span>
+      <h2 id="editor-title">Editor de Misiones</h2>
+      @if (mission()?.isPredefined) {
+        <span>Edición de misión oficial</span>
+      }
+    </div>
     <div class="editor-heading-actions">
       @if (canDeleteMission()) {
         <button type="button" class="delete-button" [disabled]="busy()" (click)="deleteMission()">

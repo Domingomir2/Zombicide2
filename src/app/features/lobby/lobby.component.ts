@@ -158,6 +158,12 @@ export class LobbyComponent implements OnInit {
     this.showMissionEditor.set(true);
   }
 
+  protected editOfficialMission(mission: MissionDefinition): void {
+    if (!this.sync.isSuperAdmin() || !mission.isPredefined) return;
+    this.editingMission.set(mission);
+    this.showMissionEditor.set(true);
+  }
+
   protected async cloneMission(mission: MissionDefinition): Promise<void> {
     this.busy.set(true);
     this.errorMessage.set('');
@@ -195,7 +201,7 @@ export class LobbyComponent implements OnInit {
       mission,
     ]);
     this.selectedMissionId.set(mission.id);
-    this.missionCatalogTab.set('CUSTOM');
+    this.missionCatalogTab.set(mission.isPredefined ? 'OFFICIAL' : 'CUSTOM');
     this.showMissionEditor.set(false);
     this.editingMission.set(null);
   }
