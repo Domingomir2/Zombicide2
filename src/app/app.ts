@@ -43,6 +43,11 @@ export class App {
       ? {
           ...meta,
           zones: this.state.zones(),
+          notes: this.state.notes(),
+          activeStations: this.state.activeStations(),
+          isExitUnlocked: this.state.isExitUnlocked(),
+          exitStartsLocked: this.state.mission()?.exitStartsLocked,
+          survivors: this.state.survivors(),
           activeSurvivorCount: this.state.survivors().filter((survivor) => survivor.hp > 0).length,
           activeSurvivorLabel: 'Vivos / activos',
         }

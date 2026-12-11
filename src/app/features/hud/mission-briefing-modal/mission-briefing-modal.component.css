@@ -65,14 +65,19 @@
 .survivor-summary strong { color: #d5ef63; font: 700 22px 'Barlow Condensed', sans-serif; }
 
 .secret-note { margin: 0 0 9px !important; color: #e6d5bd !important; font-size: 11px !important; }
+.checklist-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.checklist-header h3 { margin-bottom: 10px; }
+.progress-counter { color: #86efac; font: 10px 'IBM Plex Mono', monospace; white-space: nowrap; }
 .objective-list, .victory-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
-.objective-list li { display: flex; gap: 10px; padding: 10px; border: 1px solid #394239; background: #121713; }
-.objective-list li.collected { border-color: #66734c; }
+.objective-list li { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border: 1px solid #394239; background: #121713; }
+.objective-list li.completed { border-color: #66734c; background: #172019; }
+.progress-check { color: #68716a; font-size: 18px; line-height: 1; }
+.progress-check.complete { color: #86efac; text-shadow: 0 0 8px #22c55e88; }
 .objective-icon { font-size: 20px; }
 .objective-copy { display: grid; gap: 4px; }
 .objective-copy strong { font-size: 12px; }
-.objective-copy span, .objective-copy small, .victory-list li { color: #a7afa8; font-size: 10px; line-height: 1.55; }
-.objective-copy small { color: #d5ef63; }
+.objective-list li.completed .objective-copy strong { color: #b8f28e; }
+.objective-copy span, .victory-list li { color: #a7afa8; font-size: 10px; line-height: 1.55; }
 .empty-objectives { color: #8d968f !important; font-size: 11px !important; }
 .victory-list li { padding-left: 14px; position: relative; }
 .victory-list li::before { position: absolute; left: 0; color: #d5ef63; content: '›'; }
@@ -82,4 +87,5 @@
   .briefing-content { padding: 0 16px 18px; }
   .briefing-header h2 { font-size: 25px; }
   .survivor-summary { flex-wrap: wrap; }
+  .checklist-header { flex-direction: column; gap: 0; }
 }

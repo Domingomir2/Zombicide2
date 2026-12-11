@@ -82,7 +82,9 @@ export class LobbyComponent implements OnInit {
       if (!meta) return null;
       return {
         ...meta,
-        zones: this.state.zones(),
+        zones: this.state.mission()?.zones ?? this.state.zones(),
+        notes: this.state.mission()?.notes ?? this.state.notes(),
+        exitStartsLocked: this.state.mission()?.exitStartsLocked,
         activeSurvivorCount: this.claimedSurvivorCount(),
         activeSurvivorLabel: 'Asignados ahora',
       };
@@ -98,6 +100,8 @@ export class LobbyComponent implements OnInit {
         survivorCount: mission.survivorCount ?? 2,
         victoryRules: mission.victoryRules,
         zones: mission.zones ?? [],
+        notes: mission.notes ?? [],
+        exitStartsLocked: mission.exitStartsLocked,
       };
     }
     const mission = this.selectedMission();
