@@ -386,12 +386,12 @@ export class AiDirectorService {
     const spawnZones = this.state.zones()
       .filter((zone) =>
         zone.type !== 'VOID' &&
-        zone.isSpawnZone &&
+        zone.isSpawnZone === true &&
         (zone.spawnColor === undefined ||
           zone.spawnColor === 'RED' ||
           unlockedColors[zone.spawnColor]),
       )
-      .sort((first, second) => (first.spawnOrder ?? 99) - (second.spawnOrder ?? 99));
+      .sort((a, b) => (a.spawnOrder ?? 999) - (b.spawnOrder ?? 999));
     const exhaustedTypesLogged = new Set<ZombieType>();
     for (const spawnZone of spawnZones) {
       const types = this.getSpawnTypes(this.state.dangerLevel());
@@ -406,8 +406,12 @@ export class AiDirectorService {
         }
         continue;
       }
+      const zombieCount = 1;
+      const zombieLabel = zombieCount === 1
+        ? this.getZombieName(type)
+        : this.getZombiePluralName(type);
       this.state.addCombatLog(
-        `Aparición en ${spawnZone.id.replace('z-', '')}: ${this.getZombieName(type)}.`,
+        `Aparición #${spawnZone.spawnOrder ?? 999} (Zona ${spawnZone.x + 1},${spawnZone.y + 1}): ${zombieCount} ${zombieLabel}.`,
       );
     }
   }

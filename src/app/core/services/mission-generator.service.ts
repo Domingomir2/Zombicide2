@@ -229,11 +229,41 @@ export class MissionGeneratorService {
         zone.type === 'VOID' && zone.roomGroupId ? [zone.roomGroupId] : [],
       ),
     );
+    const spawnZones = zones
+      .filter((zone) => zone.isSpawnZone && zone.type !== 'VOID')
+      .sort((first, second) => first.y - second.y || first.x - second.x);
+    const usedSpawnOrders = new Set(
+      spawnZones.flatMap((zone) => {
+        const order = zone.spawnOrder;
+        return typeof order === 'number' && Number.isInteger(order) && order > 0
+          ? [order]
+          : [];
+      }),
+    );
+    const assignedSpawnOrders = new Map<string, number>();
+    let nextSpawnOrder = 1;
+    for (const zone of spawnZones) {
+      const order = zone.spawnOrder;
+      if (typeof order === 'number' && Number.isInteger(order) && order > 0) {
+        assignedSpawnOrders.set(zone.id, order);
+        continue;
+      }
+      while (usedSpawnOrders.has(nextSpawnOrder)) nextSpawnOrder += 1;
+      assignedSpawnOrders.set(zone.id, nextSpawnOrder);
+      usedSpawnOrders.add(nextSpawnOrder);
+      nextSpawnOrder += 1;
+    }
     const spawnOrders = new Map(
-      zones
-        .filter((zone) => zone.isSpawnZone && zone.type !== 'VOID')
-        .sort((first, second) => first.y - second.y || first.x - second.x)
-        .map((zone, index) => [zone.id, index + 1]),
+      [...assignedSpawnOrders.entries()]
+        .sort(([firstId, firstOrder], [secondId, secondOrder]) => {
+          if (firstOrder !== secondOrder) return firstOrder - secondOrder;
+          const first = spawnZones.find((zone) => zone.id === firstId);
+          const second = spawnZones.find((zone) => zone.id === secondId);
+          return first && second
+            ? first.y - second.y || first.x - second.x
+            : firstId.localeCompare(secondId);
+        })
+        .map(([zoneId], index) => [zoneId, index + 1]),
     );
 
     return zones.map((zone) => {

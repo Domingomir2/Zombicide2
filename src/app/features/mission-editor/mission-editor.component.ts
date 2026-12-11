@@ -207,6 +207,7 @@ export class MissionEditorComponent implements OnInit {
   protected readonly objectiveColorMode = signal<ObjectiveColorMode>('RED');
   protected readonly switchColorMode = signal<SwitchColorMode>('BLUE');
   protected readonly selectedObjectiveZoneId = signal('');
+  protected readonly selectedSpawnZoneId = signal('');
   protected readonly rewardWeapons = WEAPON_CATALOG;
   protected readonly cleanMapTemplates = CLEAN_MAP_TEMPLATES;
   protected readonly scenarioPresets = MISSION_SCENARIO_PRESETS;
@@ -243,6 +244,21 @@ export class MissionEditorComponent implements OnInit {
   protected readonly objectiveZones = computed(() =>
     this.draft()?.zones.filter((zone) => zone.hasObjective) ?? [],
   );
+  protected readonly spawnZones = computed(() =>
+    [...(this.draft()?.zones.filter((zone) => zone.isSpawnZone && zone.type !== 'VOID') ?? [])]
+      .sort((first, second) =>
+        (first.spawnOrder ?? 999) - (second.spawnOrder ?? 999) ||
+        first.y - second.y ||
+        first.x - second.x,
+      ),
+  );
+  protected readonly spawnOrderOptions = computed(() =>
+    this.spawnZones().map((_, index) => index + 1),
+  );
+  protected readonly selectedSpawnZone = computed(() => {
+    const zones = this.spawnZones();
+    return zones.find((zone) => zone.id === this.selectedSpawnZoneId()) ?? zones[0];
+  });
   protected readonly selectedObjectiveZone = computed(() => {
     const zones = this.objectiveZones();
     return zones.find((zone) => zone.id === this.selectedObjectiveZoneId()) ?? zones[0];
@@ -294,7 +310,12 @@ export class MissionEditorComponent implements OnInit {
   ngOnInit(): void {
     const source = this.mission();
     const generated = source?.zones.length ? null : this.randomMission(6, source?.survivorCount ?? 2);
-    this.draft.set(makeMissionDraft(source, generated?.zones ?? []));
+    const draft = makeMissionDraft(source, generated?.zones ?? []);
+    this.draft.set({
+      ...draft,
+      zones: this.generator.hydrateMapMarkers(draft.zones),
+    });
+    this.selectedSpawnZoneId.set(this.spawnZones()[0]?.id ?? '');
   }
 
   protected updateGridOverlayOpacity(event: Event): void {
@@ -328,6 +349,43 @@ export class MissionEditorComponent implements OnInit {
 
   protected selectObjective(event: Event): void {
     this.selectedObjectiveZoneId.set((event.target as HTMLSelectElement).value);
+  }
+
+  protected selectSpawnZone(event: Event): void {
+    this.selectedSpawnZoneId.set((event.target as HTMLSelectElement).value);
+  }
+
+  protected updateSpawnOrder(event: Event): void {
+    const targetOrder = Number((event.target as HTMLSelectElement).value);
+    this.reorderSpawnZone(targetOrder);
+  }
+
+  protected moveSpawnOrder(offset: -1 | 1): void {
+    const selectedOrder = this.selectedSpawnZone()?.spawnOrder;
+    if (selectedOrder !== undefined) this.reorderSpawnZone(selectedOrder + offset);
+  }
+
+  private reorderSpawnZone(targetOrder: number): void {
+    const draft = this.draft();
+    const selected = this.selectedSpawnZone();
+    const zones = this.spawnZones();
+    if (!draft || !selected || !Number.isInteger(targetOrder)) return;
+
+    const boundedOrder = Math.max(1, Math.min(zones.length, targetOrder));
+    const reorderedZones = [...zones];
+    const selectedIndex = reorderedZones.findIndex((zone) => zone.id === selected.id);
+    const [movedZone] = reorderedZones.splice(selectedIndex, 1);
+    if (!movedZone) return;
+    reorderedZones.splice(boundedOrder - 1, 0, movedZone);
+    const ordersById = new Map(
+      reorderedZones.map((zone, index) => [zone.id, index + 1]),
+    );
+    this.updateDraft({
+      zones: draft.zones.map((zone) => {
+        const spawnOrder = ordersById.get(zone.id);
+        return spawnOrder === undefined ? zone : { ...zone, spawnOrder };
+      }),
+    });
   }
 
   protected applyObjectivePreset(event: Event): void {
@@ -1182,9 +1240,12 @@ export class MissionEditorComponent implements OnInit {
           : ungrouped;
       }
       if (this.activeTool() === 'SPAWN') {
-        return zone.isSpawnZone
-          ? { ...zone, isSpawnZone: false, spawnColor: undefined }
-          : { ...zone, isSpawnZone: true, spawnColor: this.spawnColor() };
+        if (zone.isSpawnZone) {
+          this.selectedSpawnZoneId.set('');
+          return { ...zone, isSpawnZone: false, spawnColor: undefined };
+        }
+        this.selectedSpawnZoneId.set(zone.id);
+        return { ...zone, isSpawnZone: true, spawnColor: this.spawnColor() };
       }
       if (this.activeTool() === 'OBJECTIVE') {
         if (zone.hasObjective) {

@@ -150,6 +150,32 @@
         </select>
       </label>
     </div>
+    @if (spawnZones().length > 0 && selectedSpawnZone(); as spawnZone) {
+      <section class="objective-config" aria-label="Inspector de zona de aparición">
+        <div class="quick-template-header"><h3>Orden de aparición</h3></div>
+        <label>Zona seleccionada
+          <select [value]="spawnZone.id" (change)="selectSpawnZone($event)">
+            @for (zone of spawnZones(); track zone.id) {
+              <option [value]="zone.id">Zona {{ zone.x + 1 }},{{ zone.y + 1 }} · #{{ zone.spawnOrder }}</option>
+            }
+          </select>
+        </label>
+        <label>Orden de aparición (#)
+          <select [value]="spawnZone.spawnOrder" (change)="updateSpawnOrder($event)">
+            @for (order of spawnOrderOptions(); track order) {
+              <option [value]="order">{{ order }}</option>
+            }
+          </select>
+        </label>
+        <div class="note-story-actions">
+          <button type="button" class="quiet-button" [disabled]="spawnZone.spawnOrder === 1"
+            (click)="moveSpawnOrder(-1)">Subir orden (↑)</button>
+          <button type="button" class="quiet-button"
+            [disabled]="spawnZone.spawnOrder === spawnZones().length"
+            (click)="moveSpawnOrder(1)">Bajar orden (↓)</button>
+        </div>
+      </section>
+    }
     @if (objectiveZones().length > 0) {
       <section class="objective-config" aria-label="Configuración narrativa de objetivos">
         <div class="quick-template-header">
