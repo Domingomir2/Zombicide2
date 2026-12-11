@@ -18,6 +18,10 @@ export class GameHeaderComponent {
   readonly takingOver = signal(false);
   readonly lobbyRequested = output<void>();
   readonly missionRequested = output<void>();
+  protected readonly isCountdownUrgent = computed(() => {
+    const remaining = this.state.countdownTurnRemaining();
+    return remaining !== null && remaining <= 2;
+  });
   protected readonly objectiveProgress = computed(() => {
     const mission = this.state.mission();
     if (!mission) return null;

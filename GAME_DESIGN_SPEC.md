@@ -1345,7 +1345,7 @@ export interface SupabaseGameRow {
 
       * **Accesible desde Lobby y Partida:**
         1. En `LobbyComponent`: Añadir el botón **"📖 Ver Detalle de Misión"** junto al desplegable de selección de misión (y dentro de la sala de espera antes de empezar).
-        2. En `GameHeaderComponent` / HUD: Añadir el botón **"📖 Misión"** en la barra superior acompañado de un **badge/indicador compacto en tiempo real (`🎯 X/Y` o `✅ Listo`)** calculado con `computed` sobre los objetivos obligatorios completados frente al total de la misión (ej. `🎯 2/4` mientras queden objetivos pendientes, o `✅ EXIT` cuando todos los objetivos estén cumplidos y la salida abierta), permitiendo ver el avance al instante sin necesidad de abrir el modal.
+        2. En `GameHeaderComponent` / HUD: Añadir el botón **"📖 Misión"** en la barra superior acompañado de un **badge/indicador compacto en tiempo real (`🎯 X/Y` o `✅ EXIT`)** calculado con `computed` sobre los objetivos obligatorios completados frente al total de la misión. Si además está activa una nota con cuenta atrás (`countdownTurnRemaining() !== null`), renderizar junto a él un **indicador de urgencia (`⏳ {{ countdownTurnRemaining() }} turnos`)** que cambie a estilo de alerta roja pulsante cuando resten `<= 2` turnos.
 
   15. **Generador de Historia de Misión con IA Gratuita (`MissionStoryAiService` & `MissionEditorComponent`):**
       * **Construcción Narrativa del Prompt (`buildStoryPrompt` — Sin spoilers técnicos del mapa):** Antes de llamar a la IA, extraer **únicamente los elementos narrativos** de la misión (omitiendo por completo detalles técnicos de tablero como coordenadas, cantidad de puertas, interruptores, cofres o zonas de aparición para no arruinar la exploración):

@@ -56,6 +56,14 @@
         </span>
       }
     }
+    @if (state.countdownTurnRemaining() !== null) {
+      <span
+        class="mission-countdown-pill"
+        [class.countdown-urgent]="isCountdownUrgent()"
+        role="status"
+        aria-live="polite"
+      >⏳ {{ state.countdownTurnRemaining() }} turnos</span>
+    }
   </button>
   @if (isWaitingForPlayer()) {
     <div class="turn-wait-banner" role="status" aria-live="polite">
