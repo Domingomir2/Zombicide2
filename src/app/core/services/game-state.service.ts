@@ -23,6 +23,10 @@ import {
   WEAPON_CATALOG,
 } from '../models/card.models';
 import type { Weapon } from '../models/card.models';
+import {
+  normalizeHandInventory,
+  weaponHandsRequired,
+} from '../models/weapon-inventory.utils';
 import type {
   CombatLogEntry,
   ActiveMissionNote,
@@ -118,14 +122,14 @@ const STARTING_SURVIVOR_LOADOUTS: Record<
   'survivor-2': {
     maxActions: 3,
     actionsLeft: 3,
-    equipped: [SHOTGUN, PISTOL],
-    backpack: [PAN, null, null],
+    equipped: [SHOTGUN, null],
+    backpack: [PISTOL, PAN, null],
   },
   'survivor-3': {
     maxActions: 3,
     actionsLeft: 3,
-    equipped: [FIRE_AXE, CROWBAR],
-    backpack: [PAN, null, null],
+    equipped: [FIRE_AXE, null],
+    backpack: [CROWBAR, PAN, null],
   },
   'survivor-4': {
     maxActions: 3,
@@ -560,19 +564,20 @@ export class GameStateService {
   readonly survivorNeedingLevelUp = computed(
     () => this.survivors().find((survivor) => survivor.pendingLevelUpTier !== null) ?? null,
   );
-  readonly nearbySurvivor = computed(
-    () =>
-      this.survivors().find(
-        (survivor) =>
-          survivor.id !== this.activeSurvivorId() &&
-          this.boardService.areSameLogicalZone(
-            survivor.zoneId,
-            this.activeSurvivor().zoneId,
-            this.zones(),
-          ) &&
-          survivor.hp > 0,
-      ) ?? null,
-  );
+  readonly tradePartners = computed(() => {
+    const activeSurvivor = this.activeSurvivor();
+    const zones = this.zones();
+    return this.survivors().filter(
+      (survivor) =>
+        survivor.id !== activeSurvivor.id &&
+        survivor.hp > 0 &&
+        this.boardService.areSameLogicalZone(
+          survivor.zoneId,
+          activeSurvivor.zoneId,
+          zones,
+        ),
+    );
+  });
 
   readonly adjacentMoveCosts = computed(() => {
     const survivor = this.activeSurvivor();
@@ -1759,6 +1764,11 @@ export class GameStateService {
       return false;
     }
 
+    const normalizedInventory = normalizeHandInventory(equipped, backpack);
+    if (!normalizedInventory) return false;
+    equipped = normalizedInventory.equipped;
+    backpack = normalizedInventory.backpack;
+
     if (!resolvesFreeReorganization) this.recordActionSnapshot('reorganizar el inventario');
     const remainingCounts = new Map<string, number>();
     for (const weapon of [...equipped, ...backpack].filter(
@@ -1947,7 +1957,12 @@ export class GameStateService {
     const nextInventory = inventory.map((weapon) =>
       weapon === bottle || weapon === gasoline ? null : weapon,
     );
-    const freeSlot = nextInventory.findIndex((weapon) => weapon === null);
+    const hasTwoHandWeapon = survivor.equipped.some(
+      (weapon) => weaponHandsRequired(weapon) === 2,
+    );
+    const freeSlot = nextInventory.findIndex(
+      (weapon, index) => weapon === null && (index >= 2 || !hasTwoHandWeapon),
+    );
     if (freeSlot < 0) return false;
     nextInventory[freeSlot] = MOLOTOV;
     this.survivors.update((survivors) =>
@@ -2689,8 +2704,16 @@ export class GameStateService {
       return;
     }
 
+    const hasEquippedTwoHandWeapon = survivor.equipped.some(
+      (weapon) => weaponHandsRequired(weapon) === 2,
+    );
+    const foundTwoHandWeapon = foundWeapons.some(
+      (weapon) => weaponHandsRequired(weapon) === 2,
+    );
     const availableSlots = [
-      ...survivor.equipped.flatMap((weapon, index) => weapon === null ? [{ area: 'hand' as const, index }] : []),
+      ...(!hasEquippedTwoHandWeapon && !foundTwoHandWeapon
+        ? survivor.equipped.flatMap((weapon, index) => weapon === null ? [{ area: 'hand' as const, index }] : [])
+        : []),
       ...survivor.backpack.flatMap((weapon, index) => weapon === null ? [{ area: 'backpack' as const, index }] : []),
     ];
     const canKeepAllCards = foundWeapons.length <= availableSlots.length;
@@ -2879,6 +2902,9 @@ export class GameStateService {
     if (
       !survivor ||
       !partner ||
+      survivorId === partnerId ||
+      survivor.hp <= 0 ||
+      partner.hp <= 0 ||
       !this.canControlSurvivor(survivorId) ||
       survivorId !== this.activeSurvivorId() ||
       !this.boardService.areSameLogicalZone(
@@ -2916,22 +2942,32 @@ export class GameStateService {
       return false;
     }
 
+    const normalizedSurvivor = normalizeHandInventory(
+      [survivorSlots[0], survivorSlots[1]],
+      survivorSlots.slice(2),
+    );
+    const normalizedPartner = normalizeHandInventory(
+      [partnerSlots[0], partnerSlots[1]],
+      partnerSlots.slice(2),
+    );
+    if (!normalizedSurvivor || !normalizedPartner) return false;
+
     this.recordActionSnapshot('intercambiar objetos');
     this.survivors.update((survivors) =>
       survivors.map((candidate) => {
         if (candidate.id === survivorId) {
           return {
             ...candidate,
-            equipped: [survivorSlots[0], survivorSlots[1]],
-            backpack: survivorSlots.slice(2),
+            equipped: normalizedSurvivor.equipped,
+            backpack: normalizedSurvivor.backpack,
             actionsLeft: candidate.actionsLeft - 1,
           };
         }
         if (candidate.id === partnerId) {
           return {
             ...candidate,
-            equipped: [partnerSlots[0], partnerSlots[1]],
-            backpack: partnerSlots.slice(2),
+            equipped: normalizedPartner.equipped,
+            backpack: normalizedPartner.backpack,
           };
         }
         return candidate;
@@ -3625,9 +3661,29 @@ export class GameStateService {
         if (survivor.id !== survivorId) return survivor;
         const equipped: [Weapon | null, Weapon | null] = [...survivor.equipped];
         const backpack = [...survivor.backpack];
-        const handIndex = equipped.findIndex((item) => item === null);
+        const hasTwoHandWeapon = equipped.some(
+          (item) => weaponHandsRequired(item) === 2,
+        );
+        const handIndex = hasTwoHandWeapon
+          ? -1
+          : equipped.findIndex((item) => item === null);
         const backpackIndex = backpack.findIndex((item) => item === null);
-        if (handIndex >= 0) {
+        if (weaponHandsRequired(weapon) === 2) {
+          const displaced = equipped.filter((item): item is Weapon => item !== null);
+          const freeBackpackSlots = backpack.filter((item) => item === null).length;
+          if (freeBackpackSlots >= displaced.length) {
+            for (const item of displaced) {
+              const emptySlot = backpack.findIndex((candidate) => candidate === null);
+              backpack[emptySlot] = item;
+            }
+            equipped[0] = weapon;
+            equipped[1] = null;
+            destination = 'hand';
+          } else if (backpackIndex >= 0) {
+            backpack[backpackIndex] = weapon;
+            destination = 'backpack';
+          }
+        } else if (handIndex >= 0) {
           equipped[handIndex] = weapon;
           destination = 'hand';
         } else if (backpackIndex >= 0) {

@@ -22,6 +22,13 @@ export class GameModalsComponent {
   readonly lobbyRequested = output<void>();
   readonly inventoryOpen = signal(false);
   readonly tradeOpen = signal(false);
+  readonly tradePartnerId = signal<string | null>(null);
+  readonly selectedTradePartner = computed(() => {
+    const partners = this.state.tradePartners();
+    return partners.find((partner) => partner.id === this.tradePartnerId()) ??
+      partners[0] ??
+      null;
+  });
   readonly inspectedSurvivorId = signal<string | null>(null);
   readonly finishedGameExitOpen = signal(false);
   readonly finishedGameExitBusy = signal(false);
@@ -58,7 +65,16 @@ export class GameModalsComponent {
   }
 
   openTrade(): void {
+    const partner = this.state.tradePartners()[0];
+    if (!partner) return;
+    this.tradePartnerId.set(partner.id);
     this.tradeOpen.set(true);
+  }
+
+  selectTradePartner(partnerId: string): void {
+    if (this.state.tradePartners().some((partner) => partner.id === partnerId)) {
+      this.tradePartnerId.set(partnerId);
+    }
   }
 
   openLobbyHandled(): void {
@@ -127,10 +143,17 @@ export class GameModalsComponent {
     if (survivor) this.state.chooseLevelUpSkill(survivor.id, skillId);
   }
 
-  protected confirmTrade(trade: { survivorSlots: (Weapon | null)[]; partnerSlots: (Weapon | null)[] }): void {
-    const partner = this.state.nearbySurvivor();
-    if (!partner) return;
-    if (!this.state.commitTrade(this.state.activeSurvivorId(), partner.id, trade.survivorSlots, trade.partnerSlots)) {
+  protected confirmTrade(trade: {
+    partnerId: string;
+    survivorSlots: (Weapon | null)[];
+    partnerSlots: (Weapon | null)[];
+  }): void {
+    if (!this.state.commitTrade(
+      this.state.activeSurvivorId(),
+      trade.partnerId,
+      trade.survivorSlots,
+      trade.partnerSlots,
+    )) {
       this.state.addCombatLog('No se pudo completar el intercambio; comprueba la zona y las acciones disponibles.');
       return;
     }

@@ -1,5 +1,9 @@
 import { Component, effect, inject, input, output, signal } from '@angular/core';
 import type { Weapon } from '../../core/models/card.models';
+import {
+  normalizeHandInventory,
+  weaponHandsRequired,
+} from '../../core/models/weapon-inventory.utils';
 import { GameStateService } from '../../core/services/game-state.service';
 
 @Component({
@@ -25,6 +29,7 @@ export class InventoryComponent {
   }
 
   protected selectSlot(slotIndex: number): void {
+    if (this.isBlockedHandSlot(slotIndex)) return;
     const selected = this.selectedSlot();
     if (selected === null) {
       this.selectedSlot.set(slotIndex);
@@ -35,11 +40,20 @@ export class InventoryComponent {
       return;
     }
 
-    this.draft.update((slots) => {
-      const next = [...slots];
-      [next[selected], next[slotIndex]] = [next[slotIndex], next[selected]];
-      return next;
-    });
+    const next = [...this.draft()];
+    [next[selected], next[slotIndex]] = [next[slotIndex], next[selected]];
+    const normalized = normalizeHandInventory(
+      [next[0], next[1]],
+      next.slice(2, 5),
+    );
+    if (!normalized) {
+      this.selectedSlot.set(null);
+      this.errorMessage.set(
+        'No hay espacio en la mochila para liberar la otra mano. Libera un hueco primero.',
+      );
+      return;
+    }
+    this.draft.set([...normalized.equipped, ...normalized.backpack, ...next.slice(5)]);
     this.selectedSlot.set(null);
     this.errorMessage.set('');
   }
@@ -81,8 +95,23 @@ export class InventoryComponent {
 
   protected weaponTooltip(weapon: Weapon | null): string {
     if (!weapon) return 'Espacio vacío';
-    const stats = `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
+    const stats = `${weapon.name} · Manos: ${this.handsBadge(weapon)} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
     return weapon.specialRule ? `${stats} · ${weapon.specialRule}` : stats;
+  }
+
+  protected handsBadge(weapon: Weapon): string {
+    return `${weaponHandsRequired(weapon)}M`;
+  }
+
+  protected isSecondHandOccupied(): boolean {
+    const hands = this.draft().slice(0, 2);
+    return hands[1] === null && hands.some(
+      (weapon) => weaponHandsRequired(weapon) === 2,
+    );
+  }
+
+  protected isBlockedHandSlot(slotIndex: number): boolean {
+    return slotIndex === 1 && this.isSecondHandOccupied();
   }
 
   protected canConfirm(): boolean {
@@ -123,12 +152,17 @@ export class InventoryComponent {
 
   private resetDraft(): void {
     const survivor = this.state.activeSurvivor();
+    const normalized = normalizeHandInventory(survivor.equipped, survivor.backpack);
+    const equipped = normalized?.equipped ?? survivor.equipped;
+    const backpack = normalized?.backpack ?? survivor.backpack;
     this.draft.set([
-      ...survivor.equipped,
-      ...survivor.backpack,
+      ...equipped,
+      ...backpack,
       ...(this.pendingWeapon() ? [this.pendingWeapon()] : []),
     ]);
     this.selectedSlot.set(null);
-    this.errorMessage.set('');
+    this.errorMessage.set(
+      normalized ? '' : 'Mochila llena: mueve o descarta un objeto para liberar la segunda mano.',
+    );
   }
 }

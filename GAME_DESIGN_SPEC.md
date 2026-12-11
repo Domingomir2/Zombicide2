@@ -279,7 +279,9 @@ Estructura recomendada dentro de `src/app/`:
     * *Zantetsuken (Katana Macarra):* `0–0`, `3 dados`, `3+`, `Daño 2`, silenciosa.
     * *Nailbat (Bate con Clavos):* `0–0`, `3 dados`, `3+`, `Daño 2`, silenciosa.
     * *Concrete Saw (Sierra de Hormigón):* `0–0`, `4 dados`, `4+`, `Daño 3`, ruidosa, abre puertas haciendo ruido.
-* **Intercambiar Objetos entre Supervivientes (1 Acción):** Si el superviviente activo comparte la **misma zona** (`zoneId`) con otro superviviente, se habilita el botón **"Intercambiar"** en el HUD. Al pulsarlo, se abre una vista dual con los inventarios (`equipped` y `backpack`) de ambos supervivientes, permitiendo mover y reorganizar libremente objetos entre los dos por el coste de **1 única acción** para el superviviente activo al confirmar.
+* **Intercambiar Objetos entre Supervivientes (1 Acción — Selección de Compañero):** Si el superviviente activo comparte la **misma zona lógica** (`BoardService.getLogicalZoneIds(survivor.zoneId, zones)`) con otro u otros supervivientes vivos, se habilita el botón **"Intercambiar"** en el HUD:
+  * **1 único compañero en la zona:** Abre directamente la vista dual de inventario con ese compañero.
+  * **2 o más compañeros en la zona:** Muestra primero un selector rápido de compañero (o un desplegable en la cabecera del propio modal de intercambio) listando a todos los supervivientes vivos presentes en esa zona lógica para que el jugador elija con quién intercambiar, consumiendo **1 única acción** del superviviente activo al confirmar.
 * **Deshacer Acciones (Undo paso a paso):** Durante la **Fase de Jugadores**, el jugador dispone de un botón **"Deshacer Acción"** en el HUD que revierte las acciones realizadas **una a una en orden inverso** (LIFO) dentro del turno actual (movimientos, apertura de puertas, ataques, reorganización de inventario, búsquedas, ruido). El historial de deshacer se limpia automáticamente al finalizar la Fase de Jugadores e iniciar la Fase de Zombis.
 * **Coste de Movimiento y Escape:** Moverse a una zona adyacente ortogonal cuesta **1 acción base**, más **1 acción adicional por cada zombi presente en la zona de origen** (ej. salir de una casilla con 2 zombis cuesta `1 + 2 = 3 acciones`). Si el superviviente no tiene `actionsLeft` suficientes para cubrir el coste total, no puede abandonar la zona.
 * **Reorganizar Inventario e Inspección de Equipo (1 Acción):**
@@ -287,6 +289,12 @@ Estructura recomendada dentro de `src/app/`:
   * **Tooltip de Armas/Objetos:** Tanto en los huecos equipados como al hacer hover/posicionarse sobre cualquier objeto de la mochila (`backpack`), se debe mostrar un tooltip o panel de detalle con todas sus estadísticas (`range`, `dice`, `accuracy`, `damage`, `isNoisy`, `canOpenDoors`).
 * **Reglas de Combate y Prioridad de Blancos:**
   * **Habilidad Suerte (`LUCKY_REROLL`):** Cuando un superviviente con `LUCKY_REROLL` realiza un ataque (cuerpo a cuerpo o a distancia), el `CombatService` evalúa los dados iniciales contra `effectiveAccuracy`. Si existen dados fallidos (`roll < effectiveAccuracy`), vuelve a lanzar automáticamente una única vez todos los dados fallidos, suma los nuevos éxitos al total de impactos y registra tanto la tirada inicial como la repetición por Suerte en el `combatLog`.
+* **Armas a 1 Mano vs. 2 Manos (`handsRequired`) y Par Conjuntado (`Dual Wield`):**
+    * **Clasificación de Manos (`handsRequired: 1 | 2`):** Cada arma/objeto indica cuántas manos requiere para ser equipada:
+      * **Armas de 1 Mano (`handsRequired: 1`):** *Sartén, Palanca, Bate de Béisbol, Machete, Katana, Kukri, Pistola, Pistola Silenciada, Revólver, Subfusil, Escopeta Recortada, Cóctel Molotov, Evil Twins, Nico's Special, Zantetsuken, Nailbat*. Permiten equipar **2 objetos de 1 mano simultáneamente** (uno en `equipped[0]` y otro en `equipped[1]`).
+      * **Armas de 2 Manos (`handsRequired: 2`):** *Hacha de Bombero, Motosierra, Escopeta, Rifle, Rifle de Francotirador, Ballesta, Golden AK-47, Pa's Gun, Ma's Shotgun, Concrete Saw*. Ocupan **ambas manos (`equipped[0]` y `equipped[1]`)** al equiparse: si el superviviente equipa un arma de 2 manos, la otra mano queda automáticamente bloqueada/ocupada como ranura secundaria (enviando cualquier objeto previo de esa mano a la mochila `backpack` o impidiendo equipar si no hay espacio).
+    * **Par Conjuntado / Armas Emparejadas (`Dual Wield` — Exclusivo de 1 Mano):** Únicamente cuando un superviviente lleva **dos armas idénticas de 1 mano (`handsRequired === 1` y `dualWieldable === true`)** equipadas simultáneamente en `equipped[0]` y `equipped[1]` (ej. 2 *Pistolas*, 2 *Pistolas Silenciadas*, 2 *Subfusiles*, 2 *Escopetas Recortadas*, 2 *Machetes*, 2 *Kukris*), el ataque se resuelve como una **única acción de combate conjuntada** lanzando el **doble de dados base del arma (`weapon.dice * 2`)** por **1 única acción** y generando ruido una sola vez. Nunca aplica a armas de 2 manos.
+
   * **Cálculo de Daño Efectivo (`effectiveDamage`):** Antes de resolver los impactos en `CombatService`, se calcula `effectiveDamage = weapon.damage + (hasSkill('PLUS_ONE_DAMAGE') ? 1 : 0)`. Para eliminar a un objetivo debe cumplirse `effectiveDamage >= ZOMBIE_CATALOG[zombie.type].minDamageRequired` (1 para Walker/Runner, 2 para Fatty, 3 para Abomination).
   * **1 Dado Exitoso = Máximo 1 Objetivo Eliminado:** Cada dado que iguale o supere `effectiveAccuracy` genera **1 único golpe** capaz de eliminar como máximo a **1 sola entidad objetivo**. El exceso de daño de un arma (ej. Daño 2 contra Caminantes de 1 HP) nunca se reparte ni elimina a un segundo zombi.
   * **No acumulación entre dados:** Si `effectiveDamage < minDamageRequired` (ej. Daño 2 contra una Abominación que requiere 3), el objetivo no muere ni pierde HP residual entre turnos, pero en combate a distancia absorbe los impactos y detiene el daño hacia objetivos de menor prioridad.
@@ -766,6 +774,7 @@ export interface Weapon {
   id: string;
   name: string;
   category?: WeaponCategory;
+  handsRequired: 1 | 2;           // 1 = arma de una mano, 2 = ocupa ambas ranuras de mano
   range: [number, number]; // [min, max] ej. [0, 0] melee, [1, 3] rifle
   dice: number;
   accuracy: number;        // Valor mínimo en d6 (ej. 4 significa 4+)

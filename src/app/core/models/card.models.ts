@@ -14,6 +14,7 @@ export interface Weapon {
   dice: number;
   accuracy: number;
   damage: number;
+  handsRequired: 1 | 2;
   isNoisy: boolean;
   canOpenDoors: boolean;
   category?: WeaponCategory;

@@ -11,8 +11,11 @@ import type { Survivor } from '../../core/models/entity.models';
 export class TradeComponent {
   readonly survivor = input.required<Survivor>();
   readonly partner = input.required<Survivor>();
+  readonly tradePartners = input.required<Survivor[]>();
   readonly closed = output<void>();
+  readonly partnerSelected = output<string>();
   readonly confirmed = output<{
+    partnerId: string;
     survivorSlots: (Weapon | null)[];
     partnerSlots: (Weapon | null)[];
   }>();
@@ -26,6 +29,12 @@ export class TradeComponent {
       this.partnerSlots.set([...this.partner().equipped, ...this.partner().backpack]);
       this.selectedSlot.set(null);
     });
+  }
+
+  protected selectPartner(event: Event): void {
+    if (event.target instanceof HTMLSelectElement) {
+      this.partnerSelected.emit(event.target.value);
+    }
   }
 
   protected selectSlot(slotIndex: number): void {

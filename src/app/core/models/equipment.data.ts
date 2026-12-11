@@ -17,89 +17,117 @@ const createWeapon = (
   damage,
   isNoisy: false,
   canOpenDoors: false,
+  handsRequired: options.handsRequired ?? 1,
   ...options,
 });
 
 export const PAN = createWeapon('pan', 'Sartén', [0, 0], 1, 4, 1, {
   category: 'MELEE',
+  handsRequired: 1,
   dualWieldable: true,
 });
 export const PISTOL = createWeapon('pistol', 'Pistola', [1, 2], 1, 4, 1, {
   category: 'RANGED',
   isNoisy: true,
+  handsRequired: 1,
   dualWieldable: true,
   ammoType: 'BULLETS',
 });
 export const CROWBAR = createWeapon('crowbar', 'Palanca', [0, 0], 1, 3, 1, {
   category: 'MELEE',
+  handsRequired: 1,
   canOpenDoors: true,
 });
 export const AXE = createWeapon('axe', 'Hacha', [0, 0], 1, 4, 2, {
   category: 'MELEE',
+  handsRequired: 1,
 });
 export const FIRE_AXE = createWeapon('fire-axe', 'Hacha de Bombero', [0, 0], 1, 4, 2, {
   category: 'MELEE',
+  handsRequired: 2,
+  dualWieldable: false,
   canOpenDoors: true,
 });
 export const BASEBALL_BAT = createWeapon('baseball-bat', 'Bate de Béisbol', [0, 0], 2, 4, 1, {
   category: 'MELEE',
+  handsRequired: 1,
   dualWieldable: true,
 });
 export const MACHETE = createWeapon('machete', 'Machete', [0, 0], 1, 3, 1, {
   category: 'MELEE',
+  handsRequired: 1,
   dualWieldable: true,
 });
 export const KATANA = createWeapon('katana', 'Katana', [0, 0], 2, 4, 1, {
   category: 'MELEE',
+  handsRequired: 1,
   dualWieldable: true,
 });
 export const KUKRI = createWeapon('kukri', 'Kukri', [0, 0], 2, 4, 1, {
   category: 'MELEE',
+  handsRequired: 1,
   dualWieldable: true,
 });
 export const CHAINSAW = createWeapon('chainsaw', 'Motosierra', [0, 0], 4, 5, 2, {
   category: 'MELEE',
+  handsRequired: 2,
   isNoisy: true,
+  dualWieldable: false,
+  canOpenDoors: true,
 });
 export const SILENCED_PISTOL = createWeapon('silenced-pistol', 'Pistola Silenciada', [1, 2], 1, 4, 1, {
   category: 'RANGED',
+  handsRequired: 1,
   dualWieldable: true,
   ammoType: 'BULLETS',
 });
 export const REVOLVER = createWeapon('revolver', 'Revólver', [1, 2], 2, 4, 1, {
   category: 'RANGED',
   isNoisy: true,
+  handsRequired: 1,
   dualWieldable: true,
   ammoType: 'BULLETS',
 });
 export const SUBMACHINE_GUN = createWeapon('submachine-gun', 'Subfusil', [1, 2], 3, 5, 1, {
   category: 'RANGED',
   isNoisy: true,
+  handsRequired: 1,
+  dualWieldable: true,
   ammoType: 'BULLETS',
 });
 export const SHOTGUN = createWeapon('shotgun', 'Escopeta', [1, 3], 2, 4, 2, {
   category: 'RANGED',
   isNoisy: true,
+  handsRequired: 2,
+  dualWieldable: false,
   ammoType: 'SHELLS',
 });
 export const SHORT_SHOTGUN = createWeapon('short-shotgun', 'Escopeta Recortada', [1, 2], 2, 4, 2, {
   category: 'RANGED',
   isNoisy: true,
+  handsRequired: 1,
+  dualWieldable: true,
   ammoType: 'SHELLS',
 });
 export const RIFLE = createWeapon('rifle', 'Rifle', [1, 3], 2, 4, 1, {
   category: 'RANGED',
   isNoisy: true,
+  handsRequired: 2,
+  dualWieldable: false,
   ammoType: 'BULLETS',
 });
 export const SNIPER_RIFLE = createWeapon('sniper-rifle', 'Rifle de Francotirador', [1, 3], 1, 3, 2, {
   category: 'RANGED',
   isNoisy: true,
+  handsRequired: 2,
+  dualWieldable: false,
   ignoreTargetPriority: true,
   ammoType: 'BULLETS',
 });
 export const CROSSBOW = createWeapon('crossbow', 'Ballesta', [1, 2], 1, 3, 2, {
   category: 'RANGED',
+  handsRequired: 2,
+  dualWieldable: false,
 });
 
 export const MOLOTOV = createWeapon('molotov', 'Cóctel Molotov', [0, 1], 0, 6, 0, {
@@ -157,7 +185,7 @@ export const ULTRARED_SHOTGUN = createWeapon(
   3,
   4,
   2,
-  { category: 'RANGED', isNoisy: true, ammoType: 'SHELLS' },
+  { category: 'RANGED', handsRequired: 2, dualWieldable: false, isNoisy: true, ammoType: 'SHELLS' },
 );
 export const ULTRARED_RIFLE = createWeapon(
   'ultrared_sniper',
@@ -166,7 +194,7 @@ export const ULTRARED_RIFLE = createWeapon(
   1,
   2,
   2,
-  { category: 'RANGED', isNoisy: true, ignoreTargetPriority: true, ammoType: 'BULLETS' },
+  { category: 'RANGED', handsRequired: 2, dualWieldable: false, isNoisy: true, ignoreTargetPriority: true, ammoType: 'BULLETS' },
 );
 export const ULTRARED_MELEE = createWeapon(
   'ultrared_melee',
@@ -175,7 +203,7 @@ export const ULTRARED_MELEE = createWeapon(
   5,
   4,
   2,
-  { category: 'MELEE', isNoisy: true },
+  { category: 'MELEE', handsRequired: 2, dualWieldable: false, isNoisy: true },
 );
 
 export const SPECIAL_REWARD_WEAPONS: readonly Weapon[] = [
@@ -194,12 +222,16 @@ export const PIMP_WEAPONS: readonly Weapon[] = [
   createWeapon('pimp_golden_ak47', 'AK-47 Dorado', [1, 3], 4, 4, 1, {
     category: 'RANGED',
     isNoisy: true,
+    handsRequired: 2,
+    dualWieldable: false,
     isPimpWeapon: true,
     ammoType: 'BULLETS',
   }),
   createWeapon('pimp_pas_gun', 'Pistola de Pa', [1, 3], 2, 3, 2, {
     category: 'RANGED',
     isNoisy: true,
+    handsRequired: 2,
+    dualWieldable: false,
     isPimpWeapon: true,
     ignoreTargetPriority: true,
     ammoType: 'BULLETS',
@@ -207,12 +239,15 @@ export const PIMP_WEAPONS: readonly Weapon[] = [
   createWeapon('pimp_mas_shotgun', 'Escopeta de Ma', [1, 2], 3, 4, 2, {
     category: 'RANGED',
     isNoisy: true,
+    handsRequired: 2,
+    dualWieldable: false,
     isPimpWeapon: true,
     ammoType: 'SHELLS',
   }),
   createWeapon('pimp_evil_twins', 'Gemelas Malvadas', [1, 2], 2, 4, 1, {
     category: 'RANGED',
     isNoisy: true,
+    handsRequired: 1,
     isPimpWeapon: true,
     dualWieldable: true,
     ammoType: 'BULLETS',
@@ -220,22 +255,27 @@ export const PIMP_WEAPONS: readonly Weapon[] = [
   createWeapon('pimp_nicos_special', 'Especial de Nico', [1, 3], 2, 3, 2, {
     category: 'RANGED',
     isNoisy: true,
+    handsRequired: 1,
     isPimpWeapon: true,
     ammoType: 'BULLETS',
   }),
   createWeapon('pimp_zantetsuken', 'Zantetsuken', [0, 0], 3, 3, 2, {
     category: 'MELEE',
+    handsRequired: 1,
     isPimpWeapon: true,
     dualWieldable: true,
   }),
   createWeapon('pimp_nailbat', 'Bate con Clavos', [0, 0], 3, 4, 2, {
     category: 'MELEE',
+    handsRequired: 1,
     isPimpWeapon: true,
     dualWieldable: true,
   }),
   createWeapon('pimp_concrete_saw', 'Sierra de Hormigón', [0, 0], 4, 4, 2, {
     category: 'MELEE',
     isNoisy: true,
+    handsRequired: 2,
+    dualWieldable: false,
     isPimpWeapon: true,
   }),
 ];

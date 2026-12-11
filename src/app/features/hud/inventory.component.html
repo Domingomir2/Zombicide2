@@ -34,6 +34,7 @@
           Selecciona dos espacios para intercambiar. Puedes descartar un objeto antes de confirmar.
         }
       </p>
+      <p class="inventory-help">Las armas 2M ocupan ambas manos; el objeto de la otra mano pasa a la mochila si hay espacio.</p>
 
       <div class="inventory-groups">
         <section>
@@ -43,12 +44,18 @@
               <button
                 type="button"
                 class="inventory-slot"
-                [attr.title]="weaponTooltip(weapon)"
+                [attr.title]="isBlockedHandSlot($index) ? 'Ocupada por un arma a 2 manos' : weaponTooltip(weapon)"
                 [class.selected]="selectedSlot() === $index"
+                [disabled]="isBlockedHandSlot($index)"
                 (click)="selectSlot($index)"
               >
-                <span>MANO {{ $index + 1 }}</span>
-                <strong>{{ weapon?.name ?? 'Vacía' }}</strong>
+                @if ($index === 1 && isSecondHandOccupied()) {
+                  <span>MANO 2</span>
+                  <strong>Ocupada (Arma a 2 manos) <span class="hands-badge">2M</span></strong>
+                } @else {
+                  <span>MANO {{ $index + 1 }}</span>
+                  <strong>{{ weapon?.name ?? 'Vacía' }} @if (weapon) { <span class="hands-badge">{{ handsBadge(weapon) }}</span> }</strong>
+                }
               </button>
             }
           </div>
@@ -66,7 +73,7 @@
                 (click)="selectSlot($index + 2)"
               >
                 <span>ESPACIO {{ $index + 1 }}</span>
-                <strong>{{ weapon?.name ?? 'Vacío' }}</strong>
+                <strong>{{ weapon?.name ?? 'Vacío' }} @if (weapon) { <span class="hands-badge">{{ handsBadge(weapon) }}</span> }</strong>
               </button>
             }
           </div>
@@ -86,7 +93,7 @@
                   (click)="selectPendingChoice(choice)"
                 >
                   <span>CARTA ENCONTRADA {{ $index + 1 }}</span>
-                  <strong>{{ choice.name }}</strong>
+                  <strong>{{ choice.name }} <span class="hands-badge">{{ handsBadge(choice) }}</span></strong>
                 </button>
               }
             </div>
@@ -100,7 +107,7 @@
             (click)="selectSlot(5)"
           >
             <span>FUERA DEL INVENTARIO</span>
-            <strong>{{ draft()[5]?.name ?? 'Hueco libre' }}</strong>
+            <strong>{{ draft()[5]?.name ?? 'Hueco libre' }} @if (draft()[5]; as weapon) { <span class="hands-badge">{{ handsBadge(weapon) }}</span> }</strong>
           </button>
         </section>
       }

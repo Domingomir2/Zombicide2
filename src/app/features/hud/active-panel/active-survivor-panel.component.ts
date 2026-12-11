@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, output, signal } from '@angular/core';
 import type { Weapon } from '../../../core/models/card.models';
+import { weaponHandsRequired } from '../../../core/models/weapon-inventory.utils';
 import type { ActiveTrapChallenge } from '../../../core/models/board.models';
 import type { DangerLevel } from '../../../core/models/game.models';
 import type { Survivor } from '../../../core/models/entity.models';
@@ -59,8 +60,19 @@ export class ActiveSurvivorPanelComponent {
   }
 
   protected weaponTooltip(weapon: Weapon): string {
-    const stats = `${weapon.name} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
+    const stats = `${weapon.name} · Manos: ${this.weaponHandsLabel(weapon)} · Rango: ${weapon.range[0]}-${weapon.range[1]} · Dados: ${weapon.dice} · Precisión: ${weapon.accuracy}+ · Daño: ${weapon.damage} · Ruido: ${weapon.isNoisy ? 'sí' : 'no'} · Abre puertas: ${weapon.canOpenDoors ? 'sí' : 'no'}`;
     return weapon.specialRule ? `${stats} · ${weapon.specialRule}` : stats;
+  }
+
+  protected weaponHandsLabel(weapon: Weapon): string {
+    return `${weaponHandsRequired(weapon)}M`;
+  }
+
+  protected isSecondHandOccupied(): boolean {
+    const equipped = this.state.activeSurvivor().equipped;
+    return equipped[1] === null && equipped.some(
+      (weapon) => weaponHandsRequired(weapon) === 2,
+    );
   }
 
   protected selectWeapon(weapon: Weapon): void {
@@ -71,6 +83,20 @@ export class ActiveSurvivorPanelComponent {
     const survivor = this.state.activeSurvivor();
     const weapon = this.getSelectedAttackWeapon(survivor);
     return weapon !== null && this.state.availableFreeAttackBonus(survivor, weapon) !== null;
+  }
+
+  protected dualWieldingWeapon(): Weapon | null {
+    const survivor = this.state.activeSurvivor();
+    const weapon = survivor.equipped.find((item): item is Weapon => item !== null);
+    return weapon && this.combat.isDualWielding(survivor, weapon) ? weapon : null;
+  }
+
+  protected attackDiceLabel(): string {
+    const survivor = this.state.activeSurvivor();
+    const weapon = this.getSelectedAttackWeapon(survivor);
+    if (!weapon) return '';
+    const diceCount = this.combat.attackDiceCount(survivor, weapon);
+    return ` · ${diceCount} dado${diceCount === 1 ? '' : 's'}`;
   }
 
   protected searchIsFree(): boolean {

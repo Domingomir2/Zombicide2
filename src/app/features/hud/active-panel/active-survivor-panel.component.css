@@ -28,6 +28,8 @@
 .weapon-slot { min-height:48px;display:grid;grid-template-columns:38px 1fr;align-items:center;gap:8px;margin-bottom:6px;border:1px solid var(--line);padding:5px;background:#1a1e1b; }
 .weapon-icon { width:32px;height:32px;display:grid;place-items:center;border:1px solid #7a8478;color:var(--acid);font-family:'Barlow Condensed',sans-serif;font-weight:800; }
 .weapon-icon.empty { color:var(--muted); }
+.weapon-icon.occupied { border-color:#a98c3f;color:#f0d275; }
+.hands-badge { display:inline-block;padding:2px 4px;border:1px solid #75815c;color:var(--acid);font-size:8px;line-height:1;vertical-align:middle; }
 .weapon-slot strong { display:block;font-family:'Barlow Condensed',sans-serif;font-size:14px;text-transform:uppercase; }
 .weapon-slot small { color:var(--muted);font-size:8px; }
 .backpack-slots { display:grid;grid-template-columns:repeat(3,1fr);gap:6px; }
@@ -35,6 +37,7 @@
 .backpack-slots span.filled { border-style:solid;color:var(--ink);background:#232820;overflow:hidden;padding:4px;text-align:center; }
 .action-console { padding:14px 0;border-bottom:1px solid var(--line); }
 .action-console h4 { margin:0 0 8px;color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.16em; }
+.dual-wielding-badge { margin:0 0 8px;padding:7px;border:1px solid #c9a82e;background:#292613;color:#f5dc72;font-size:9px; }
 .weapon-action,.action-button { width:100%;min-height:34px;margin-bottom:5px;border:1px solid var(--line);background:#1a1e1b;color:var(--ink);font-size:9px;text-transform:uppercase;cursor:pointer; }
 .weapon-action.selected { border-color:var(--acid);color:var(--acid); }
 .action-button.attack { border-color:#a75548;color:#ffb09f; }

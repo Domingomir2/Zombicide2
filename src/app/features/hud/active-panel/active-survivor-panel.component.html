@@ -36,10 +36,13 @@
   <div class="equipment">
     <h4>Equipo equipado</h4>
     @for (weapon of state.activeSurvivor().equipped; track $index) {
-      <div class="weapon-slot" [attr.title]="weapon ? weaponTooltip(weapon) : null">
+      <div class="weapon-slot" [attr.title]="weapon ? weaponTooltip(weapon) : $index === 1 && isSecondHandOccupied() ? 'Ocupada por un arma a 2 manos' : null">
         @if (weapon) {
           <span class="weapon-icon">{{ weapon.isNoisy ? 'P' : weapon.canOpenDoors ? 'W' : 'S' }}</span>
-          <div><strong>{{ weapon.name }}</strong><small>{{ weapon.range[0] }}–{{ weapon.range[1] }} casillas · {{ weapon.damage }} daño</small></div>
+          <div><strong>{{ weapon.name }} <span class="hands-badge">{{ weaponHandsLabel(weapon) }}</span></strong><small>{{ weapon.range[0] }}–{{ weapon.range[1] }} casillas · {{ weapon.damage }} daño</small></div>
+        } @else if ($index === 1 && isSecondHandOccupied()) {
+          <span class="weapon-icon occupied">2M</span>
+          <div><strong>Ocupada (Arma a 2 manos)</strong></div>
         } @else { <span class="weapon-icon empty">—</span><div><strong>Mano libre</strong></div> }
       </div>
     }
@@ -56,10 +59,13 @@
 
   <div class="action-console">
     <h4>Acciones de combate</h4>
+    @if (dualWieldingWeapon(); as weapon) {
+      <p class="dual-wielding-badge" role="status">⚡ Par Conjuntado (×2 dados) · {{ weapon.name }}</p>
+    }
     @for (weapon of state.activeSurvivor().equipped; track $index) {
       @if (weapon) {
         <button type="button" class="weapon-action" [class.selected]="selectedWeapon()?.id === weapon.id" [disabled]="!state.canControlActiveSurvivor()" (click)="selectWeapon(weapon)">
-          {{ weapon.name }} · {{ weapon.dice }} dado{{ weapon.dice === 1 ? '' : 's' }}
+          {{ weapon.name }} · <span class="hands-badge">{{ weaponHandsLabel(weapon) }}</span> · {{ weapon.dice }} dado{{ weapon.dice === 1 ? '' : 's' }}
         </button>
       }
     }
@@ -70,7 +76,7 @@
       @if (state.isSurvivorInVehicle(state.activeSurvivorId())) {
         <p class="targeting-prompt">Los ocupantes no pueden atacar desde el coche.</p>
       }
-      <button class="action-button attack" type="button" [disabled]="!state.canControlActiveSurvivor() || state.isSurvivorInVehicle(state.activeSurvivorId())" (click)="attack()">Atacar{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
+      <button class="action-button attack" type="button" [disabled]="!state.canControlActiveSurvivor() || state.isSurvivorInVehicle(state.activeSurvivorId())" (click)="attack()">Atacar{{ attackDiceLabel() }}{{ attackIsFree() ? ' (Gratis)' : '' }}</button>
     }
     @if (state.activeLogicalZoneVehicles().length === 0) {
       <button class="action-button search" type="button" [disabled]="!state.canSearchActiveSurvivor()" (click)="state.search()">Buscar{{ searchIsFree() ? ' (Gratis)' : '' }}</button>
@@ -176,8 +182,8 @@
     }
     <button class="action-button" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="makeNoise()">Hacer ruido</button>
     <button class="action-button inventory" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING'" (click)="inventoryRequested.emit()">Inventario</button>
-    @if (state.nearbySurvivor(); as partner) {
-      <button class="action-button trade" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null" (click)="tradeRequested.emit()">Intercambiar con {{ partner.name }}</button>
+    @if (state.tradePartners().length > 0) {
+      <button class="action-button trade" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().actionsLeft < 1 || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null" (click)="tradeRequested.emit()">Intercambiar Objetos</button>
     }
     <button class="action-button undo" type="button" [disabled]="!state.canUndoLastAction() || state.phase() !== 'PLAYERS'" [attr.title]="state.nextUndoAction() ? 'Deshacer: ' + state.nextUndoAction() : 'No hay acciones para deshacer'" (click)="state.undoLastAction()">Deshacer</button>
     <button class="action-button end-turn" type="button" [disabled]="!state.canControlActiveSurvivor() || state.activeSurvivor().hasEndedTurn === true || state.phase() !== 'PLAYERS' || state.status() !== 'PLAYING' || state.survivorNeedingLevelUp() !== null || state.pendingFoundItem() !== null || state.isFreeInventoryReorg() || state.targetingMode() !== null || state.pendingDamage() !== null" (click)="endTurn()">Fin del Turno</button>

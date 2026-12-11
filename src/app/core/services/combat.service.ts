@@ -4,10 +4,16 @@ import { ZOMBIE_CATALOG } from '../models/entity.models';
 import type { Survivor, Zombie } from '../models/entity.models';
 import type { Zone } from '../models/board.models';
 import type { TargetingMode, ZombieType } from '../models/game.models';
+import { weaponHandsRequired } from '../models/weapon-inventory.utils';
 import { BoardService } from './board.service';
 import { GameStateService } from './game-state.service';
 
 const RANGED_TARGET_PRIORITY: ZombieType[] = ['WALKER', 'FATTY', 'ABOMINATION', 'RUNNER'];
+const baseWeaponId = (id: string): string =>
+  id.replace(
+    /(?:[-_:](?:instance|copy|duplicate)[-_:]?[\w-]+|[-_:][\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|[-_:]\d+|[#@~][\w-]+)$/i,
+    '',
+  );
 
 @Injectable({ providedIn: 'root' })
 export class CombatService {
@@ -21,6 +27,44 @@ export class CombatService {
       ? this.getValidTargetZones(targeting.weapon, survivor)
       : [];
   });
+
+  isDualWielding(survivor: Survivor, weapon: Weapon): boolean {
+    const [first, second] = survivor.equipped;
+    if (
+      !first ||
+      !second ||
+      weaponHandsRequired(weapon) !== 1 ||
+      weaponHandsRequired(first) !== 1 ||
+      weaponHandsRequired(second) !== 1 ||
+      weapon.isConsumable === true ||
+      first.isConsumable === true ||
+      second.isConsumable === true ||
+      weapon.category === 'UTILITY' ||
+      first.category === 'UTILITY' ||
+      second.category === 'UTILITY' ||
+      weapon.dualWieldable !== true ||
+      first.dualWieldable !== true ||
+      second.dualWieldable !== true
+    ) {
+      return false;
+    }
+
+    const matchesWeapon = (candidate: Weapon): boolean =>
+      candidate.name === weapon.name ||
+      baseWeaponId(candidate.id) === baseWeaponId(weapon.id);
+    return matchesWeapon(first) && matchesWeapon(second);
+  }
+
+  attackDiceCount(survivor: Survivor, weapon: Weapon): number {
+    const baseDice = weapon.dice * (this.isDualWielding(survivor, weapon) ? 2 : 1);
+    const isRanged = weapon.range[1] >= 1;
+    const bonusDice = survivor.unlockedSkills.filter(
+      (skill) =>
+        skill.id === 'PLUS_ONE_DICE' &&
+        (skill.weaponRange !== 'RANGED' || isRanged),
+    ).length;
+    return baseDice + bonusDice;
+  }
 
   /** Uses BoardService's logical-zone range and line-of-sight rules for attack targets. */
   getValidTargetZones(weapon: Weapon, survivor: Survivor): Zone[] {
@@ -111,14 +155,8 @@ export class CombatService {
       return null;
     }
 
-    const bonusDice = survivor.unlockedSkills.filter(
-      (skill) =>
-        skill.id === 'PLUS_ONE_DICE' &&
-        (skill.weaponRange !== 'RANGED' || isRanged),
-    ).length;
-    const isDualWielding = mode.weapon.dualWieldable === true &&
-      survivor.equipped.filter((weapon) => weapon?.id === mode.weapon.id).length > 1;
-    const diceCount = mode.weapon.dice * (isDualWielding ? 2 : 1) + bonusDice;
+    const isDualWielding = this.isDualWielding(survivor, mode.weapon);
+    const diceCount = this.attackDiceCount(survivor, mode.weapon);
     const effectiveAccuracy = Math.max(
       2,
       mode.weapon.accuracy - Number(skills.includes('PLUS_ONE_TO_HIT')),
@@ -161,13 +199,15 @@ export class CombatService {
     let targetId: string | null = null;
     let damageDealt = 0;
 
-    if (
-      !this.state.spendAction(
-        survivor.id,
-        `atacar con ${mode.weapon.name}`,
-        freeAttackBonus,
-      )
-    ) return null;
+    const actionDescription = isDualWielding
+      ? `atacar con Par Conjuntado de ${mode.weapon.name} (${diceCount} dados)`
+      : `atacar con ${mode.weapon.name}`;
+    if (!this.state.spendAction(survivor.id, actionDescription, freeAttackBonus)) return null;
+    if (isDualWielding) {
+      this.state.addCombatLog(
+        `${survivor.name} ataca con Par Conjuntado de ${mode.weapon.name} (${diceCount} dados).`,
+      );
+    }
 
     if (isRanged) {
       const rangedResult = this.resolveRangedHits(

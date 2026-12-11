@@ -8,6 +8,17 @@
       <button type="button" class="trade-close" aria-label="Cerrar" (click)="closed.emit()">×</button>
     </header>
 
+    @if (tradePartners().length > 1) {
+      <label class="trade-partner-selector">
+        <span>Compañero en la zona</span>
+        <select [value]="partner().id" (change)="selectPartner($event)">
+          @for (candidate of tradePartners(); track candidate.id) {
+            <option [value]="candidate.id">{{ candidate.name }} · {{ candidate.hp }} PV</option>
+          }
+        </select>
+      </label>
+    }
+
     <p class="trade-help">Selecciona dos espacios, incluso entre supervivientes, para intercambiar su contenido. Confirma para aplicar todos los cambios.</p>
 
     <div class="trade-participants">
@@ -52,7 +63,7 @@
       <button
         type="button"
         class="confirm-trade"
-        (click)="confirmed.emit({ survivorSlots: survivorSlots(), partnerSlots: partnerSlots() })"
+        (click)="confirmed.emit({ partnerId: partner().id, survivorSlots: survivorSlots(), partnerSlots: partnerSlots() })"
       >Confirmar intercambio · gastar 1 acción</button>
     </footer>
   </section>
