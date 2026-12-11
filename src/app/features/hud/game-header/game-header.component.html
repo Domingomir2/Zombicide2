@@ -45,7 +45,18 @@
       <b>{{ state.bossStunnedTurns() }} fases</b>
     </div>
   }
-  <button type="button" class="mission-button" (click)="missionRequested.emit()">Misión</button>
+  <button type="button" class="mission-button" (click)="missionRequested.emit()">
+    <span>📖 Misión</span>
+    @if (objectiveProgress(); as progress) {
+      @if (isExitReady()) {
+        <span class="mission-progress-badge exit-ready" role="status" aria-live="polite">✅ EXIT</span>
+      } @else {
+        <span class="mission-progress-badge" role="status" aria-live="polite">
+          🎯 {{ progress.completedObjectives }}/{{ progress.totalObjectives }}
+        </span>
+      }
+    }
+  </button>
   @if (isWaitingForPlayer()) {
     <div class="turn-wait-banner" role="status" aria-live="polite">
       @if (supabaseSync.playerForSurvivor(state.activeSurvivorId()); as controller) {

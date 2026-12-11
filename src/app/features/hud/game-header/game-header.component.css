@@ -28,7 +28,9 @@
 .cloud-copy { min-width:0; display:flex; flex-direction:column; }
 .presence-warning { color:var(--danger)!important; font-size:7px!important; letter-spacing:0!important; }
 .lobby-return { height:30px; padding:0 8px; border:1px solid var(--acid); background:transparent; color:var(--acid); font-size:8px; text-transform:uppercase; cursor:pointer; }
-.mission-button { min-height:36px; padding:0 12px; border:1px solid var(--acid); background:transparent; color:var(--acid); font:700 10px 'IBM Plex Mono',monospace; text-transform:uppercase; cursor:pointer; }
+.mission-button { min-height:36px; display:inline-flex; align-items:center; gap:8px; padding:0 12px; border:1px solid var(--acid); background:transparent; color:var(--acid); font:700 10px 'IBM Plex Mono',monospace; text-transform:uppercase; cursor:pointer; }
+.mission-progress-badge { padding:3px 6px; border:1px solid #718044; background:#20271b; color:#d5ef63; font:700 9px 'IBM Plex Mono',monospace; white-space:nowrap; }
+.mission-progress-badge.exit-ready { border-color:#4bc987; background:#143323; color:#88f5ad; box-shadow:0 0 8px #22c55e44; }
 .turn-wait-banner,.turn-notice { position:absolute; top:calc(100% + 1px); left:0; right:0; z-index:30; padding:9px 14px; border-bottom:1px solid var(--line); background:rgba(23,27,24,.98); text-align:center; font-size:10px; text-transform:uppercase; }
 .turn-wait-banner { color:var(--muted); }
 .turn-wait-banner strong,.takeover-error { color:var(--danger); }
