@@ -31,6 +31,10 @@
 .mission-button { min-height:36px; display:inline-flex; align-items:center; gap:8px; padding:0 12px; border:1px solid var(--acid); background:transparent; color:var(--acid); font:700 10px 'IBM Plex Mono',monospace; text-transform:uppercase; cursor:pointer; }
 .mission-progress-badge { padding:3px 6px; border:1px solid #718044; background:#20271b; color:#d5ef63; font:700 9px 'IBM Plex Mono',monospace; white-space:nowrap; }
 .mission-progress-badge.exit-ready { border-color:#4bc987; background:#143323; color:#88f5ad; box-shadow:0 0 8px #22c55e44; }
+.mission-countdown-pill { padding:3px 6px; border:1px solid #b17a40; background:#2b2117; color:#ffd29b; font:700 9px 'IBM Plex Mono',monospace; white-space:nowrap; }
+.mission-countdown-pill.countdown-urgent { border-color:#c94c4c; background:#331918; color:#ffaaa2; animation:countdown-pulse 1.8s ease-in-out infinite; }
+@keyframes countdown-pulse { 50% { box-shadow:0 0 7px #ff4d4d66; transform:scale(1.02); } }
+@media (prefers-reduced-motion: reduce) { .mission-countdown-pill.countdown-urgent { animation:none; } }
 .turn-wait-banner,.turn-notice { position:absolute; top:calc(100% + 1px); left:0; right:0; z-index:30; padding:9px 14px; border-bottom:1px solid var(--line); background:rgba(23,27,24,.98); text-align:center; font-size:10px; text-transform:uppercase; }
 .turn-wait-banner { color:var(--muted); }
 .turn-wait-banner strong,.takeover-error { color:var(--danger); }
