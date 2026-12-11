@@ -434,12 +434,23 @@ export class MissionService {
     };
   }
 
-  async saveCustomMission(mission: MissionDefinition): Promise<MissionDefinition> {
-    if (mission.isPredefined) {
-      throw new Error('Las misiones oficiales no se pueden editar; clónala primero.');
-    }
-    const normalized = this.normalizeMission(mission);
+  async saveMission(mission: MissionDefinition): Promise<MissionDefinition> {
     const identity = await this.sync.initializeAuth();
+    if (mission.isPredefined === true) {
+      if (!identity.userId || !this.sync.isSuperAdmin()) {
+        throw new Error('Solo un superusuario puede editar misiones oficiales.');
+      }
+
+      const normalized = this.normalizeMission(mission);
+      const savedRow = await this.sync.upsertOfficialMission(
+        this.toOfficialMissionPayload(normalized),
+      );
+      const savedMission = this.fromRow(savedRow);
+      this.upsertMissionCatalog(savedMission);
+      return savedMission;
+    }
+
+    const normalized = this.normalizeMission(mission);
 
     if (identity.userId) {
       if (!identity.email) throw new Error('La cuenta no tiene un email verificado para guardar misiones.');
@@ -490,7 +501,7 @@ export class MissionService {
       { length: clone.survivorCount },
       () => clone.startingZoneId ?? '',
     );
-    return this.saveCustomMission(clone);
+    return this.saveMission(clone);
   }
 
   async deleteCustomMission(missionId: string): Promise<void> {
@@ -569,7 +580,7 @@ export class MissionService {
       startingZoneId,
       initialSurvivorPositions: mission.initialSurvivorPositions?.slice(0, mission.survivorCount) ?? [],
       missionKey: mission.missionKey || `custom-${crypto.randomUUID()}`,
-      isPredefined: false,
+      isPredefined: mission.isPredefined,
     };
   }
 
@@ -1159,10 +1170,21 @@ export class MissionService {
     return {
       user_id: userId,
       owner_email: email,
+      is_predefined: mission.isPredefined,
+      ...this.toOfficialMissionPayload(mission),
+    };
+  }
+
+  private toOfficialMissionPayload(
+    mission: MissionDefinition,
+  ): Pick<
+    UserMissionWrite,
+    'mission_key' | 'name' | 'description' | 'survivor_count' | 'grid_size' | 'mission_data'
+  > {
+    return {
       mission_key: mission.missionKey,
       name: mission.name,
       description: mission.description,
-      is_predefined: mission.isPredefined,
       survivor_count: mission.survivorCount,
       grid_size: mission.gridSize,
       mission_data: {

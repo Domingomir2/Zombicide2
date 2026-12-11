@@ -73,6 +73,7 @@ export class SupabaseSyncService {
   private readonly matchHistoryState = signal<MatchHistoryRecord[]>([]);
   private readonly gameIdState = signal<string | null>(null);
   private readonly playerIdState = signal<string | null>(null);
+  private superAdminUserId: string | null = null;
   private readonly localVersionState = signal(0);
   private readonly playersState = signal<PlayerAssignment[]>([]);
   private readonly onlinePlayerIdsState = signal<ReadonlySet<string>>(new Set());
@@ -86,6 +87,7 @@ export class SupabaseSyncService {
   private locallyClosingGameId: string | null = null;
   readonly roomCode = this.roomCodeState.asReadonly();
   readonly playerId = this.playerIdState.asReadonly();
+  readonly isSuperAdmin = signal(false);
   readonly localVersion = this.localVersionState.asReadonly();
   readonly version = this.localVersion;
   readonly players = this.playersState.asReadonly();
@@ -168,7 +170,11 @@ export class SupabaseSyncService {
       }
     });
 
-    void this.restoreSignedSession();
+    void this.restoreSignedSession().catch((error: unknown) => {
+      this.statusMessage.set(
+        error instanceof Error ? error.message : 'No se pudo restaurar la sesión.',
+      );
+    });
   }
 
   readonly auth = {
@@ -181,7 +187,10 @@ export class SupabaseSyncService {
       if (error) throw error;
     },
     signOut: async () => {
-      await this.supabase.auth.signOut();
+      const { error } = await this.supabase.auth.signOut();
+      if (error) throw error;
+      this.playerIdState.set(null);
+      this.resetSuperAdminRole();
     },
   };
 
@@ -194,6 +203,17 @@ export class SupabaseSyncService {
     const user = data.session?.user ?? null;
     const userId = user?.id ?? null;
     this.playerIdState.set(userId);
+    if (!userId) {
+      this.resetSuperAdminRole();
+    } else if (this.superAdminUserId !== userId) {
+      this.resetSuperAdminRole();
+      const { data: isSuperAdmin, error } = await this.supabase.rpc('is_super_admin');
+      if (error) {
+        throw new Error(this.rpcError(error, 'No se pudo comprobar el permiso de superusuario.'));
+      }
+      this.superAdminUserId = userId;
+      this.isSuperAdmin.set(isSuperAdmin === true);
+    }
     return { userId, email: user?.email ?? null };
   }
 
@@ -206,6 +226,38 @@ export class SupabaseSyncService {
       .order('name', { ascending: true });
     if (error) throw new Error(this.rpcError(error, 'No se pudieron cargar las misiones.'));
     return (data ?? []) as UserMissionRow[];
+  }
+
+  async upsertOfficialMission(
+    mission: Pick<
+      UserMissionWrite,
+      'mission_key' | 'name' | 'description' | 'survivor_count' | 'grid_size' | 'mission_data'
+    >,
+  ): Promise<UserMissionRow> {
+    await this.requireAuth();
+    if (!this.isSuperAdmin()) {
+      throw new Error('Solo un superusuario puede editar misiones oficiales.');
+    }
+
+    const { error } = await this.supabase.rpc('admin_upsert_official_mission', {
+      p_mission_key: mission.mission_key,
+      p_name: mission.name,
+      p_description: mission.description,
+      p_survivor_count: mission.survivor_count,
+      p_grid_size: mission.grid_size,
+      p_mission_data: mission.mission_data,
+    });
+    if (error) {
+      throw new Error(this.rpcError(error, 'No se pudo guardar la misión oficial.'));
+    }
+
+    const savedMission = (await this.loadUserMissions()).find(
+      (row) => row.mission_key === mission.mission_key && row.is_predefined,
+    );
+    if (!savedMission) {
+      throw new Error('La misión oficial se guardó, pero no se pudo volver a cargar.');
+    }
+    return savedMission;
   }
 
   async seedUserMissions(missions: UserMissionWrite[]): Promise<void> {
@@ -725,6 +777,11 @@ export class SupabaseSyncService {
 
   private async restoreSignedSession(): Promise<void> {
     await this.initializeAuth();
+  }
+
+  private resetSuperAdminRole(): void {
+    this.superAdminUserId = null;
+    this.isSuperAdmin.set(false);
   }
 
   private async requireAuth(): Promise<void> {

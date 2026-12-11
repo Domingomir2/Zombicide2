@@ -40,6 +40,12 @@ import { MissionEditorJsonControlsComponent } from './mission-editor-json-contro
 import { MissionBriefingModalComponent } from '../hud/mission-briefing-modal/mission-briefing-modal.component';
 
 type EditorTool = ZoneType | VehicleType | 'SPAWN' | 'CHEST' | 'OBJECTIVE' | 'SWITCH' | 'START' | 'GROUP' | 'UNGROUP';
+type EditorDraggableKind = 'OBJECTIVE' | 'SPAWN' | 'CHEST' | 'NOTE' | 'SWITCH' | 'VEHICLE' | 'SURVIVOR';
+type EditorDraggableItem = {
+  kind: EditorDraggableKind;
+  sourceZoneId: string;
+  payloadId?: string;
+};
 type ObjectiveColorMode = TacticalColor | 'RANDOM';
 type SwitchColorMode = Exclude<TacticalColor, 'RED'> | 'NONE';
 type Edge = MissionEditorEdge;
@@ -188,6 +194,9 @@ export class MissionEditorComponent implements OnInit {
   protected readonly draft = signal<MissionDraft | null>(null);
   protected readonly activeTool = signal<EditorTool>('STREET');
   protected readonly activeSurvivor = signal(0);
+  protected readonly draggedEditorItem = signal<EditorDraggableItem | null>(null);
+  protected readonly dragOverEditorZoneId = signal<string | null>(null);
+  protected readonly selectedEditorZoneId = signal<string | null>(null);
   protected readonly selectedGroupZoneIds = signal<string[]>([]);
   protected readonly busy = signal(false);
   protected readonly backgroundBusy = signal(false);
@@ -316,6 +325,219 @@ export class MissionEditorComponent implements OnInit {
       zones: this.generator.hydrateMapMarkers(draft.zones),
     });
     this.selectedSpawnZoneId.set(this.spawnZones()[0]?.id ?? '');
+  }
+
+  protected startEditorItemDrag(
+    event: DragEvent,
+    kind: EditorDraggableKind,
+    sourceZoneId: string,
+    payloadId?: string,
+  ): void {
+    const item = { kind, sourceZoneId, ...(payloadId ? { payloadId } : {}) };
+    this.draggedEditorItem.set(item);
+    this.dragOverEditorZoneId.set(null);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', JSON.stringify(item));
+    }
+  }
+
+  protected editorDragEnded(): void {
+    this.draggedEditorItem.set(null);
+    this.dragOverEditorZoneId.set(null);
+  }
+
+  protected editorDragOver(event: DragEvent, zone: Zone): void {
+    if (!this.draggedEditorItem()) return;
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = this.canDropEditorItem(zone) ? 'move' : 'none';
+    }
+    this.dragOverEditorZoneId.set(zone.id);
+  }
+
+  protected editorDragLeave(zoneId: string): void {
+    if (this.dragOverEditorZoneId() === zoneId) this.dragOverEditorZoneId.set(null);
+  }
+
+  protected canDropEditorItem(zone: Zone): boolean {
+    const draft = this.draft();
+    const item = this.draggedEditorItem();
+    const source = draft?.zones.find((candidate) => candidate.id === item?.sourceZoneId);
+    if (!draft || !item || !source || zone.id === source.id || zone.type === 'VOID') return false;
+    if (item.kind === 'VEHICLE' && zone.type !== 'STREET') return false;
+    return this.editorItemExistsAtSource(draft, item, source);
+  }
+
+  protected dropEditorItem(event: DragEvent, target: Zone): void {
+    event.preventDefault();
+    const draft = this.draft();
+    const item = this.draggedEditorItem();
+    const source = draft?.zones.find((zone) => zone.id === item?.sourceZoneId);
+    const destination = draft?.zones.find((zone) => zone.id === target.id);
+    if (
+      !draft ||
+      !item ||
+      !source ||
+      !destination ||
+      !this.canDropEditorItem(destination)
+    ) {
+      this.editorDragEnded();
+      return;
+    }
+
+    const changes = this.moveEditorItem(draft, item, source, destination);
+    this.updateDraft(changes);
+    this.selectedEditorZoneId.set(destination.id);
+    if (item.kind === 'OBJECTIVE') this.selectedObjectiveZoneId.set(destination.id);
+    if (item.kind === 'SPAWN') this.selectedSpawnZoneId.set(destination.id);
+    this.error.set('');
+    this.validationMessage();
+    this.editorDragEnded();
+  }
+
+  protected notePayloadId(zone: Zone): string | undefined {
+    return this.draft()?.notes.find((note) =>
+      note.noteNumber === zone.noteNumber && note.targetZoneId === zone.id,
+    )?.id ?? this.draft()?.notes.find((note) => note.noteNumber === zone.noteNumber)?.id;
+  }
+
+  private editorItemExistsAtSource(
+    draft: MissionDraft,
+    item: EditorDraggableItem,
+    source: Zone,
+  ): boolean {
+    switch (item.kind) {
+      case 'OBJECTIVE': return source.hasObjective;
+      case 'SPAWN': return source.isSpawnZone;
+      case 'CHEST': return source.hasSearchChest === true;
+      case 'NOTE': return source.noteNumber !== undefined;
+      case 'SWITCH': return source.switchColor !== undefined;
+      case 'VEHICLE': return draft.initialVehicles?.some((vehicle) =>
+        vehicle.id === item.payloadId && vehicle.zoneId === source.id,
+      ) ?? false;
+      case 'SURVIVOR': {
+        const index = Number(item.payloadId);
+        return Number.isInteger(index) && draft.initialSurvivorPositions[index] === source.id;
+      }
+    }
+  }
+
+  private moveEditorItem(
+    draft: MissionDraft,
+    item: EditorDraggableItem,
+    source: Zone,
+    destination: Zone,
+  ): Partial<MissionDraft> {
+    const zones = draft.zones.map((zone) => {
+      if (item.kind === 'OBJECTIVE' && (zone.id === source.id || zone.id === destination.id)) {
+        const from = zone.id === source.id ? destination : source;
+        const hasObjective = zone.id === source.id ? destination.hasObjective : true;
+        return {
+          ...zone,
+          hasObjective,
+          objectiveConfig: hasObjective && from.objectiveConfig
+            ? structuredClone(from.objectiveConfig)
+            : undefined,
+          objectiveColor: hasObjective ? from.objectiveColor : undefined,
+          randomizeObjectiveColor: hasObjective ? from.randomizeObjectiveColor : false,
+        };
+      }
+      if (item.kind === 'SPAWN' && (zone.id === source.id || zone.id === destination.id)) {
+        const other = zone.id === source.id ? destination : source;
+        const hasSpawn = zone.id === source.id
+          ? destination.isSpawnZone
+          : source.isSpawnZone;
+        return {
+          ...zone,
+          isSpawnZone: hasSpawn,
+          spawnOrder: hasSpawn ? other.spawnOrder : undefined,
+          spawnColor: hasSpawn ? other.spawnColor : undefined,
+        };
+      }
+      if (item.kind === 'CHEST' && (zone.id === source.id || zone.id === destination.id)) {
+        const other = zone.id === source.id ? destination : source;
+        const hasChest = zone.id === source.id
+          ? destination.hasSearchChest === true
+          : source.hasSearchChest === true;
+        return {
+          ...zone,
+          hasSearchChest: hasChest,
+          isChestSearched: hasChest ? other.isChestSearched : undefined,
+        };
+      }
+      if (item.kind === 'SWITCH' && (zone.id === source.id || zone.id === destination.id)) {
+        const other = zone.id === source.id ? destination : source;
+        const hasSwitch = zone.id === source.id
+          ? destination.switchColor !== undefined
+          : source.switchColor !== undefined;
+        return {
+          ...zone,
+          switchColor: hasSwitch ? other.switchColor : undefined,
+          switchActivated: hasSwitch ? other.switchActivated : undefined,
+        };
+      }
+      if (item.kind === 'NOTE' && (zone.id === source.id || zone.id === destination.id)) {
+        const other = zone.id === source.id ? destination : source;
+        return { ...zone, noteNumber: other.noteNumber };
+      }
+      return zone;
+    });
+
+    if (item.kind === 'OBJECTIVE') {
+      return { zones };
+    }
+    if (item.kind === 'SPAWN' || item.kind === 'CHEST' || item.kind === 'SWITCH') {
+      return { zones };
+    }
+    if (item.kind === 'NOTE') {
+      const sourceNote = draft.notes.find((note) => note.id === item.payloadId) ??
+        draft.notes.find((note) => note.noteNumber === source.noteNumber);
+      const destinationNote = draft.notes.find((note) =>
+        note.noteNumber === destination.noteNumber && note.id !== sourceNote?.id,
+      );
+      return {
+        zones,
+        notes: draft.notes.map((note) => {
+          if (note.id === sourceNote?.id) return { ...note, targetZoneId: destination.id };
+          if (note.id === destinationNote?.id) return { ...note, targetZoneId: source.id };
+          return note;
+        }),
+      };
+    }
+    if (item.kind === 'VEHICLE') {
+      const vehicles = draft.initialVehicles ?? [];
+      const movedVehicle = vehicles.find((vehicle) => vehicle.id === item.payloadId);
+      const swappedVehicle = vehicles.find((vehicle) => vehicle.zoneId === destination.id);
+      return {
+        initialVehicles: vehicles.map((vehicle) =>
+          vehicle.id === movedVehicle?.id
+            ? { ...vehicle, zoneId: destination.id }
+            : vehicle.id === swappedVehicle?.id
+              ? { ...vehicle, zoneId: source.id }
+              : vehicle,
+        ),
+      };
+    }
+
+    const survivorIndex = Number(item.payloadId);
+    const positions = [...draft.initialSurvivorPositions];
+    const swappedIndex = positions.findIndex((zoneId, index) =>
+      index !== survivorIndex && zoneId === destination.id,
+    );
+    positions[survivorIndex] = destination.id;
+    if (swappedIndex >= 0) positions[swappedIndex] = source.id;
+    return {
+      startingZoneId: positions[0] ?? draft.startingZoneId,
+      initialSurvivorPositions: positions,
+      initialSurvivors: draft.initialSurvivors.map((survivor, index) =>
+        index === survivorIndex
+          ? { ...survivor, zoneId: destination.id }
+          : index === swappedIndex
+            ? { ...survivor, zoneId: source.id }
+            : survivor,
+      ),
+    };
   }
 
   protected updateGridOverlayOpacity(event: Event): void {
@@ -1444,7 +1666,7 @@ export class MissionEditorComponent implements OnInit {
     this.busy.set(true);
     this.error.set('');
     try {
-      this.saved.emit(await this.missions.saveCustomMission(draft));
+      this.saved.emit(await this.missions.saveMission(draft));
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'No se pudo guardar la misión.');
     } finally {

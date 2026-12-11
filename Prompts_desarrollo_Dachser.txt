@@ -1,3 +1,6 @@
+insert into public.app_admins (user_id, email)
+select id, email from auth.users where email = 'tu-correo@ejemplo.com';
+
 ┌─────────────────────────────┐
 │ Frontend Enterprise Architect │
 └─────────────┬───────────────┘

@@ -621,6 +621,50 @@ Estructura recomendada dentro de `src/app/`:
 
   grant select, insert, update, delete on table public.user_missions to authenticated;
   ```
+* **Rol de Superusuario (`app_admins`) y Edición de Misiones Oficiales:**
+  * Para permitir que un usuario administrador concreto pueda editar las misiones oficiales (`is_predefined = true`) y propagar esos cambios a todos los usuarios, se crea la tabla `public.app_admins` (gestionada desde el SQL Editor de Supabase) y la función auxiliar `public.is_super_admin()`:
+  ```sql
+  create table public.app_admins (
+    user_id uuid primary key references auth.users(id) on delete cascade,
+    email text not null unique,
+    granted_at timestamptz not null default now()
+  );
+
+  alter table public.app_admins enable row level security;
+
+  -- Cada usuario autenticado solo puede consultar si él mismo es superusuario
+  create policy app_admins_select_self on public.app_admins
+    for select to authenticated
+    using (user_id = auth.uid());
+
+  grant select on table public.app_admins to authenticated;
+
+  -- Función segura para comprobar en políticas RLS y RPC si auth.uid() es superusuario
+  create or replace function public.is_super_admin()
+  returns boolean
+  language sql stable security definer set search_path = public as \[select exists ( select 1 from public.app_admins where user_id = auth.uid() );\];
+
+  revoke all on function public.is_super_admin() from public;
+  grant execute on function public.is_super_admin() to authenticated;
+
+  -- RPC para que el superusuario guarde una misión oficial y la actualice en todos los usuarios
+  create or replace function public.admin_upsert_official_mission(
+    p_mission_key text,
+    p_name text,
+    p_description text,
+    p_survivor_count int,
+    p_grid_size int,
+    p_mission_data jsonb
+  ) returns void
+  language plpgsql security definer set search_path = public as \[ declare v_admin_email text; begin if not public.is_super_admin() then raise exception 'forbidden_super_admin_only'; end if;      select email into v_admin_email from public.app_admins where user_id = auth.uid();      -- 1. Actualiza la copia oficial en todos los usuarios que ya la tengan update public.user_missions set name = p_name, description = p_description, survivor_count = p_survivor_count, grid_size = p_grid_size, mission_data = p_mission_data, updated_at = now() where mission_key = p_mission_key and is_predefined = true;      -- 2. Asegura que el propio superusuario la tenga creada/actualizada insert into public.user_missions ( user_id, owner_email, mission_key, name, description, is_predefined, survivor_count, grid_size, mission_data, updated_at ) values ( auth.uid(), coalesce(v_admin_email, 'admin@deadsector'), p_mission_key, p_name, p_description, true, p_survivor_count, p_grid_size, p_mission_data, now() ) on conflict (user_id, mission_key) do update set name = excluded.name, description = excluded.description, survivor_count = excluded.survivor_count, grid_size = excluded.grid_size, mission_data = excluded.mission_data, updated_at = now(); end; \];
+
+  revoke all on function public.admin_upsert_official_mission(text, text, text, int, int, jsonb) from public;
+  grant execute on function public.admin_upsert_official_mission(text, text, text, int, int, jsonb) to authenticated;
+
+  -- Ejemplo para otorgar permisos de superusuario desde el SQL Editor de Supabase:
+  -- insert into public.app_admins (user_id, email)
+  -- select id, email from auth.users where email = 'tu-correo@ejemplo.com';
+  ```
 
   3. **SQL de la RPC de borrado seguro (añadir en Supabase):**
      ```sql
@@ -1266,6 +1310,9 @@ export interface SupabaseGameRow {
            * Mostrar un botón **"Eliminar Misión"** (en color rojo/destructivo) en la barra superior del editor **únicamente cuando se esté editando una misión personalizada ya guardada** (`!mission.isPredefined && Boolean(mission.id)`).
            * Al pulsarlo, mostrar un diálogo de confirmación (*"¿Seguro que quieres eliminar esta misión? Esta acción no se puede deshacer"*).
            * Al confirmar, invocar `MissionService.deleteCustomMission(mission.id)` (que ejecuta `DELETE` en Supabase `user_missions` protegido por RLS `is_predefined = false`, o la elimina de `localStorage`), actualizar la lista reactiva de misiones disponibles y cerrar el editor volviendo al Lobby.
+        6. **Drag & Drop Visual de Elementos en el Tablero (`MissionEditorComponent`):**
+           * Permitir arrastrar y soltar (*HTML5 Drag & Drop*) los elementos colocados en el mapa (**Objetivos** con su `objectiveConfig`, **Zonas de Aparición** conservando su `spawnOrder` y `spawnColor`, **Cofres / Cajas de Arma Macarra**, **Notas de Escenario** actualizando `note.targetZoneId`, **Interruptores**, **Vehículos** y **Puntos de Inicio de Supervivientes**) desde una casilla hacia cualquier otra casilla jugable (`type !== 'VOID'`).
+           * **Validación y Actualización Automática:** Al soltar sobre una casilla destino válida, transferir el elemento (o intercambiar si ya existe otro del mismo tipo), bloquear el soltado sobre zonas `VOID` o incompatibles (ej. vehículos fuera de `STREET`), actualizar las referencias de zona en `notes` / `initialSurvivors` / `initialVehicles` y re-ejecutar la validación BFS.
       * **Imagen de Fondo del Tablero en el Editor y Partida (`boardBackgroundImage`):**
           * Añadir en `MissionEditorComponent` un selector de archivo local (**"Subir Fondo de Mapa"**) y botón **"Quitar Fondo"**, junto con un control deslizante de opacidad de superposición de cuadrícula (`gridOverlayOpacity`) para alinear fácilmente las casillas, muros y puertas sobre la imagen cargada (ej. una loseta 3×3).
           * Comprimir la imagen en cliente con `<canvas>` antes de guardarla en `MissionDefinition.boardBackgroundImage` para que pueda guardarse en `user_missions`, exportarse/importarse en JSON y sincronizarse en `games.state` para todos los navegadores conectados.
@@ -1289,10 +1336,17 @@ export interface SupabaseGameRow {
         * Al interactuar con un objetivo, sumar su `xpReward` configurable, entregar su `rewardWeaponId` al inventario del superviviente (con reorganización gratuita si está lleno), desbloquear `unlockedColors.BLUE` / `GREEN` si correspondía, mostrar en el `combatLog` el objeto encontrado y evaluar `MissionVictoryRules` para declarar `VICTORY`.
   14. **Modal de Detalle / Briefing de Misión (`MissionBriefingModalComponent`):**
       * **Componente Reutilizable (`features/hud/mission-briefing-modal/`):** Crear un componente standalone (< 200 líneas) que reciba la información de la misión actual (`name`, `description`, `story`, `survivorCount`, lista de objetivos del mapa con sus nombres narrativos/recompensas y `victoryRules`) y el progreso actual si está en partida (objetivos recogidos vs. pendientes).
-      * **Contenido del Modal:** Muestra el título de la misión, el trasfondo/historia narrativa (`story` o `description`), el número de supervivientes desplegados (`survivorCount`), el listado detallado de **Objetivos a cumplir** (indicando cuáles son obligatorios y si hay objetivos Azul/Verde ocultos) y las **Condiciones de Victoria** (ej. *"Recoger todos los objetivos obligatorios"* y *"Alcanzar la zona de Salida (EXIT) con todos los supervivientes"*).
+      * **Contenido y Checklist Dinámico de Progreso del Modal (`MissionBriefingModalComponent`):**
+        * Muestra el título de la misión, el trasfondo/historia narrativa (`story` o `description`), el número de supervivientes desplegados (`survivorCount`) y una **barra/contador resumen de progreso** (ej. `2 / 4 objetivos completados`).
+        * **Checklist Interactivo en Tiempo Real:** Renderiza una lista con casillas de verificación (`☑` completado en verde / `☐` pendiente) vinculada al estado reactivo de la partida (`zones`, `notes`, `isExitUnlocked`, `survivors`):
+          1. **Cada objetivo del escenario:** Muestra su nombre narrativo (`objectiveConfig.label`), recompensa XP/objeto y se marca automáticamente como completado (`☑` y texto tachado sutil) en cuanto `zone.hasObjective === false` (o si es una estación fija `isFixedStation`, cuando `activeStations[zone.id] === true`). *(Si el sorteo Azul/Verde está activo, mantiene oculto el color de los objetivos aún pendientes).*
+          2. **Notas / Eventos obligatorios:** Si la misión tiene notas de evento (ej. `NOTE #1`), muestra su estado en el checklist (`☑ Nota #1 leída` vs. `☐ Pendiente`).
+          3. **Interruptores y Salida (`EXIT`):** Si `activateAllSwitches` o `requireAllSurvivorsAtExit` están activos, añade al checklist el estado de los interruptores (`☑ Interruptores activados`), el estado de la salida (`☑ Salida desbloqueada` / `🔒 Salida bloqueada`) y el reagrupamiento final en `EXIT` (`☑ Supervivientes vivos en Zona de Salida`).
+
       * **Accesible desde Lobby y Partida:**
         1. En `LobbyComponent`: Añadir el botón **"📖 Ver Detalle de Misión"** junto al desplegable de selección de misión (y dentro de la sala de espera antes de empezar).
-        2. En `GameHeaderComponent` / HUD: Añadir el botón **"📖 Misión"** en la barra superior para consultar los objetivos e historia en cualquier momento de la partida.
+        2. En `GameHeaderComponent` / HUD: Añadir el botón **"📖 Misión"** en la barra superior acompañado de un **badge/indicador compacto en tiempo real (`🎯 X/Y` o `✅ Listo`)** calculado con `computed` sobre los objetivos obligatorios completados frente al total de la misión (ej. `🎯 2/4` mientras queden objetivos pendientes, o `✅ EXIT` cuando todos los objetivos estén cumplidos y la salida abierta), permitiendo ver el avance al instante sin necesidad de abrir el modal.
+
   15. **Generador de Historia de Misión con IA Gratuita (`MissionStoryAiService` & `MissionEditorComponent`):**
       * **Construcción Narrativa del Prompt (`buildStoryPrompt` — Sin spoilers técnicos del mapa):** Antes de llamar a la IA, extraer **únicamente los elementos narrativos** de la misión (omitiendo por completo detalles técnicos de tablero como coordenadas, cantidad de puertas, interruptores, cofres o zonas de aparición para no arruinar la exploración):
         1. **Título (`name`)** y **Descripción corta (`description`)** de la misión.
@@ -1391,6 +1445,11 @@ export interface SupabaseGameRow {
         18. **La Cárcel de Alta Seguridad (`9×9`, 5 supervivientes):** Módulos de celdas agrupados, puertas de seguridad Azul y Verde controladas por interruptores remotos, trampa de celda cerrada (`ALLY_ACTIONS_RESCUE`), **Nota #1** que cierra todas las puertas (`CLOSE_ALL_DOORS`) e invoca al *Game Master*.
         19. **El Metro Colapsado (`9×9`, 4 supervivientes):** Túneles subterráneos irregulares con muros de derrumbe (`VOID`), andenes agrupados, visibilidad reducida por puertas cerradas, 3 cajas de explosivos y salida a la superficie.
         20. **Apocalipsis en Dead Sector (`9×9`, 6 supervivientes):** Escenario definitivo de 9×9 que combina 2 vehículos (`POLICE_CAR` + `PIMP_MOBILE`), 4 spawns numerados (`#1–#4`), sorteo de objetivos Azul/Verde, Cajas de Arma Macarra, 5 objetivos narrativos y extracción total del escuadrón.
+  22. **Rol de Superusuario (`isSuperAdmin`) y Edición de Misiones Oficiales:**
+      * **Detección al Iniciar Sesión (`SupabaseSyncService` / `MissionService`):** Al autenticar al usuario, consultar `public.is_super_admin()` (o `select user_id from public.app_admins where user_id = auth.uid()`) y exponer un Signal `isSuperAdmin = signal(false)`.
+      * **Permisos en Lobby y Editor (`LobbyComponent` & `MissionEditorComponent`):**
+        * Si `isSuperAdmin()` es `true`, mostrar un badge **`👑 SUPERUSUARIO`** en el Lobby y habilitar el botón **"✏️ Editar Oficial"** directamente en cada misión de la pestaña **Oficiales** (manteniendo también **"Clonar"**).
+        * Al guardar una misión oficial (`mission.isPredefined === true`) siendo superusuario, invocar la RPC `admin_upsert_official_mission(...)` para actualizar la misión oficial en Supabase para todos los usuarios.
 
 
 ---

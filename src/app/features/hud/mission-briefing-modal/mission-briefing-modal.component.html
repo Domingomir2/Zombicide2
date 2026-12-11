@@ -29,32 +29,39 @@
         </section>
 
         <section class="briefing-section">
-          <h3>Objetivos para cumplir la misión</h3>
+          <div class="checklist-header">
+            <h3>Objetivos para cumplir la misión</h3>
+            @if (!preview() && checklist().length > 0) {
+              <strong class="progress-counter">
+                Progreso: {{ completedProgressCount() }} / {{ checklist().length }} completados
+              </strong>
+            }
+          </div>
           @if (randomColorsHidden()) {
             <p class="secret-note">El sorteo de objetivos Azul y Verde está activo; los colores se revelan al recoger cada ficha.</p>
           }
-          @if (objectives().length > 0) {
+          @if (checklist().length > 0) {
             <ul class="objective-list">
-              @for (objective of objectives(); track $index) {
-                <li [class.collected]="objective.collected">
-                  <span class="objective-icon" aria-hidden="true">{{ objective.icon }}</span>
+              @for (item of checklist(); track item.id) {
+                <li [class.completed]="item.completed" [class.optional]="item.isOptional">
+                  <span
+                    class="progress-check"
+                    [class.complete]="item.completed"
+                    role="img"
+                    [attr.aria-label]="item.completed ? 'Completado' : 'Pendiente'"
+                  >{{ item.completed ? '☑' : '☐' }}</span>
+                  @if (item.icon) {
+                    <span class="objective-icon" aria-hidden="true">{{ item.icon }}</span>
+                  }
                   <div class="objective-copy">
-                    <strong>{{ objective.label }}</strong>
-                    <span>
-                      {{ objective.required ? 'Obligatorio' : 'Opcional' }}
-                      · {{ objective.collected ? 'Recogido' : 'Pendiente' }}
-                      @if (!objective.colorHidden) { · {{ colorLabel(objective.color) }} }
-                    </span>
-                    <small>
-                      {{ objective.xpReward }} XP
-                      @if (objective.reward) { · Recompensa: {{ objective.reward }} }
-                    </small>
+                    <strong>{{ item.label }}</strong>
+                    <span>{{ item.detail }}</span>
                   </div>
                 </li>
               }
             </ul>
           } @else {
-            <p class="empty-objectives">Esta misión no tiene objetivos colocados.</p>
+            <p class="empty-objectives">Esta misión no tiene objetivos ni requisitos adicionales.</p>
           }
         </section>
 

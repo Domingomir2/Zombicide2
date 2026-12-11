@@ -82,7 +82,9 @@ export class LobbyComponent implements OnInit {
       if (!meta) return null;
       return {
         ...meta,
-        zones: this.state.zones(),
+        zones: this.state.mission()?.zones ?? this.state.zones(),
+        notes: this.state.mission()?.notes ?? this.state.notes(),
+        exitStartsLocked: this.state.mission()?.exitStartsLocked,
         activeSurvivorCount: this.claimedSurvivorCount(),
         activeSurvivorLabel: 'Asignados ahora',
       };
@@ -98,6 +100,8 @@ export class LobbyComponent implements OnInit {
         survivorCount: mission.survivorCount ?? 2,
         victoryRules: mission.victoryRules,
         zones: mission.zones ?? [],
+        notes: mission.notes ?? [],
+        exitStartsLocked: mission.exitStartsLocked,
       };
     }
     const mission = this.selectedMission();
@@ -158,6 +162,12 @@ export class LobbyComponent implements OnInit {
     this.showMissionEditor.set(true);
   }
 
+  protected editOfficialMission(mission: MissionDefinition): void {
+    if (!this.sync.isSuperAdmin() || !mission.isPredefined) return;
+    this.editingMission.set(mission);
+    this.showMissionEditor.set(true);
+  }
+
   protected async cloneMission(mission: MissionDefinition): Promise<void> {
     this.busy.set(true);
     this.errorMessage.set('');
@@ -195,7 +205,7 @@ export class LobbyComponent implements OnInit {
       mission,
     ]);
     this.selectedMissionId.set(mission.id);
-    this.missionCatalogTab.set('CUSTOM');
+    this.missionCatalogTab.set(mission.isPredefined ? 'OFFICIAL' : 'CUSTOM');
     this.showMissionEditor.set(false);
     this.editingMission.set(null);
   }

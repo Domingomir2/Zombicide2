@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, effect, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, output, signal } from '@angular/core';
 import { SupabaseSyncService } from '../../../core/services/supabase-sync.service';
 import { GameStateService } from '../../../core/services/game-state.service';
 import type { DangerLevel } from '../../../core/models/game.models';
@@ -18,6 +18,32 @@ export class GameHeaderComponent {
   readonly takingOver = signal(false);
   readonly lobbyRequested = output<void>();
   readonly missionRequested = output<void>();
+  protected readonly objectiveProgress = computed(() => {
+    const mission = this.state.mission();
+    if (!mission) return null;
+    const initialZones = mission.zones ?? this.state.zones();
+    const requiredObjectives = initialZones.filter((zone) =>
+      (zone.hasObjective || zone.objectiveConfig !== undefined) &&
+      zone.objectiveConfig?.countsTowardVictory !== false,
+    );
+    const currentZones = new Map(this.state.zones().map((zone) => [zone.id, zone]));
+    const activeStations = this.state.activeStations();
+    const completedObjectives = requiredObjectives.filter((zone) =>
+      zone.objectiveConfig?.isFixedStation === true
+        ? activeStations[zone.id] === true
+        : currentZones.get(zone.id)?.hasObjective === false,
+    ).length;
+    return {
+      totalObjectives: requiredObjectives.length,
+      completedObjectives,
+    };
+  });
+  protected readonly isExitReady = computed(() => {
+    const progress = this.objectiveProgress();
+    return progress !== null &&
+      progress.completedObjectives === progress.totalObjectives &&
+      this.state.isExitUnlocked();
+  });
   private lastActiveSurvivorId = this.state.activeSurvivorId();
 
   constructor() {

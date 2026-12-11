@@ -1,6 +1,12 @@
 <section class="editor-shell" aria-labelledby="editor-title">
   <header class="editor-heading">
-    <div><span>Cartografía operativa</span><h2 id="editor-title">Editor de Misiones</h2></div>
+    <div>
+      <span>Cartografía operativa</span>
+      <h2 id="editor-title">Editor de Misiones</h2>
+      @if (mission()?.isPredefined) {
+        <span>Edición de misión oficial</span>
+      }
+    </div>
     <div class="editor-heading-actions">
       @if (canDeleteMission()) {
         <button type="button" class="delete-button" [disabled]="busy()" (click)="deleteMission()">
@@ -528,7 +534,11 @@
             <button type="button" class="map-cell" [class.building]="zone.type === 'BUILDING'"
                 [class.void]="zone.type === 'VOID'"
                 [class.room-group]="isInRoomGroup(zone)"
-                [class.group-selected]="isGroupSelection(zone.id)"
+                [class.group-selected]="isGroupSelection(zone.id) || selectedEditorZoneId() === zone.id"
+                [class.drag-over-valid]="dragOverEditorZoneId() === zone.id && canDropEditorItem(zone)"
+                [class.drag-over-invalid]="dragOverEditorZoneId() === zone.id && !canDropEditorItem(zone)"
+                [style.outline]="dragOverEditorZoneId() === zone.id ? '2px solid ' + (canDropEditorItem(zone) ? '#86d39a' : '#ff7654') : null"
+                [style.outlineOffset]="dragOverEditorZoneId() === zone.id ? '-3px' : null"
                 [class.group-top]="hasSameRoomOnSide(zone, 'TOP')"
                 [class.group-right]="hasSameRoomOnSide(zone, 'RIGHT')"
                 [class.group-bottom]="hasSameRoomOnSide(zone, 'BOTTOM')"
@@ -538,22 +548,45 @@
                 [class.wall-bottom]="isVoidOnSide(zone, 'BOTTOM')"
                 [class.wall-left]="isVoidOnSide(zone, 'LEFT')"
               [class.exit]="zone.type === 'EXIT'" [class.start-cell]="mission.initialSurvivorPositions.includes(zone.id)"
-              [attr.aria-label]="'Casilla ' + zone.id + ', ' + (zone.type === 'STREET' ? 'calle' : zone.type === 'BUILDING' ? 'edificio' : zone.type === 'VOID' ? 'inaccesible' : 'salida')" (click)="paint(zone.id)">
+              [attr.aria-label]="'Casilla ' + zone.id + ', ' + (zone.type === 'STREET' ? 'calle' : zone.type === 'BUILDING' ? 'edificio' : zone.type === 'VOID' ? 'inaccesible' : 'salida')"
+              (click)="paint(zone.id)"
+              (dragover)="editorDragOver($event, zone)"
+              (dragleave)="editorDragLeave(zone.id)"
+              (drop)="dropEditorItem($event, zone)">
               <span class="coordinates">{{ zone.x + 1 }}.{{ zone.y + 1 }}</span>
               @if (zone.type !== 'VOID') {
                 @for (vehicle of mission.initialVehicles ?? []; track vehicle.id) {
                   @if (vehicle.zoneId === zone.id) {
-                    <app-zone-marker type="VEHICLE" [vehicleType]="vehicle.type" />
+                    <app-zone-marker draggable="true" (dragstart)="startEditorItemDrag($event, 'VEHICLE', zone.id, vehicle.id)"
+                      (dragend)="editorDragEnded()" type="VEHICLE" [vehicleType]="vehicle.type" />
                   }
                 }
-                @if (zone.isSpawnZone) { <app-zone-marker type="SPAWN" [color]="zone.spawnColor ?? 'RED'" [spawnOrder]="zone.spawnOrder" /> }
+                @if (zone.isSpawnZone) {
+                  <app-zone-marker draggable="true" (dragstart)="startEditorItemDrag($event, 'SPAWN', zone.id)"
+                    (dragend)="editorDragEnded()" type="SPAWN" [color]="zone.spawnColor ?? 'RED'" [spawnOrder]="zone.spawnOrder" />
+                }
                 @if (zone.type === 'EXIT') { <app-zone-marker type="EXIT" [locked]="mission.exitStartsLocked ?? false" /> }
-                @if (zone.hasSearchChest) { <app-zone-marker [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" /> }
-                @if (zone.hasObjective) { <app-zone-marker type="OBJECTIVE" [label]="zone.objectiveConfig?.label ?? ''" /> }
-                @if (zone.switchColor) { <app-zone-marker type="SWITCH" [color]="zone.switchColor" /> }
-                @if (zone.noteNumber !== undefined) { <app-zone-marker type="NOTE" [label]="'NOTA #' + zone.noteNumber" /> }
+                @if (zone.hasSearchChest) {
+                  <app-zone-marker draggable="true" (dragstart)="startEditorItemDrag($event, 'CHEST', zone.id)"
+                    (dragend)="editorDragEnded()" [type]="zone.isChestSearched ? 'CHEST_OPEN' : 'CHEST_CLOSED'" />
+                }
+                @if (zone.hasObjective) {
+                  <app-zone-marker draggable="true" (dragstart)="startEditorItemDrag($event, 'OBJECTIVE', zone.id)"
+                    (dragend)="editorDragEnded()" type="OBJECTIVE" [label]="zone.objectiveConfig?.label ?? ''" />
+                }
+                @if (zone.switchColor) {
+                  <app-zone-marker draggable="true" (dragstart)="startEditorItemDrag($event, 'SWITCH', zone.id)"
+                    (dragend)="editorDragEnded()" type="SWITCH" [color]="zone.switchColor" />
+                }
+                @if (zone.noteNumber !== undefined) {
+                  <app-zone-marker draggable="true" (dragstart)="startEditorItemDrag($event, 'NOTE', zone.id, notePayloadId(zone))"
+                    (dragend)="editorDragEnded()" type="NOTE" [label]="'NOTA #' + zone.noteNumber" />
+                }
                 @for (position of mission.initialSurvivorPositions; track $index) {
-                  @if (position === zone.id) { <app-zone-marker type="START" [spawnOrder]="$index + 1" /> }
+                  @if (position === zone.id) {
+                    <app-zone-marker draggable="true" (dragstart)="startEditorItemDrag($event, 'SURVIVOR', zone.id, '' + $index)"
+                      (dragend)="editorDragEnded()" type="START" [spawnOrder]="$index + 1" />
+                  }
                 }
               }
             </button>
