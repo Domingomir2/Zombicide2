@@ -1555,7 +1555,7 @@ export class GameStateService {
     return true;
   }
 
-  startMission(mission: Mission, includePlayableRoster = false): void {
+  startMission(mission: Mission): void {
     this.resetGame();
     const hydratedZones = this.missionGenerator.hydrateMapMarkers(
       mission.zones ?? this.zones(),
@@ -1712,19 +1712,7 @@ export class GameStateService {
         survivors.map((survivor) => ({ ...survivor, zoneId: startingZoneId })),
       );
     }
-    if (includePlayableRoster) {
-      this.survivors.set(
-        createStartingSurvivors(
-          this.survivorCatalog().map((survivor) => survivor.id),
-          this.survivorCatalog(),
-        ),
-      );
-      if (startingZoneId) {
-        this.survivors.update((survivors) =>
-          survivors.map((survivor) => ({ ...survivor, zoneId: startingZoneId })),
-        );
-      }
-    } else if (mission.survivorCount && mission.survivorCount !== DEFAULT_SURVIVOR_IDS.length) {
+    if (mission.survivorCount && mission.survivorCount !== DEFAULT_SURVIVOR_IDS.length) {
       this.survivors.set(
         createStartingSurvivors(
           this.survivorCatalog()
@@ -1779,14 +1767,25 @@ export class GameStateService {
 
   prepareMissionSurvivors(survivorIds: readonly string[]): boolean {
     const requiredCount = this.mission()?.survivorCount ?? DEFAULT_SURVIVOR_IDS.length;
+    const survivorsById = new Map(this.survivors().map((survivor) => [survivor.id, survivor]));
     if (
       survivorIds.length !== requiredCount ||
-      new Set(survivorIds).size !== survivorIds.length
+      new Set(survivorIds).size !== survivorIds.length ||
+      survivorIds.some((survivorId) =>
+        !survivorsById.has(survivorId) &&
+        !this.survivorCatalog().some((survivor) => survivor.id === survivorId),
+      )
     ) {
       return false;
     }
 
-    const survivorsById = new Map(this.survivors().map((survivor) => [survivor.id, survivor]));
+    const missingSurvivors = createStartingSurvivors(
+      survivorIds.filter((survivorId) => !survivorsById.has(survivorId)),
+      this.survivorCatalog(),
+    );
+    for (const survivor of missingSurvivors) {
+      survivorsById.set(survivor.id, survivor);
+    }
     const selectedSurvivors: Survivor[] = [];
     for (const survivorId of survivorIds) {
       const survivor = survivorsById.get(survivorId);
@@ -1821,8 +1820,73 @@ export class GameStateService {
     this.turnOrder.set(selectedSurvivors.map((survivor) => survivor.id));
     this.activeSurvivorId.set(selectedSurvivors[0].id);
     this.beginSurvivorTurn(selectedSurvivors[0].id);
+    this.status.set('PLAYING');
     this.markLocalMutation();
     return true;
+  }
+
+  filterSurvivorsToMissionTeam(survivorIds: readonly string[]): boolean | null {
+    const requiredCount = this.mission()?.survivorCount ?? DEFAULT_SURVIVOR_IDS.length;
+    const uniqueIds = new Set(survivorIds);
+    const currentById = new Map(this.survivors().map((survivor) => [survivor.id, survivor]));
+    if (
+      survivorIds.length !== requiredCount ||
+      uniqueIds.size !== survivorIds.length ||
+      survivorIds.some((survivorId) =>
+        !currentById.has(survivorId) &&
+        !this.survivorCatalog().some((survivor) => survivor.id === survivorId),
+      )
+    ) {
+      return null;
+    }
+
+    const missingSurvivors = createStartingSurvivors(
+      survivorIds.filter((survivorId) => !currentById.has(survivorId)),
+      this.survivorCatalog(),
+    );
+    for (const survivor of missingSurvivors) {
+      currentById.set(survivor.id, survivor);
+    }
+
+    const selectedSurvivors: Survivor[] = [];
+    for (const survivorId of survivorIds) {
+      const survivor = currentById.get(survivorId);
+      if (!survivor) return null;
+      selectedSurvivors.push(survivor);
+    }
+    const selectedIds = new Set(survivorIds);
+    const nextTurnOrder = this.turnOrder().filter(
+      (survivorId, index, order) =>
+        selectedIds.has(survivorId) && order.indexOf(survivorId) === index,
+    );
+    for (const survivorId of survivorIds) {
+      if (!nextTurnOrder.includes(survivorId)) nextTurnOrder.push(survivorId);
+    }
+    const activeSurvivorId = selectedIds.has(this.activeSurvivorId())
+      ? this.activeSurvivorId()
+      : nextTurnOrder[0];
+    const changed = this.survivors().length !== selectedSurvivors.length ||
+      this.survivors().some((survivor, index) => survivor.id !== selectedSurvivors[index].id) ||
+      this.turnOrder().some((survivorId, index) => survivorId !== nextTurnOrder[index]) ||
+      this.turnOrder().length !== nextTurnOrder.length ||
+      this.activeSurvivorId() !== activeSurvivorId;
+    if (!changed) return false;
+
+    this.survivors.set(selectedSurvivors);
+    this.turnOrder.set(nextTurnOrder);
+    this.activeSurvivorId.set(activeSurvivorId);
+    this.markLocalMutation();
+    return true;
+  }
+
+  createLobbySurvivorRoster(): Survivor[] {
+    const catalog = this.survivorCatalog();
+    const startingZoneId = this.mission()?.startingZoneId;
+    return createStartingSurvivors(catalog.map((survivor) => survivor.id), catalog)
+      .map((survivor, index) => ({
+        ...survivor,
+        zoneId: startingZoneId ?? STARTING_SURVIVOR_ZONES[index % STARTING_SURVIVOR_ZONES.length],
+      }));
   }
 
   continueSavedGame(): void {
@@ -1842,21 +1906,8 @@ export class GameStateService {
     return this.savedSurvivorProfiles().find((profile) => profile.survivorId === survivorId) ?? null;
   }
 
-  setSurvivorCatalog(
-    catalog: readonly SurvivorCatalogEntry[],
-    refreshRoster = this.status() === 'START',
-  ): void {
+  setSurvivorCatalog(catalog: readonly SurvivorCatalogEntry[]): void {
     this.survivorCatalog.set(structuredClone([...catalog]));
-    if (!refreshRoster) return;
-    this.survivors.set(
-      createStartingSurvivors(
-        this.survivorCatalog().map((survivor) => survivor.id),
-        this.survivorCatalog(),
-      ),
-    );
-    this.turnOrder.set(this.survivors().map((survivor) => survivor.id));
-    this.activeSurvivorId.set(this.turnOrder()[0] ?? 'survivor-1');
-    this.markLocalMutation();
   }
 
   replaceSavedSurvivorProfiles(profiles: unknown): void {

@@ -120,6 +120,20 @@ export interface OpenGameSummary {
   updated_at: string;
 }
 
+export interface AdminGameSummary {
+  game_id: string;
+  room_code: string;
+  mission_name: string;
+  current_phase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';
+  turn_number: number;
+  total_survivors: number;
+  claimed_survivors: number;
+  host_name: string;
+  player_names: string[];
+  created_at: string;
+  updated_at: string;
+}
+
 export interface PlayerAssignment {
   playerId: string;
   playerName: string;

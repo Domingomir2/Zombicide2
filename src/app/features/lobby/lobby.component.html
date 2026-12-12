@@ -115,6 +115,10 @@
         </div>
       }
 
+      @defer (when sync.isSuperAdmin()) {
+        <app-lobby-admin-games (joinedGame)="enteredBoard.emit()" />
+      }
+
       <label class="lobby-field">
         <span>Tu Nombre</span>
         <input
@@ -429,7 +433,7 @@
         <button
           type="button"
           class="create-room"
-          [disabled]="busy() || state.controlledSurvivorIds().length === 0 || claimedSurvivorCount() !== missionSurvivorLimit()"
+          [disabled]="!canEnterBoard()"
           (click)="enterGame()"
         >Entrar al Tablero</button>
       </div>

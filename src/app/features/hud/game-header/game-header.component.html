@@ -65,7 +65,19 @@
       >⏳ {{ state.countdownTurnRemaining() }} turnos</span>
     }
   </button>
-  @if (isWaitingForPlayer()) {
+  @if (isAdminSpectator()) {
+    <div class="admin-spectator-banner" role="status" aria-live="polite">
+      <strong>👑 Modo Espectador (Superusuario)</strong>
+      <span>Observas la partida en vivo. Vuelve al Lobby para reclamar una plaza libre.</span>
+      <button type="button" (click)="openLobbyToClaimSurvivor()">Reclamar superviviente</button>
+      <button type="button" [disabled]="leavingObserver()" (click)="leaveObserver()">
+        {{ leavingObserver() ? 'Saliendo…' : 'Salir de Observador' }}
+      </button>
+      @if (leaveObserverError()) {
+        <span class="spectator-error" role="alert">{{ leaveObserverError() }}</span>
+      }
+    </div>
+  } @else if (isWaitingForPlayer()) {
     <div class="turn-wait-banner" role="status" aria-live="polite">
       @if (supabaseSync.playerForSurvivor(state.activeSurvivorId()); as controller) {
         @if (supabaseSync.isPlayerInactive(controller.playerId)) {

@@ -8,6 +8,7 @@ import type { Weapon } from '../models/card.models';
 import type { DangerLevel } from '../models/game.models';
 import type {
   AchievementBadge,
+  AdminGameSummary,
   MatchHistoryRecord,
   MatchHistorySurvivorSummary,
   OpenGameSummary,
@@ -105,6 +106,7 @@ export class SupabaseSyncService {
   readonly statusMessage = signal('');
   readonly pollingPaused = signal(false);
   readonly openGames = signal<OpenGameSummary[]>([]);
+  readonly adminGames = signal<AdminGameSummary[]>([]);
   readonly isConfigured = computed(() =>
     environment.supabaseUrl.length > 0 &&
     environment.supabasePublishableKey.startsWith('sb_publishable_'),
@@ -539,6 +541,58 @@ export class SupabaseSyncService {
     this.openGames.set((data ?? []) as OpenGameSummary[]);
   }
 
+  async loadAllGamesAsAdmin(): Promise<void> {
+    await this.requireSuperAdmin();
+    const { data, error } = await this.supabase.rpc('admin_list_all_games');
+    if (error) {
+      throw new Error(this.rpcError(error, 'No se pudieron cargar todas las partidas.'));
+    }
+    this.adminGames.set((data ?? []) as AdminGameSummary[]);
+  }
+
+  async deleteGameAsAdmin(gameId: string): Promise<void> {
+    await this.requireSuperAdmin();
+    const { error } = await this.supabase.rpc('admin_delete_game', {
+      p_game_id: gameId,
+    });
+    if (error) {
+      throw new Error(this.rpcError(error, 'No se pudo eliminar la partida.'));
+    }
+    this.adminGames.update((games) => games.filter((game) => game.game_id !== gameId));
+  }
+
+  async joinGameAsAdmin(gameId: string, roomCode: string): Promise<void> {
+    await this.requireSuperAdmin();
+    const { error } = await this.supabase.rpc('admin_join_game', {
+      p_game_id: gameId,
+      p_player_name: 'Superusuario',
+    });
+    if (error) {
+      throw new Error(this.rpcError(error, 'No se pudo acceder a la partida.'));
+    }
+
+    await this.activateSession(roomCode, gameId);
+    const requiredSurvivors = this.gameState.mission()?.survivorCount ?? 2;
+    const assignedSurvivorIds = [
+      ...new Set(this.playersState().flatMap((player) => player.controlledSurvivorIds)),
+    ];
+    if (assignedSurvivorIds.length !== requiredSurvivors) return;
+
+    if (this.gameState.status() === 'START') {
+      if (!this.gameState.prepareMissionSurvivors(assignedSurvivorIds)) {
+        throw new Error('No se pudo preparar el equipo asignado de la partida.');
+      }
+      await this.synchronizeCurrentGameState();
+      return;
+    }
+
+    const rosterChanged = this.gameState.filterSurvivorsToMissionTeam(assignedSurvivorIds);
+    if (rosterChanged === null) {
+      throw new Error('El equipo asignado de la partida no es válido.');
+    }
+    if (rosterChanged) await this.synchronizeCurrentGameState();
+  }
+
   createGame(playerName: string): Promise<string> {
     return this.createRoom(playerName, this.gameState.serializePersistedState());
   }
@@ -707,7 +761,12 @@ export class SupabaseSyncService {
     this.locallyClosingGameId = gameId;
     try {
       await this.updateQueue;
-      if (this.gameState.status() === 'VICTORY' || this.gameState.status() === 'DEFEAT') {
+      const isAdminSpectator = this.isSuperAdmin() &&
+        this.gameState.controlledSurvivorIds().length === 0;
+      if (
+        !isAdminSpectator &&
+        (this.gameState.status() === 'VICTORY' || this.gameState.status() === 'DEFEAT')
+      ) {
         await this.persistFinishedRoster();
         await this.recordMatchHistory();
       }
