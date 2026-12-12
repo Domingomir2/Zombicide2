@@ -19,13 +19,17 @@ export class LobbySurvivorCardComponent {
   readonly busy = input(false);
   readonly savedProgress = input<SavedSurvivorProfile | null>(null);
   readonly progressApplied = input(false);
+  readonly canEdit = input(false);
 
   readonly claim = output<void>();
   readonly release = output<void>();
   readonly toggleProgress = output<boolean>();
+  readonly edit = output<void>();
 
   protected readonly role = computed(
-    () => SURVIVOR_CATALOG.find((profile) => profile.id === this.survivor().id)?.role ?? '',
+    () => this.survivor().roleTitle ??
+      SURVIVOR_CATALOG.find((profile) => profile.id === this.survivor().id)?.roleTitle ??
+      SURVIVOR_CATALOG.find((profile) => profile.id === this.survivor().id)?.role ?? '',
   );
   protected readonly skillTiers: { key: DangerLevel; label: string }[] = [
     { key: 'BLUE', label: 'Azul' },

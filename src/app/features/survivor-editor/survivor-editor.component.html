@@ -1,0 +1,116 @@
+<section class="survivor-editor" aria-labelledby="survivor-editor-title">
+  <header class="editor-heading">
+    <div><span>Administración del catálogo global</span><h2 id="survivor-editor-title">Editor de Supervivientes</h2></div>
+    <button type="button" class="editor-secondary" (click)="cancelled.emit()">Cerrar</button>
+  </header>
+
+  <div class="editor-toolbar">
+    <button type="button" class="editor-secondary" (click)="createNew()">Crear desde cero</button>
+    <label>Plantilla
+      <select [value]="templateId()" (change)="chooseTemplate($event)">
+        <option value="">Selecciona un superviviente</option>
+        @for (survivor of catalogService.catalog(); track survivor.id) {
+          <option [value]="survivor.id">{{ survivor.name }} · {{ survivor.packId }}</option>
+        }
+      </select>
+    </label>
+    <button type="button" class="editor-secondary" [disabled]="!templateId() || busy()" (click)="cloneTemplate()">📋 Clonar como plantilla</button>
+    <button type="button" class="editor-secondary" [disabled]="busy()" (click)="seedBase()">🔄 Sincronizar Catálogo Base a Nube</button>
+  </div>
+
+  <form class="editor-form" (submit)="$event.preventDefault(); save()">
+    <label>Nombre
+      <input required maxlength="60" [value]="draft().name" (input)="updateText('name', $event)" />
+    </label>
+    <label>Rol / título
+      <input maxlength="100" [value]="draft().roleTitle ?? draft().role" (input)="updateText('roleTitle', $event)" />
+    </label>
+    <label>PV máximos
+      <input type="number" min="1" max="10" required [value]="draft().maxHp" (input)="updateNumber($event)" />
+    </label>
+    <label>Arma inicial
+      <select [value]="draft().startingWeaponId ?? ''" (change)="updateWeapon($event)">
+        <option value="">Equipo predeterminado</option>
+        @for (weapon of weapons; track weapon.id) {
+          <option [value]="weapon.id">{{ weapon.name }}</option>
+        }
+      </select>
+    </label>
+    <label>Pestaña / lote
+      <input required maxlength="40" [value]="draft().packId" (input)="updateText('packId', $event)" placeholder="STANDARD, HALLOWEEN o lote propio" />
+    </label>
+    <div class="story-field">
+      <label for="survivor-story">Historia / Biografía</label>
+      <textarea id="survivor-story" rows="3" maxlength="1200" [value]="draft().story ?? ''" (input)="updateText('story', $event)"></textarea>
+      <div class="story-generation-controls">
+        <button
+          type="button"
+          class="editor-secondary"
+          [disabled]="isGeneratingStory() || busy()"
+          [attr.aria-busy]="isGeneratingStory()"
+          (click)="generateStory()"
+        >
+          {{ isGeneratingStory() ? 'Generando biografía…' : '✨ Generar Biografía con IA' }}
+        </button>
+        @if (storyGenerationSource(); as source) {
+          <p class="story-generation-notice" role="status">
+            Origen: <strong>{{ source === 'GEMINI' ? 'IA Gemini' : 'Generador Local' }}</strong>
+            <span> · {{ storyGenerationNotice() }}</span>
+          </p>
+        }
+      </div>
+    </div>
+
+    <div class="avatar-field">
+      <label>Retrato de ficha
+        <input type="file" accept="image/*" (change)="readAvatar($event)" />
+      </label>
+      <div class="portrait-preview" aria-label="Vista previa circular del retrato">
+        @if (draft().avatarImage) {
+          <img [src]="draft().avatarImage" alt="Vista previa del retrato" />
+        } @else {
+          <span>{{ draft().name.charAt(0) || '?' }}</span>
+        }
+      </div>
+    </div>
+
+    <fieldset class="skill-fieldset">
+      <legend>Rasgos pasivos</legend>
+      <div class="skill-options">
+        @for (skill of skills; track skill.id) {
+          <label class="skill-option">
+            <input type="checkbox" [checked]="isTraitSelected(skill)" (change)="toggleTrait(skill, $event)" />
+            <span><strong>{{ skill.name }}</strong><small>{{ skill.description }}</small></span>
+          </label>
+        }
+      </div>
+    </fieldset>
+
+    @for (tier of tiers; track tier.id) {
+      <fieldset class="skill-fieldset">
+        <legend>Habilidades · {{ tier.label }}</legend>
+        <div class="skill-options">
+          @for (skill of skillsForTier(tier.id); track skill.id) {
+            <label class="skill-option">
+              <input type="checkbox" [checked]="isSkillSelected(tier.id, skill)" (change)="toggleSkill(tier.id, skill, $event)" />
+              <span><strong>{{ skill.name }}</strong><small>{{ skill.description }}</small></span>
+            </label>
+          }
+        </div>
+      </fieldset>
+    }
+
+    <p class="editor-message" role="status">{{ message() }}</p>
+    <footer class="editor-actions">
+      <button
+        type="button"
+        class="editor-danger"
+        [disabled]="busy() || !canDeleteDraft()"
+        [title]="lockedSurvivorIds().has(draft().id) ? 'Libera primero este superviviente de la sala.' : ''"
+        (click)="delete()"
+      >Eliminar personalizado</button>
+      <button type="button" class="editor-secondary" [disabled]="busy()" (click)="cancelled.emit()">Cancelar</button>
+      <button type="submit" class="editor-primary" [disabled]="busy()">{{ busy() ? 'Guardando…' : 'Guardar superviviente' }}</button>
+    </footer>
+  </form>
+</section>

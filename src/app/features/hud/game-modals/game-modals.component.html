@@ -52,16 +52,18 @@
   (closed)="inventoryOpen.set(false)"
 />
 
-@if (state.survivorNeedingLevelUp(); as levelUpSurvivor) {
-  <app-survivor-skills
-    [survivor]="levelUpSurvivor"
-    [required]="true"
-    [canChooseSkills]="state.canControlSurvivor(levelUpSurvivor.id)"
-    [waitingFor]="state.playerNameForSurvivor(levelUpSurvivor.id)"
-    (skillChosen)="chooseLevelUpSkill($event)"
-  />
-} @else if (inspectedSurvivor(); as survivor) {
-  <app-survivor-skills [survivor]="survivor" (closed)="inspectedSurvivorId.set(null)" />
+@defer (when state.survivorNeedingLevelUp() !== null || inspectedSurvivor() !== null) {
+  @if (state.survivorNeedingLevelUp(); as levelUpSurvivor) {
+    <app-survivor-skills
+      [survivor]="levelUpSurvivor"
+      [required]="true"
+      [canChooseSkills]="state.canControlSurvivor(levelUpSurvivor.id)"
+      [waitingFor]="state.playerNameForSurvivor(levelUpSurvivor.id)"
+      (skillChosen)="chooseLevelUpSkill($event)"
+    />
+  } @else if (inspectedSurvivor(); as survivor) {
+    <app-survivor-skills [survivor]="survivor" (closed)="inspectedSurvivorId.set(null)" />
+  }
 }
 
 @defer (when tradeOpen()) {

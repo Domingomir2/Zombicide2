@@ -26,13 +26,18 @@
 
 .assignment-portrait {
   width: 36px;
-  height: 42px;
+  height: 36px;
   display: grid;
   place-items: center;
+  overflow: hidden;
   border: 1px solid #697164;
+  border-radius: 50%;
   color: #d5ef63;
   font: 800 20px 'Barlow Condensed', sans-serif;
 }
+
+.assignment-portrait img { width: 100%; height: 100%; object-fit: cover; }
+.edit-survivor { justify-self: end; padding: 5px 8px; border: 1px solid #59634e; background: #111512; color: #d5ef63; cursor: pointer; }
 
 .assignment-copy { min-width: 0; display: grid; gap: 4px; }
 .assignment-copy strong {
@@ -109,6 +114,28 @@
 .saved-progress-selector legend { padding: 0 5px; }
 
 .skill-tree-list { display: grid; gap: 5px; padding-top: 8px; }
+.survivor-story {
+  padding-bottom: 8px;
+  border-bottom: 1px solid #303830;
+  color: #b7c0b2;
+  font-size: 10px;
+  line-height: 1.55;
+}
+.survivor-story strong, .passive-traits > b {
+  color: #d5ef63;
+  font-size: 8px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.survivor-story p { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
+.passive-traits { display: grid; gap: 5px; padding: 2px 0 7px; }
+.passive-traits > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.passive-traits span {
+  padding: 3px 5px;
+  border: 1px solid #3b433d;
+  color: #d8ddd7;
+  font-size: 8px;
+}
 .skill-tier {
   display: grid;
   grid-template-columns: 58px minmax(0, 1fr);

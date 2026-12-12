@@ -1,6 +1,7 @@
 import type { ActiveTrapChallenge, DroppedKeyItem, Zone } from './board.models';
 import type { Weapon } from './card.models';
 import type { Skill, Survivor, Zombie } from './entity.models';
+import type { SurvivorSkillTree } from './entity.models';
 import type { SurvivorMatchStats } from './entity.models';
 import type { ActiveMissionNote, CombatLogEntry, DangerLevel, GameStatus, MissionMeta, MissionNote, MissionVictoryRules, PendingObjectiveChoice, UnlockedColors, Vehicle, ZombieType } from './game.models';
 
@@ -55,6 +56,23 @@ export interface UserMissionRow {
   created_at: string;
   updated_at: string;
 }
+
+export interface SurvivorCatalogRow {
+  id: string;
+  name: string;
+  role_title: string;
+  story: string | null;
+  max_hp: number;
+  starting_weapon_id: string | null;
+  pack_id: string;
+  passive_traits: Skill[];
+  skill_tree: SurvivorSkillTree;
+  avatar_image: string | null;
+  is_custom: boolean;
+  updated_at: string;
+}
+
+export type SurvivorCatalogWrite = Omit<SurvivorCatalogRow, 'updated_at'>;
 
 export type UserMissionWrite = Omit<
   UserMissionRow,

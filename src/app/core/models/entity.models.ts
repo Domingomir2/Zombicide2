@@ -45,7 +45,7 @@ export type SkillId =
   | 'BORN_LEADER'
   | 'LIFESAVER';
 
-export type SurvivorPackId = 'STANDARD' | 'HALLOWEEN';
+export type SurvivorPackId = 'STANDARD' | 'HALLOWEEN' | (string & {});
 
 export type FreeAttackBonus =
   | 'freeCombatUsed'
@@ -374,6 +374,10 @@ export const SURVIVOR_SKILL_TREES: Record<string, SurvivorSkillTree> = {
 export interface Survivor {
   id: string;
   name: string;
+  roleTitle?: string;
+  story?: string;
+  avatarImage?: string;
+  startingWeaponId?: string;
   hp: number;
   maxHp: number;
   xp: number;
@@ -407,9 +411,15 @@ export interface SurvivorCatalogEntry {
   id: string;
   name: string;
   role: string;
+  roleTitle?: string;
+  story?: string;
+  avatarImage?: string;
+  startingWeaponId?: string;
   maxHp: number;
   packId: SurvivorPackId;
   passiveTraits?: Skill[];
+  skillTree?: SurvivorSkillTree;
+  isCustom?: boolean;
 }
 
 export const SURVIVOR_CATALOG: readonly SurvivorCatalogEntry[] = [
@@ -431,6 +441,28 @@ export const SURVIVOR_CATALOG: readonly SurvivorCatalogEntry[] = [
   { id: 'halloween-8', name: 'La Novia', role: 'Infiltrada Resistente', maxHp: 3, packId: 'HALLOWEEN', passiveTraits: [halloweenHunter] },
   { id: 'halloween-9', name: 'La Médium', role: 'Guía del Más Allá', maxHp: 3, packId: 'HALLOWEEN', passiveTraits: [halloweenHunter] },
 ];
+
+const allTreeSkills = Object.values(SURVIVOR_SKILL_TREES).flatMap((tree) => [
+  ...tree.BLUE,
+  ...tree.YELLOW,
+  ...tree.ORANGE,
+  ...tree.RED,
+]);
+
+export const SKILL_CATALOG: readonly Skill[] = [
+  ...new Map(
+    [
+      ...allTreeSkills,
+      ...SURVIVOR_CATALOG.flatMap((survivor) => survivor.passiveTraits ?? []),
+    ].map((candidate) => [candidate.id, candidate]),
+  ).values(),
+].sort((a, b) => a.tier.localeCompare(b.tier) || a.name.localeCompare(b.name));
+
+export const SKILL_TIER_CATALOG: readonly Skill[] = [
+  ...new Map(
+    allTreeSkills.map((candidate) => [`${candidate.id}:${candidate.tier}`, candidate]),
+  ).values(),
+].sort((a, b) => a.tier.localeCompare(b.tier) || a.name.localeCompare(b.name));
 
 export interface Zombie {
   id: string;

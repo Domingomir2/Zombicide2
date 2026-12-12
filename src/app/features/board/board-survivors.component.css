@@ -75,6 +75,15 @@
   line-height: 1;
 }
 
+.survivor-portrait {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .survivor-health {
   position: absolute;
   right: -5px;

@@ -7,7 +7,13 @@
     [disabled]="busy() || unavailable() || (!assignedToMe() && !canClaim())"
     (click)="toggleAssignment()"
   >
-    <span class="assignment-portrait">{{ survivor().name.charAt(0) }}</span>
+    <span class="assignment-portrait">
+      @if (survivor().avatarImage) {
+        <img [src]="survivor().avatarImage" alt="" />
+      } @else {
+        {{ survivor().name.charAt(0) }}
+      }
+    </span>
     <span class="assignment-copy">
       <strong>{{ survivor().name }}</strong>
       <small>{{ ownerName() === 'Sin asignar' ? 'Sin asignar' : 'Controla: ' + ownerName() }}</small>
@@ -22,11 +28,29 @@
     </div>
     <div class="initial-ability">
       <span>Habilidad inicial</span>
-      <strong>{{ survivor().skillTree.BLUE[0].name }}</strong>
+      <strong>{{ survivor().skillTree.BLUE[0]?.name ?? 'Sin habilidad inicial' }}</strong>
     </div>
     <details class="skill-tree">
-      <summary>Árbol de evolución</summary>
+      <summary>Biografía y evolución</summary>
       <div class="skill-tree-list">
+        @if (survivor().story?.trim(); as story) {
+          <div class="survivor-story">
+            <strong>Historia</strong>
+            <p>{{ story }}</p>
+          </div>
+        }
+        @if (survivor().passiveTraits; as passiveTraits) {
+          @if (passiveTraits.length > 0) {
+            <div class="passive-traits">
+              <b>Rasgos pasivos</b>
+              <div>
+                @for (trait of passiveTraits; track trait.id) {
+                  <span>{{ trait.name }}</span>
+                }
+              </div>
+            </div>
+          }
+        }
         @for (tier of skillTiers; track tier.key) {
           <div class="skill-tier">
             <b>{{ tier.label }}</b>
@@ -36,6 +60,10 @@
       </div>
     </details>
   </div>
+
+  @if (canEdit()) {
+    <button type="button" class="edit-survivor" (click)="edit.emit()">✏️ Editar</button>
+  }
 
   @if (assignedToMe()) {
     @if (savedProgress(); as profile) {

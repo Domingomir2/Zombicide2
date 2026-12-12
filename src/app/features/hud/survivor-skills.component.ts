@@ -1,12 +1,13 @@
 import { Component, input, output } from '@angular/core';
 import type { SkillId, Survivor } from '../../core/models/entity.models';
+import { SurvivorProfileSummaryComponent } from './survivor-profile-summary.component';
 import { SurvivorSkillProgressionComponent } from './survivor-skill-progression.component';
 import { TIER_LABELS, type DangerTier } from './survivor-skill-tiers';
 
 @Component({
   selector: 'app-survivor-skills',
   standalone: true,
-  imports: [SurvivorSkillProgressionComponent],
+  imports: [SurvivorProfileSummaryComponent, SurvivorSkillProgressionComponent],
   templateUrl: './survivor-skills.component.html',
   styleUrl: './survivor-skills.component.css',
 })

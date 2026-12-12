@@ -1,0 +1,31 @@
+<section class="survivor-profile">
+  <header class="profile-heading">
+    @if (survivor().avatarImage) {
+      <img class="profile-portrait" [src]="survivor().avatarImage" alt="" />
+    } @else {
+      <span class="profile-portrait profile-initial" aria-hidden="true">
+        {{ survivor().name.charAt(0) }}
+      </span>
+    }
+    <div class="profile-identity">
+      <span class="profile-kicker">Expediente</span>
+      <h2 id="skills-title">{{ survivor().name }}</h2>
+      <p>{{ survivor().roleTitle || 'Sin rol asignado' }}</p>
+    </div>
+  </header>
+
+  <dl class="profile-stats">
+    <div><dt>Puntos de vida</dt><dd>{{ survivor().hp }} / {{ survivor().maxHp }} PV</dd></div>
+    <div><dt>Nivel de peligro</dt><dd>{{ dangerLabel(survivor()) }}</dd></div>
+    <div><dt>Experiencia</dt><dd>{{ survivor().xp }} XP</dd></div>
+    <div><dt>Lote</dt><dd>{{ survivor().packId || 'Sin lote' }}</dd></div>
+    <div><dt>Acciones por turno</dt><dd>{{ survivor().maxActions }}</dd></div>
+  </dl>
+
+  @if (survivor().story?.trim(); as story) {
+    <section class="profile-biography" aria-labelledby="survivor-biography-title">
+      <h3 id="survivor-biography-title">Biografía / Historia</h3>
+      <p>{{ story }}</p>
+    </section>
+  }
+</section>
