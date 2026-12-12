@@ -21,6 +21,7 @@ import {
 } from '../hud/mission-briefing-modal/mission-briefing-modal.component';
 import { SkillGlossaryModalComponent } from '../hud/skill-glossary-modal/skill-glossary-modal.component';
 import { LobbyLeaderboardComponent } from './lobby-leaderboard/lobby-leaderboard.component';
+import { LobbyAdminGamesComponent } from './lobby-admin-games/lobby-admin-games.component';
 import { LobbyOpenGamesComponent } from './lobby-open-games/lobby-open-games.component';
 import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor-card.component';
 
@@ -29,6 +30,7 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
   standalone: true,
   imports: [
     LobbyLeaderboardComponent,
+    LobbyAdminGamesComponent,
     LobbyOpenGamesComponent,
     LobbySurvivorCardComponent,
     MissionEditorComponent,
@@ -94,16 +96,19 @@ export class LobbyComponent implements OnInit {
   protected readonly claimedSurvivorIds = computed(
     () => new Set(this.sync.players().flatMap((player) => player.controlledSurvivorIds)),
   );
+  protected readonly lobbySurvivorRoster = computed(
+    () => this.state.createLobbySurvivorRoster(),
+  );
   protected readonly survivorPackTab = signal<SurvivorPackId>('STANDARD');
   protected readonly survivorPackTabs = computed(
     () => this.survivorCatalog()?.packs() ?? ['STANDARD', 'HALLOWEEN'],
   );
-  protected readonly visibleSurvivors = computed(() => this.state.survivors().filter(
+  protected readonly visibleSurvivors = computed(() => this.lobbySurvivorRoster().filter(
     (survivor) => (survivor.packId ?? 'STANDARD') === this.survivorPackTab(),
   ));
   protected readonly claimedSurvivors = computed(() => {
     const claimedIds = this.claimedSurvivorIds();
-    return this.state.survivors().filter((survivor) => claimedIds.has(survivor.id));
+    return this.lobbySurvivorRoster().filter((survivor) => claimedIds.has(survivor.id));
   });
   protected readonly claimedSurvivorCount = computed(() => this.claimedSurvivorIds().size);
   protected readonly missionBriefing = computed<MissionBriefingData | null>(() => {
@@ -226,13 +231,13 @@ export class LobbyComponent implements OnInit {
 
   protected survivorCatalogChanged(): void {
     const catalog = this.survivorCatalog()?.catalog();
-    if (catalog) this.state.setSurvivorCatalog(catalog, true);
+    if (catalog) this.state.setSurvivorCatalog(catalog);
     this.showSurvivorEditor.set(false);
     this.editingSurvivor.set(null);
   }
 
   protected survivorCountForPack(packId: string): number {
-    return this.state.survivors().filter((survivor) =>
+    return this.lobbySurvivorRoster().filter((survivor) =>
       (survivor.packId ?? 'STANDARD') === packId,
     ).length;
   }
@@ -415,7 +420,12 @@ export class LobbyComponent implements OnInit {
   }
 
   protected canClaimSurvivor(survivorId: string): boolean {
+    const isFinishedAdminSession = this.sync.isSuperAdmin() &&
+      this.sync.isInSession() &&
+      this.state.status() !== 'START' &&
+      this.state.status() !== 'PLAYING';
     return !this.isSurvivorControlledByMe(survivorId) &&
+      !isFinishedAdminSession &&
       !this.isSurvivorUnavailable(survivorId) &&
       this.claimedSurvivorCount() < this.missionSurvivorLimit();
   }
@@ -544,7 +554,8 @@ export class LobbyComponent implements OnInit {
     this.busy.set(true);
     this.survivorProgressChoices.set({});
     try {
-      this.state.startMission(this.selectedMissionForStart(), true);
+      this.state.startMission(this.selectedMissionForStart());
+      this.state.status.set('START');
       await this.sync.createRoom(name, this.state.serializePersistedState());
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -591,31 +602,60 @@ export class LobbyComponent implements OnInit {
   }
 
   protected async enterGame(): Promise<void> {
-    if (this.state.controlledSurvivorIds().length === 0) {
+    const hasLocalAssignment = this.state.controlledSurvivorIds().length > 0;
+    const canObserveAssignedTeam = this.canObserveAssignedTeam();
+    if (!hasLocalAssignment && !canObserveAssignedTeam) {
       this.errorMessage.set('Controla al menos un superviviente para entrar al tablero.');
       return;
     }
-    const survivorIds = [...this.claimedSurvivorIds()];
-    if (survivorIds.length !== this.missionSurvivorLimit()) {
-      this.errorMessage.set(
-        `Asigna ${this.missionSurvivorLimit()} supervivientes para completar el cupo de la misión.`,
-      );
-      return;
-    }
-    if (!this.state.prepareMissionSurvivors(survivorIds)) {
-      this.errorMessage.set('No se pudo preparar el equipo de supervivientes de la misión.');
-      return;
+    const isAdminRejoiningExistingGame = this.isAdminRejoiningExistingGame();
+    if (!isAdminRejoiningExistingGame) {
+      const survivorIds = [...this.claimedSurvivorIds()];
+      if (survivorIds.length !== this.missionSurvivorLimit()) {
+        this.errorMessage.set(
+          `Asigna ${this.missionSurvivorLimit()} supervivientes para completar el cupo de la misión.`,
+        );
+        return;
+      }
+      if (!this.state.prepareMissionSurvivors(survivorIds)) {
+        this.errorMessage.set('No se pudo preparar el equipo de supervivientes de la misión.');
+        return;
+      }
     }
     this.busy.set(true);
     this.errorMessage.set('');
     try {
-      await this.sync.synchronizeCurrentGameState();
+      if (!isAdminRejoiningExistingGame) {
+        await this.sync.synchronizeCurrentGameState();
+      }
       this.enteredBoard.emit();
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected canEnterBoard(): boolean {
+    const hasLocalAssignment = this.state.controlledSurvivorIds().length > 0;
+    return !this.busy() && (
+      this.canObserveAssignedTeam() ||
+      (hasLocalAssignment &&
+        (this.isAdminRejoiningExistingGame() ||
+          this.claimedSurvivorCount() === this.missionSurvivorLimit()))
+    );
+  }
+
+  private canObserveAssignedTeam(): boolean {
+    return this.sync.isSuperAdmin() &&
+      this.sync.isInSession() &&
+      this.claimedSurvivorCount() === this.missionSurvivorLimit();
+  }
+
+  private isAdminRejoiningExistingGame(): boolean {
+    return this.sync.isSuperAdmin() &&
+      this.sync.isInSession() &&
+      this.state.status() !== 'START';
   }
 
   protected async copyRoomCode(): Promise<void> {

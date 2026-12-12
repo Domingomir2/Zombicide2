@@ -701,6 +701,104 @@ Estructura recomendada dentro de `src/app/`:
   -- Ejemplo para otorgar permisos de superusuario desde el SQL Editor de Supabase:
   -- insert into public.app_admins (user_id, email)
   -- select id, email from auth.users where email = 'tu-correo@ejemplo.com';
+
+    -- RPC para que el superusuario liste TODAS las partidas (activas y finalizadas)
+  create or replace function public.admin_list_all_games()
+  returns table (
+    game_id uuid,
+    room_code text,
+    mission_name text,
+    current_phase text,
+    turn_number int,
+    total_survivors int,
+    claimed_survivors int,
+    host_name text,
+    player_names text[],
+    created_at timestamptz,
+    updated_at timestamptz
+  )
+  language plpgsql security definer set search_path = public as $$
+  begin
+    if not public.is_super_admin() then
+      raise exception 'forbidden_super_admin_only';
+    end if;
+
+    return query
+    select
+      g.id as game_id,
+      g.room_code,
+      coalesce(g.state -> 'missionMeta' ->> 'name', 'Misión Táctica') as mission_name,
+      coalesce(g.state ->> 'currentPhase', 'PLAYER_PHASE') as current_phase,
+      coalesce((g.state ->> 'turnNumber')::int, 1) as turn_number,
+      jsonb_array_length(coalesce(g.state -> 'survivors', '[]'::jsonb)) as total_survivors,
+      coalesce((
+        select sum(coalesce(array_length(gp.controlled_survivor_ids, 1), 0))::int
+        from public.game_players gp where gp.game_id = g.id
+      ), 0) as claimed_survivors,
+      coalesce((
+        select gp.player_name from public.game_players gp
+        where gp.game_id = g.id and gp.user_id = g.created_by limit 1
+      ), 'Anfitrión') as host_name,
+      coalesce((
+        select array_agg(gp.player_name order by gp.player_name)
+        from public.game_players gp where gp.game_id = g.id
+      ), '{}'::text[]) as player_names,
+      g.created_at,
+      g.updated_at
+    from public.games g
+    order by g.updated_at desc
+    limit 100;
+  end;
+  $$;
+
+  -- RPC para que el superusuario elimine cualquier partida (activa o finalizada)
+  create or replace function public.admin_delete_game(p_game_id uuid)
+  returns void
+  language plpgsql security definer set search_path = public as $$
+  begin
+    if not public.is_super_admin() then
+      raise exception 'forbidden_super_admin_only';
+    end if;
+
+    delete from public.games where id = p_game_id;
+  end;
+  $$;
+
+  revoke all on function public.admin_list_all_games() from public;
+  grant execute on function public.admin_list_all_games() to authenticated;
+
+  revoke all on function public.admin_delete_game(uuid) from public;
+  grant execute on function public.admin_delete_game(uuid) to authenticated;
+
+  -- RPC para que el superusuario entre a cualquier sala (incluso llena, como espectador/supervisor)
+  create or replace function public.admin_join_game(
+    p_game_id uuid,
+    p_player_name text
+  ) returns void
+  language plpgsql security definer set search_path = public as $$
+  begin
+    if not public.is_super_admin() then
+      raise exception 'forbidden_super_admin_only';
+    end if;
+
+    if not exists (select 1 from public.games where id = p_game_id) then
+      raise exception 'game_not_found';
+    end if;
+
+    insert into public.game_players (
+      game_id, user_id, player_name, controlled_survivor_ids, last_seen_at
+    ) values (
+      p_game_id, auth.uid(), coalesce(nullif(trim(p_player_name), ''), 'Admin'), '{}'::text[], now()
+    )
+    on conflict (game_id, user_id) do update
+      set player_name = excluded.player_name,
+          last_seen_at = now();
+  end;
+  $$;
+
+  revoke all on function public.admin_join_game(uuid, text) from public;
+  grant execute on function public.admin_join_game(uuid, text) to authenticated;
+
   ```
 * **Catálogo Global de Supervivientes Editables (`survivor_catalog`):**
   * Todos los usuarios autenticados leen el catálogo global desde `public.survivor_catalog` (si no hay conexión o la tabla está vacía, la app usa automáticamente el catálogo local `SURVIVOR_CATALOG` estático como respaldo offline).
@@ -906,6 +1004,20 @@ export interface Weapon {
   xpOnConsume?: number;           // +3 XP para Agua / Comida / Arroz
   ammoType?: AmmoType;            // Para sinergia con Munición Abundante / Cartuchos
   utilityEffect?: 'EXTRA_SEARCH_CARD' | 'REROLL_BULLETS' | 'REROLL_SHELLS' | 'COMBINE_GASOLINE' | 'COMBINE_BOTTLE';
+}
+
+export interface AdminGameSummary {
+  game_id: string;
+  room_code: string;
+  mission_name: string;
+  current_phase: 'PLAYER_PHASE' | 'ZOMBIE_PHASE' | 'VICTORY' | 'DEFEAT';
+  turn_number: number;
+  total_survivors: number;
+  claimed_survivors: number;
+  host_name: string;
+  player_names: string[];
+  created_at: string;
+  updated_at: string;
 }
 
 export interface OpenGameSummary {
@@ -1471,6 +1583,8 @@ export interface SupabaseGameRow {
     * **Roster de Supervivientes Seleccionables (`LobbySurvivorCardComponent`):** Permitir que, al reclamar supervivientes en la sala o configurar el equipo de la misión, el jugador pueda elegir entre cualquiera de los supervivientes disponibles en las pestañas de lotes (evitando duplicados en la misma partida). Dentro del desplegable de detalle de cada tarjeta (**"▶ Biografía y evolución"**), mostrar tanto la **historia / biografía (`story`)** del personaje como su árbol de habilidades completo (`passiveTraits`, `BLUE`, `YELLOW`, `ORANGE`, `RED`) antes de reclamarlo.
     * **Persistencia del Nombre del Jugador:** Al crear o unirse a una sala, guardar automáticamente el nombre introducido en `localStorage` (clave `dead_sector_last_player_name`, y opcionalmente por usuario `dead_sector_player_name_${userId}` o en `user_metadata` de Supabase Auth). Al cargar el Lobby o completar el inicio de sesión, precargar automáticamente el campo **"Tu Nombre"** con el último nombre guardado (o la parte anterior al `@` del email si aún no tiene nombre guardado).
     * **Información de Supervivientes en Selector de Misión:** En el desplegable de selección de **Misión** del Lobby, cada opción (tanto oficial como personalizada) debe mostrar un formato compacto y homogéneo sin desbordar el ancho del `<select>`: **`{{ mission.name }} · {{ shortObjectiveSummary }} ({{ mission.survivorCount }} supervivientes)`** (ej. `La Fábrica Química · 4 objetivos + salida (5 supervivientes)`), reservando `mission.description` y `mission.story` para el modal **Detalle de Misión**.
+    * **Filtrado Estricto de Supervivientes al Iniciar Partida (Tarea 3):** Al pulsar **"Entrar al Tablero"** desde la sala de espera, el estado activo (`state.survivors` y `state.turnOrder`) debe contener **exclusivamente los supervivientes reclamados/asignados al equipo de la misión** (máximo `mission.survivorCount`, ej. 2 supervivientes), descartando por completo el resto del catálogo (`17` personajes) para que nunca aparezcan en el tablero ni en el orden de turnos.
+
 
   4. **Restricción de Turno y UI Cooperativa:** Bloquear los controles de acción cuando el superviviente seleccionado pertenezca a otro jugador conectado y mostrar en el HUD quién controla cada superviviente y el indicador de estado de sincronización con la nube.
   5. **Layout y Cabecera Superior (UI):** La barra superior de cabecera debe tener altura suficiente (`min-height: 76px` o superior) y evitar `overflow: hidden` en sus contenedores de estado/sincronización, garantizando que el indicador de estado (`SINCRONIZADO`), el código de sala (`roomCode`) y el botón de volver al Lobby se muestren completos, sin recortes ni solapamientos respecto al tablero y los paneles laterales.
@@ -1707,6 +1821,17 @@ export interface SupabaseGameRow {
       * **Colocación Manual de Enemigos Iniciales en Casillas (`initialZombies`):**
         * En `MissionEditorComponent`, permitir añadir, incrementar/reducir cantidad (`+` / `-`) o arrastrar (*Drag & Drop*) **enemigos precolocados (`InitialZombiePlacement`)** elegidos del catálogo `ZombieCatalogService` (ej. `1 Abominación`, `2 Perros Zombi`, `3 Caminantes Tóxicos`) sobre cualquier casilla jugable (`type !== 'VOID'`).
         * Mostrar una badge con el icono/color y cantidad (`×N`) en la casilla del editor. Al iniciar la partida en `GameStateService`, instanciar cada enemigo con `crypto.randomUUID()`, su `hp` según `ZombieCatalogService` y su `catalogId` correspondiente (respetando la niebla de guerra si está dentro de un edificio cerrado).
+  27. **Panel de Gestión Global de Partidas para Superusuario (`admin_list_all_games` & `admin_delete_game`):**
+      * **Servicio (`SupabaseSyncService`):** Implementar `adminFetchAllGames()` (invocando `supabase.rpc('admin_list_all_games')` y guardando el resultado en un Signal `adminGames = signal<AdminGameSummary[]>([])`) y `adminDeleteGame(gameId)` (invocando `supabase.rpc('admin_delete_game', { p_game_id: gameId })`).
+      * **UI Exclusiva Superusuario en el Lobby (`LobbyComponent` o subcomponente `LobbyAdminGamesComponent` < 200 líneas):**
+        * Mostrar un botón/panel **"🛡️ Gestionar Todas las Partidas"** visible **únicamente** cuando `isSuperAdmin()` sea `true`.
+        * Listar todas las salas registradas en `public.games` con filtro rápido por estado (*Todas*, *En Curso*, *Finalizadas*), mostrando código de sala (`room_code`), misión, estado/fase, turno, jugadores conectados y última actividad.
+        * Incluir botón **"🔄 Actualizar"** y botón **"🗑️ Eliminar Sala"** con diálogo de confirmación antes de borrar definitivamente la sala.
+        * **Entrar como Espectador / Jugador desde el Panel Admin (`admin_join_game`):** Añadir en cada fila del listado global un botón **"👁️ Entrar / Observar"** que invoque `SupabaseSyncService.adminJoinGame(game.game_id, game.room_code)` (registrando al superusuario en `game_players` con `controlled_survivor_ids = '{}'` para superar las políticas RLS sin expulsar a ningún jugador). Al entrar a la sala, el superusuario visualiza el tablero en tiempo real en **modo espectador** (con banner `"👑 MODO ESPECTADOR ADMIN"`) y puede reclamar libremente cualquier superviviente sin asignar (o tomar el control de uno inactivo) si desea jugar.
+        * **Filtrado Estricto de Supervivientes al Iniciar Partida (Tarea 3):** Al pulsar **"Entrar al Tablero"** desde la sala de espera, el estado activo (`state.survivors` y `state.turnOrder`) debe contener **exclusivamente los supervivientes reclamados/asignados al equipo de la misión** (máximo `mission.survivorCount`, ej. 2 supervivientes), descartando por completo el resto del catálogo (`17` personajes) para que nunca aparezcan en el tablero ni en el orden de turnos.
+        * **Acceso Directo al Tablero en Modo Espectador y Salida Segura (`admin_join_game`):** Al pulsar **"👁️ Entrar / Observar"** en una partida activa desde el panel de superusuario, navegar **directamente al tablero** (sin detenerse en el lobby de selección de personaje ni exigir reclamar supervivientes). Durante la partida, si el usuario está en modo espectador (`controlledSurvivorIds.length === 0`), mostrar el banner `"👑 MODO ESPECTADOR (SUPERUSUARIO)"` y un botón **"Salir de Observador"** que ejecute `leaveGame()` y vuelva al Lobby sin modificar `games.state` ni afectar a los jugadores activos.
+        * **Layout Vertical de Botones en Tarjetas Admin (`LobbyAdminGamesComponent`):** Disponer los botones **"Entrar / Observar"** y **"Eliminar Sala"** en una columna vertical (`display: flex; flex-direction: column; justify-content: space-between; align-self: stretch;`) dentro de cada tarjeta para evitar que desborden el ancho del panel.
+
 
 ---
 

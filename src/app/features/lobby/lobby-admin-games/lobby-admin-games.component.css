@@ -1,0 +1,162 @@
+:host {
+  display: block;
+}
+
+.admin-games {
+  margin: 18px 0;
+  border: 1px solid #59634e;
+  background: rgba(25, 31, 24, .92);
+}
+
+.admin-toggle,
+.refresh-button,
+.admin-filters button,
+.delete-button {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #58634d;
+  color: #d8ddd7;
+  background: #22291f;
+  font: inherit;
+  cursor: pointer;
+}
+
+.admin-toggle {
+  width: 100%;
+  color: #d5ef63;
+  text-align: left;
+  font-weight: 700;
+}
+
+.admin-panel {
+  padding: 14px;
+}
+
+.admin-toolbar,
+.admin-filters,
+.admin-game {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-toolbar {
+  margin-bottom: 12px;
+}
+
+.admin-filters {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.admin-filters button.selected {
+  border-color: #d5ef63;
+  color: #d5ef63;
+}
+
+.admin-game-list {
+  display: grid;
+  gap: 8px;
+}
+
+.admin-game {
+  align-items: stretch;
+  padding: 12px;
+  border: 1px solid #3b433d;
+}
+
+.game-details {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+
+.room-code {
+  color: #d5ef63;
+  letter-spacing: .12em;
+}
+
+.game-details small {
+  color: #a4ada5;
+}
+
+.game-actions {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-self: stretch;
+  flex-shrink: 0;
+  width: clamp(140px, 20%, 180px);
+  gap: 8px;
+}
+
+.observe-button {
+  flex: 0 0 auto;
+  min-width: 0;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #718044;
+  color: #d5ef63;
+  background: #20271b;
+  font: inherit;
+  cursor: pointer;
+  white-space: normal;
+}
+
+.delete-button {
+  flex: 0 0 auto;
+  min-width: 0;
+  width: 100%;
+  border-color: #8d403b;
+  color: #ffc2bc;
+  white-space: normal;
+}
+
+.admin-toggle:focus-visible,
+.refresh-button:focus-visible,
+.admin-filters button:focus-visible,
+.observe-button:focus-visible,
+.delete-button:focus-visible {
+  outline: 2px solid #d5ef63;
+  outline-offset: 2px;
+}
+
+.admin-toggle:disabled,
+.refresh-button:disabled,
+.observe-button:disabled,
+.delete-button:disabled {
+  cursor: wait;
+  opacity: .6;
+}
+
+.admin-error {
+  color: #ffaaa3;
+}
+
+.admin-status {
+  color: #d5ef63;
+}
+
+.admin-empty {
+  color: #a4ada5;
+}
+
+@media (max-width: 700px) {
+  .admin-toolbar,
+  .admin-game {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .game-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .observe-button,
+  .delete-button {
+    width: 100%;
+  }
+}

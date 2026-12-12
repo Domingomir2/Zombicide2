@@ -16,8 +16,15 @@ export class GameHeaderComponent {
   readonly turnNotice = signal('');
   readonly takeoverError = signal('');
   readonly takingOver = signal(false);
+  readonly leavingObserver = signal(false);
+  readonly leaveObserverError = signal('');
   readonly lobbyRequested = output<void>();
   readonly missionRequested = output<void>();
+  protected readonly isAdminSpectator = computed(() =>
+    this.supabaseSync.isSuperAdmin() &&
+    this.supabaseSync.isInSession() &&
+    this.state.controlledSurvivorIds().length === 0,
+  );
   protected readonly isCountdownUrgent = computed(() => {
     const remaining = this.state.countdownTurnRemaining();
     return remaining !== null && remaining <= 2;
@@ -94,6 +101,27 @@ export class GameHeaderComponent {
 
   protected isWaitingForPlayer(): boolean {
     return this.supabaseSync.isInSession() && !this.state.canControlActiveSurvivor();
+  }
+
+  protected openLobbyToClaimSurvivor(): void {
+    this.lobbyRequested.emit();
+  }
+
+  protected async leaveObserver(): Promise<void> {
+    if (this.leavingObserver()) return;
+
+    this.leavingObserver.set(true);
+    this.leaveObserverError.set('');
+    try {
+      await this.supabaseSync.leaveGame();
+      this.lobbyRequested.emit();
+    } catch (error) {
+      this.leaveObserverError.set(
+        error instanceof Error ? error.message : 'No se pudo salir del modo espectador.',
+      );
+    } finally {
+      this.leavingObserver.set(false);
+    }
   }
 
   protected waitingTurnMessage(): string {

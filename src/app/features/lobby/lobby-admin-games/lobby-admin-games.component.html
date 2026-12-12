@@ -1,0 +1,62 @@
+<section class="admin-games">
+  <button
+    type="button"
+    class="admin-toggle"
+    [attr.aria-expanded]="isOpen()"
+    (click)="togglePanel()"
+  >🛡️ Gestionar Todas las Partidas</button>
+
+  @if (isOpen()) {
+    <div class="admin-panel">
+      <div class="admin-toolbar">
+        <div class="admin-filters" role="group" aria-label="Filtrar partidas">
+          <button type="button" [attr.aria-pressed]="filter() === 'ALL'" [class.selected]="filter() === 'ALL'" (click)="filter.set('ALL')">Todas</button>
+          <button type="button" [attr.aria-pressed]="filter() === 'ACTIVE'" [class.selected]="filter() === 'ACTIVE'" (click)="filter.set('ACTIVE')">Activas</button>
+          <button type="button" [attr.aria-pressed]="filter() === 'FINISHED'" [class.selected]="filter() === 'FINISHED'" (click)="filter.set('FINISHED')">Finalizadas</button>
+        </div>
+        <button type="button" class="refresh-button" [disabled]="loading()" (click)="loadGames()">
+          {{ loading() ? 'Actualizando…' : '🔄 Actualizar' }}
+        </button>
+      </div>
+
+      @if (errorMessage()) {
+        <p class="admin-error" role="alert">{{ errorMessage() }}</p>
+      }
+      @if (statusMessage()) {
+        <p class="admin-status" role="status">{{ statusMessage() }}</p>
+      }
+      @if (loading() && sync.adminGames().length === 0) {
+        <p role="status">Cargando partidas…</p>
+      } @else {
+        <div class="admin-game-list">
+          @for (game of filteredGames(); track game.game_id) {
+            <article class="admin-game">
+              <div class="game-details">
+                <strong class="room-code">{{ game.room_code }}</strong>
+                <span>{{ game.mission_name }} · {{ phaseLabel(game.current_phase) }} · Turno {{ game.turn_number }}</span>
+                <small>Jugadores: {{ game.player_names.length ? game.player_names.join(', ') : 'Sin jugadores conectados' }}</small>
+                <small>Supervivientes: {{ game.claimed_survivors }} / {{ game.total_survivors }} · Última actividad: {{ formatDate(game.updated_at) }}</small>
+              </div>
+              <div class="game-actions">
+                <button
+                  type="button"
+                  class="observe-button"
+                  [disabled]="joiningGameId() !== null || deletingGameId() !== null"
+                  (click)="joinGame(game)"
+                >{{ joiningGameId() === game.game_id ? 'Entrando…' : '👁️ Entrar / Observar' }}</button>
+                <button
+                  type="button"
+                  class="delete-button"
+                  [disabled]="deletingGameId() !== null || joiningGameId() !== null"
+                  (click)="deleteGame(game)"
+                >{{ deletingGameId() === game.game_id ? 'Eliminando…' : '🗑️ Eliminar Sala' }}</button>
+              </div>
+            </article>
+          } @empty {
+            <p class="admin-empty">No hay partidas para este filtro.</p>
+          }
+        </div>
+      }
+    </div>
+  }
+</section>

@@ -1,21 +1,29 @@
 @if (
-  state.status() === 'START' ||
+  (state.status() === 'START' &&
+    !(supabaseSync.isSuperAdmin() && supabaseSync.isInSession() && !lobbyOpen())) ||
   lobbyOpen() ||
-  (supabaseSync.isInSession() && !supabaseSync.hasControlAssignment())
+  (supabaseSync.isInSession() &&
+    !supabaseSync.hasControlAssignment() &&
+    !supabaseSync.isSuperAdmin())
 ) {
   <app-lobby (enteredBoard)="enterBoard()" />
 }
 
 @if (
-  state.status() !== 'START' &&
+  (state.status() !== 'START' ||
+    (supabaseSync.isSuperAdmin() && supabaseSync.isInSession())) &&
   !lobbyOpen() &&
-  (!supabaseSync.isInSession() || supabaseSync.hasControlAssignment())
+  (!supabaseSync.isInSession() ||
+    supabaseSync.hasControlAssignment() ||
+    supabaseSync.isSuperAdmin())
 ) {
   <main class="game-shell">
-    <app-game-header
-      (lobbyRequested)="openLobby(); modals.openLobbyHandled()"
-      (missionRequested)="openMissionBriefing()"
-    />
+    @defer (on immediate) {
+      <app-game-header
+        (lobbyRequested)="openLobby(); modals.openLobbyHandled()"
+        (missionRequested)="openMissionBriefing()"
+      />
+    }
 
     <section class="operation-grid">
       <app-team-panel (survivorInspected)="modals.inspectSurvivor($event)" />
