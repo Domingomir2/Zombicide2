@@ -131,7 +131,10 @@ export class CombatService {
     this.state.addCombatLog(`${result.targetName}: ${dice} ${impact}`);
   }
 
-  resolveTargetedAttack(zombieId?: string): CombatResult | null {
+  resolveTargetedAttack(
+    zombieId?: string,
+    preferredZombieKey?: string,
+  ): CombatResult | null {
     const mode = this.state.targetingMode();
     const survivor = this.state.activeSurvivor();
     if (mode && this.isMolotovWeapon(mode.weapon)) {
@@ -139,17 +142,7 @@ export class CombatService {
     }
 
     const isRanged = mode !== null && mode.weapon.range[1] >= 1;
-    const choosesSpecificTarget = mode?.weapon.ignoreTargetPriority === true ||
-      (mode !== null &&
-        isRanged &&
-        this.state.hasSurvivorSkill(survivor, 'SNIPER')) ||
-      (mode !== null &&
-        this.state.hasSurvivorSkill(survivor, 'POINT_BLANK') &&
-        this.boardService.areSameLogicalZone(
-          mode.zoneId ?? survivor.zoneId,
-          survivor.zoneId,
-          this.state.zones(),
-        ));
+    const requiresSpecificRangedTarget = isRanged && mode?.stage === 'ZOMBIE';
     const skills = survivor.unlockedSkills.map((skill) => skill.id);
     const freeAttackBonus = mode
       ? this.state.availableFreeAttackBonus(survivor, mode.weapon)
@@ -159,22 +152,34 @@ export class CombatService {
           this.getValidTargetZones(mode.weapon, survivor).map((zone) => zone.id),
         )
       : new Set<string>();
-    const stageIsValid = isRanged && choosesSpecificTarget
-      ? mode?.stage === 'ZOMBIE' && zombieId !== undefined
-      : isRanged
-        ? mode?.stage === 'RESOLVE'
-        : mode?.stage === 'ZOMBIE' && zombieId !== undefined;
+    const stageIsValid = isRanged
+      ? requiresSpecificRangedTarget
+        ? mode?.stage === 'ZOMBIE' && zombieId !== undefined
+        : mode?.stage === 'RESOLVE'
+      : mode?.stage === 'ZOMBIE';
     const zombie = zombieId
       ? this.state.zombies().find((candidate) => candidate.id === zombieId)
       : undefined;
-    const requiresZombieChoice = !isRanged || choosesSpecificTarget;
+    const targetZoneIds = mode?.zoneId
+      ? new Set(this.boardService.getLogicalZoneIds(mode.zoneId, this.state.zones()))
+      : new Set<string>();
+    const preferredTargetKey = preferredZombieKey ?? (zombie?.catalogId ?? zombie?.type);
+    const needsMeleePreference = !isRanged &&
+      mode?.zoneId !== null &&
+      mode?.zoneId !== undefined &&
+      this.state.hasMultipleZombieTargetTypes(mode.zoneId);
+    const hasValidMeleePreference = preferredTargetKey !== undefined &&
+      this.state.zombies().some((candidate) =>
+        targetZoneIds.has(candidate.zoneId) &&
+        (candidate.catalogId ?? candidate.type) === preferredTargetKey,
+      );
 
     if (
       !mode ||
       this.state.isSurvivorInVehicle(survivor.id) ||
       !stageIsValid ||
       !mode.zoneId ||
-      (requiresZombieChoice &&
+      (requiresSpecificRangedTarget &&
         (!zombie ||
           !this.boardService.areSameLogicalZone(
             zombie.zoneId,
@@ -182,6 +187,7 @@ export class CombatService {
             this.state.zones(),
           ) ||
           (isRanged && this.hasZombieAbility(zombie, 'RANGED_IMMUNE')))) ||
+      (needsMeleePreference && !hasValidMeleePreference) ||
       (survivor.actionsLeft < 1 &&
         freeAttackBonus === null &&
         !this.state.hasAvailableBakedFreeAction(survivor)) ||
@@ -264,22 +270,23 @@ export class CombatService {
         mode.zoneId,
         effectiveDamage,
         successfulHits,
-        choosesSpecificTarget ? zombieId : undefined,
+        requiresSpecificRangedTarget ? zombieId : undefined,
       );
       targetNames.push(...rangedResult.targetNames);
       killedTargets.push(...rangedResult.killedTargets);
       targetId = rangedResult.targetId;
       damageDealt = rangedResult.damageDealt;
-    } else if (zombie) {
+    } else {
       const meleeResult = this.resolveMeleeHits(
-        zombie,
+        mode.zoneId,
         effectiveDamage,
         successfulHits,
         survivor,
+        preferredTargetKey,
       );
-      targetNames.push(meleeResult.targetName);
-      if (meleeResult.killed) killedTargets.push(meleeResult.targetName);
-      targetId = zombie.id;
+      targetNames.push(...meleeResult.targetNames);
+      killedTargets.push(...meleeResult.killedTargets);
+      targetId = meleeResult.targetId;
       damageDealt = meleeResult.damageDealt;
     }
 
@@ -358,39 +365,48 @@ export class CombatService {
   }
 
   private resolveMeleeHits(
-    zombie: Zombie,
+    targetZoneId: string,
     effectiveDamage: number,
     successfulHits: number,
     survivor: Survivor,
-  ): { targetName: string; damageDealt: number; killed: boolean } {
-    const stats = this.zombieCatalog.statsForZombie(zombie);
+    preferredTargetKey?: string,
+  ): { targetId: string | null; targetNames: string[]; killedTargets: string[]; damageDealt: number } {
+    const targetZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(targetZoneId, this.state.zones()),
+    );
+    const candidates = this.state.zombies()
+      .filter((zombie) =>
+        targetZoneIds.has(zombie.zoneId) &&
+        effectiveDamage >= this.zombieCatalog.statsForZombie(zombie).minDamageRequired,
+      )
+      .sort((first, second) =>
+        Number((second.catalogId ?? second.type) === preferredTargetKey) -
+        Number((first.catalogId ?? first.type) === preferredTargetKey),
+      );
+    const targetNames: string[] = [];
+    const killedTargets: string[] = [];
+    let targetId: string | null = null;
     let damageDealt = 0;
-    let killed = false;
 
     for (let hit = 0; hit < successfulHits; hit += 1) {
-      if (killed || effectiveDamage < stats.minDamageRequired) continue;
-
-      const remainingHp = zombie.hp - damageDealt;
-      damageDealt += Math.min(effectiveDamage, remainingHp);
-      killed = remainingHp <= effectiveDamage;
-    }
-
-    const remainingHp = zombie.hp - damageDealt;
-    if (killed) {
-      killed = this.removeZombie(zombie, survivor.id);
-      if (!killed) damageDealt = 0;
-      else if (stats.specialAbilities?.includes('TOXIC_SPLASH')) {
+      const target = candidates.shift();
+      if (!target) break;
+      const stats = this.zombieCatalog.statsForZombie(target);
+      if (!this.removeZombie(target, survivor.id)) continue;
+      targetId ??= target.id;
+      targetNames.push(stats.name);
+      killedTargets.push(stats.name);
+      damageDealt += Math.min(effectiveDamage, target.hp);
+      if (stats.specialAbilities?.includes('TOXIC_SPLASH')) {
         this.state.damageSurvivor(
           survivor.id,
           1,
           `salpicadura tóxica de ${stats.name}`,
         );
       }
-    } else if (damageDealt > 0) {
-      this.state.updateZombieHp(zombie.id, zombie.zoneId, remainingHp);
     }
 
-    return { targetName: stats.name, damageDealt, killed };
+    return { targetId, targetNames, killedTargets, damageDealt };
   }
 
   private resolveRangedHits(
@@ -429,11 +445,14 @@ export class CombatService {
         continue;
       }
 
-      const target = selectedZombieId
+      const selectedZombie = selectedZombieId
         ? this.state.zombies().find((candidate) =>
-            candidate.id === selectedZombieId && targetZoneIds.has(candidate.zoneId),
+            candidate.id === selectedZombieId &&
+            targetZoneIds.has(candidate.zoneId) &&
+            !this.hasZombieAbility(candidate, 'RANGED_IMMUNE'),
           )
-        : this.findRangedZombieTarget(targetZoneIds);
+        : undefined;
+      const target = selectedZombie ?? this.findRangedZombieTarget(targetZoneIds);
       if (!target) break;
 
       const stats = this.zombieCatalog.statsForZombie(target);

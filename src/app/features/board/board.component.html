@@ -5,7 +5,7 @@
     } @else if (state.targetingMode()?.stage === 'ZONE') {
       Selecciona una zona marcada para atacar
     } @else if (state.targetingMode()?.stage === 'ZOMBIE') {
-      Elige el zombi concreto de la zona
+      {{ state.targetingMode()?.weapon?.range?.[1] === 0 ? 'Elige el tipo o variante prioritaria' : 'Elige el zombi objetivo' }}
     } @else {
       Mapa operativo / Cuadrícula {{ boardGridSize() }}×{{ boardGridSize() }}
     }

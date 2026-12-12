@@ -158,7 +158,7 @@ export class ActiveSurvivorPanelComponent {
     }
 
     const instruction = isMelee
-      ? 'Elige un zombi de la sala.'
+      ? 'Elige el tipo o variante de zombi que quieres priorizar.'
       : 'Selecciona una zona.';
     this.state.addCombatLog(`${survivor.name} apunta con ${weapon.name}. ${instruction}`);
   }
