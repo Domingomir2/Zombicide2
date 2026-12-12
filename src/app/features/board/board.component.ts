@@ -1,24 +1,26 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { CombatService } from '../../core/services/combat.service';
 import type { TacticalColor, Zone } from '../../core/models/board.models';
-import { ZOMBIE_CATALOG } from '../../core/models/entity.models';
-import type { Survivor, Zombie } from '../../core/models/entity.models';
+import type { Survivor, Zombie, ZombieStats } from '../../core/models/entity.models';
 import type { ZombieType } from '../../core/models/game.models';
 import type { Vehicle } from '../../core/models/game.models';
 import { BoardService } from '../../core/services/board.service';
 import { GameStateService } from '../../core/services/game-state.service';
 import { AiDirectorService } from '../../core/services/ai-director.service';
+import { ZombieCatalogService } from '../../core/services/zombie-catalog.service';
 import { ZoneMarkerComponent, type VehicleOccupantMarker } from './zone-marker/zone-marker.component';
 
 interface ZombieGroup {
+  key: string;
   type: ZombieType;
   count: number;
   zombies: Zombie[];
+  stats: ZombieStats;
 }
 
 interface InspectedZombieGroup {
   zoneId: string;
-  type: ZombieType;
+  key: string;
 }
 
 interface DoorIndicator {
@@ -54,6 +56,7 @@ export class BoardComponent {
   protected readonly state = inject(GameStateService);
   protected readonly boardService = inject(BoardService);
   private readonly aiDirector = inject(AiDirectorService);
+  protected readonly zombieCatalog = inject(ZombieCatalogService);
   protected readonly combat = inject(CombatService);
   protected readonly inspectedZombieGroupKey = signal<InspectedZombieGroup | null>(null);
   readonly zoom = input(1);
@@ -113,18 +116,31 @@ export class BoardComponent {
   }
 
   protected zombieGroups(zoneId: string): ZombieGroup[] {
-    const zombiesByType = new Map<ZombieType, Zombie[]>();
+    const zombiesByCatalogId = new Map<string, Zombie[]>();
     for (const zombie of this.state.zombies()) {
       if (zombie.zoneId !== zoneId) continue;
-      const group = zombiesByType.get(zombie.type) ?? [];
+      const key = zombie.catalogId ?? zombie.type;
+      const group = zombiesByCatalogId.get(key) ?? [];
       group.push(zombie);
-      zombiesByType.set(zombie.type, group);
+      zombiesByCatalogId.set(key, group);
     }
 
-    return ZOMBIE_TYPE_ORDER.flatMap((type) => {
-      const zombies = zombiesByType.get(type);
-      return zombies ? [{ type, count: zombies.length, zombies }] : [];
-    });
+    return Array.from(zombiesByCatalogId, ([key, zombies]) => {
+      const firstZombie = zombies[0];
+      if (!firstZombie) return null;
+      return {
+        key,
+        type: firstZombie.type,
+        count: zombies.length,
+        zombies,
+        stats: this.zombieCatalog.statsForZombie(firstZombie),
+      };
+    })
+      .filter((group): group is ZombieGroup => group !== null)
+      .sort((a, b) =>
+        ZOMBIE_TYPE_ORDER.indexOf(a.type) - ZOMBIE_TYPE_ORDER.indexOf(b.type) ||
+        a.stats.name.localeCompare(b.stats.name),
+      );
   }
 
   protected noiseInZone(zoneId: string): number {
@@ -198,7 +214,7 @@ export class BoardComponent {
   }
 
   protected zombieGroupTitle(group: ZombieGroup): string {
-    const stats = ZOMBIE_CATALOG[group.type];
+    const stats = group.stats;
     const unitLabel = group.count === 1 ? 'zombi' : 'zombis';
     return `${stats.name} · ${group.count} ${unitLabel} · ${stats.maxHp} HP · ${stats.actionsPerTurn} acción(es) · Daño ${stats.minDamageRequired}+ · ${stats.xpReward} XP`;
   }
@@ -209,17 +225,12 @@ export class BoardComponent {
     const zone = this.state.zones().find((candidate) => candidate.id === inspected.zoneId);
     if (!zone || this.isZoneUnrevealed(zone)) return null;
     return this.zombieGroups(inspected.zoneId)
-      .find((group) => group.type === inspected.type) ?? null;
+      .find((group) => group.key === inspected.key) ?? null;
   }
 
-  protected inspectedZombieStats() {
-    const group = this.inspectedZombieGroup();
-    return group ? ZOMBIE_CATALOG[group.type] : null;
-  }
-
-  protected isInspectedZombieGroup(zoneId: string, type: ZombieType): boolean {
+  protected isInspectedZombieGroup(zoneId: string, key: string): boolean {
     const inspected = this.inspectedZombieGroupKey();
-    return inspected?.zoneId === zoneId && inspected.type === type;
+    return inspected?.zoneId === zoneId && inspected.key === key;
   }
 
   protected attackZoneIds(): string[] {
@@ -269,9 +280,9 @@ export class BoardComponent {
     }
 
     this.inspectedZombieGroupKey.update((current) =>
-      current?.zoneId === zoneId && current.type === group.type
+      current?.zoneId === zoneId && current.key === group.key
         ? null
-        : { zoneId, type: group.type },
+        : { zoneId, key: group.key },
     );
   }
 

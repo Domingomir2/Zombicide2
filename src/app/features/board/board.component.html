@@ -143,16 +143,23 @@
         @let groups = zombieGroups(zone.id);
         @if (groups.length > 0) {
           <div class="zombie-stack" (click)="$event.stopPropagation()">
-            @for (group of groups; track group.type) {
+            @for (group of groups; track group.key) {
               <button
                 type="button"
                 class="zombie-unit zombie-{{ group.type.toLowerCase() }}"
-                [class.inspected]="isInspectedZombieGroup(zone.id, group.type)"
+                [class.zombie-token--with-avatar]="!!group.stats.avatarImage"
+                [style.background-color]="group.stats.avatarImage ? 'transparent' : group.stats.badgeColor"
+                [style.border-color]="group.stats.badgeColor"
+                [class.inspected]="isInspectedZombieGroup(zone.id, group.key)"
                 [attr.title]="zombieGroupTitle(group)"
                 [attr.aria-label]="zombieGroupTitle(group)"
                 (click)="onZombieGroupClick($event, zone.id, group)"
               >
-                <span>{{ zombieIcon(group.type) }}</span>
+                @if (group.stats.avatarImage) {
+                  <img class="zombie-portrait" [src]="group.stats.avatarImage" alt="" />
+                } @else {
+                  <span>{{ zombieIcon(group.type) }}</span>
+                }
                 <small>×{{ group.count }}</small>
               </button>
             }
@@ -193,15 +200,23 @@
 
 @if (inspectedZombieGroup(); as group) {
   <aside class="zombie-inspection" aria-live="polite">
-    <span class="inspection-icon zombie-{{ group.type.toLowerCase() }}">{{ zombieIcon(group.type) }}</span>
+    <span class="inspection-icon zombie-{{ group.type.toLowerCase() }}"
+      [style.background-color]="group.stats.badgeColor"
+      [style.border-color]="group.stats.badgeColor">
+      @if (group.stats.avatarImage) {
+        <img class="inspection-portrait" [src]="group.stats.avatarImage" alt="" />
+      } @else {
+        {{ zombieIcon(group.type) }}
+      }
+    </span>
     <div class="inspection-copy">
-      <strong>{{ inspectedZombieStats()?.name }} · ×{{ group.count }}</strong>
-      <span>{{ inspectedZombieStats()?.description }}</span>
+      <strong>{{ group.stats.name }} · ×{{ group.count }}</strong>
+      <span>{{ group.stats.description }}</span>
     </div>
     <div class="inspection-stat"><small>Unidades</small><b>{{ group.count }}</b></div>
-    <div class="inspection-stat"><small>HP máx.</small><b>{{ inspectedZombieStats()?.maxHp }}</b></div>
-    <div class="inspection-stat"><small>Acciones</small><b>{{ inspectedZombieStats()?.actionsPerTurn }}</b></div>
-    <div class="inspection-stat"><small>Daño mínimo</small><b>{{ inspectedZombieStats()?.minDamageRequired }}</b></div>
-    <div class="inspection-stat"><small>XP</small><b>{{ inspectedZombieStats()?.xpReward }}</b></div>
+    <div class="inspection-stat"><small>HP máx.</small><b>{{ group.stats.maxHp }}</b></div>
+    <div class="inspection-stat"><small>Acciones</small><b>{{ group.stats.actionsPerTurn }}</b></div>
+    <div class="inspection-stat"><small>Daño mínimo</small><b>{{ group.stats.minDamageRequired }}</b></div>
+    <div class="inspection-stat"><small>XP</small><b>{{ group.stats.xpReward }}</b></div>
   </aside>
 }

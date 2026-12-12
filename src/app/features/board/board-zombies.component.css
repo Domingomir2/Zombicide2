@@ -27,6 +27,21 @@
   transition: outline .14s;
 }
 
+.zombie-token--with-avatar {
+  width: calc(34px * var(--board-zoom, 1));
+  height: calc(34px * var(--board-zoom, 1));
+  min-width: 0;
+  flex: 0 0 calc(34px * var(--board-zoom, 1));
+  aspect-ratio: 1 / 1;
+  box-sizing: border-box;
+  padding: 0;
+  position: relative;
+  border: 2px solid;
+  border-radius: 50%;
+  background: transparent;
+  overflow: visible;
+}
+
 .zombie-unit small {
   position: absolute;
   right: -5px;
@@ -44,10 +59,29 @@
   white-space: nowrap;
 }
 
+.zombie-token--with-avatar small {
+  right: -6px;
+  bottom: -4px;
+  min-width: 0;
+  height: auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: .68rem;
+  line-height: 1;
+}
+
 .zombie-unit:hover,
 .zombie-unit.inspected {
   z-index: 5;
   outline: 2px solid #f1e7a5;
+}
+
+.zombie-portrait {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
 }
 
 .zombie-walker,
@@ -81,6 +115,13 @@
   color: #fff;
   font-family: 'Barlow Condensed', sans-serif;
   font-weight: 800;
+}
+
+.inspection-portrait {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
 }
 
 .inspection-copy {

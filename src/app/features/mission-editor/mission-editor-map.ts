@@ -87,6 +87,10 @@ export const makeMissionDraft = (
     zones: configuredZones,
     initialSurvivors: structuredClone(source?.initialSurvivors ?? []),
     initialVehicles: structuredClone(source?.initialVehicles ?? []),
+    initialZombies: structuredClone(source?.initialZombies ?? []),
+    allowedEnemyIds: source?.allowedEnemyIds?.length
+      ? [...source.allowedEnemyIds]
+      : undefined,
     startingZoneId,
     initialSurvivorPositions: source?.initialSurvivorPositions?.length
       ? [...source.initialSurvivorPositions]

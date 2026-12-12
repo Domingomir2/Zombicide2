@@ -133,7 +133,6 @@ export class MissionBriefingModalComponent {
   protected readonly victoryRules = computed(
     () => this.mission()?.victoryRules ?? DEFAULT_MISSION_VICTORY_RULES,
   );
-
   private exitProgressItem(
     mission: MissionBriefingData,
     preview: boolean,

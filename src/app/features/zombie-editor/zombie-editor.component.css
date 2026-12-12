@@ -1,0 +1,144 @@
+:host {
+  display: block;
+}
+.zombie-editor {
+  max-width: 980px;
+  margin: 20px auto;
+  padding: 22px;
+  border: 1px solid #536050;
+  background: #171c19;
+  color: #e4e9e3;
+}
+.editor-heading,
+.editor-toolbar,
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.editor-heading {
+  margin-bottom: 16px;
+}
+.editor-heading span,
+label > span,
+.avatar-field > span {
+  display: block;
+  color: #9da99d;
+  font-size: 11px;
+}
+h2 {
+  margin: 4px 0 0;
+  color: #d5ef63;
+}
+button,
+select,
+input,
+textarea {
+  min-height: 36px;
+  border: 1px solid #465148;
+  border-radius: 4px;
+  background: #202722;
+  color: #edf2eb;
+  padding: 7px 9px;
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.editor-close,
+.delete-button {
+  color: #fca5a5;
+}
+.editor-toolbar {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.editor-toolbar label {
+  min-width: 220px;
+  flex: 1;
+}
+.editor-toolbar select {
+  width: 100%;
+}
+.editor-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+.editor-fields label input,
+.editor-fields label select,
+textarea {
+  width: 100%;
+  margin-top: 5px;
+}
+.wide {
+  grid-column: 1 / -1;
+}
+textarea {
+  resize: vertical;
+}
+.avatar-field {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+.avatar-field img {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.avatar-field input {
+  max-width: 100%;
+}
+fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  border: 1px solid #465148;
+}
+.ability {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ability input {
+  min-height: 0;
+}
+footer {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.save-button {
+  border-color: #d5ef63;
+  color: #d5ef63;
+  font-weight: 700;
+}
+.editor-error {
+  color: #fca5a5;
+}
+.editor-notice {
+  color: #fcd34d;
+}
+@media (max-width: 640px) {
+  .zombie-editor {
+    padding: 14px;
+  }
+  .editor-fields {
+    grid-template-columns: 1fr;
+  }
+  .wide {
+    grid-column: auto;
+  }
+  .editor-toolbar,
+  footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

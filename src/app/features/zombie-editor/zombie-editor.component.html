@@ -1,0 +1,134 @@
+<section class="zombie-editor" aria-labelledby="zombie-editor-title">
+  <header class="editor-heading">
+    <div>
+      <span>CATÁLOGO GLOBAL</span>
+      <h2 id="zombie-editor-title">🧟 Editor de Enemigos</h2>
+    </div>
+    <button type="button" class="editor-close" (click)="cancelled.emit()">Cerrar</button>
+  </header>
+
+  @if (catalog.loadError()) {
+    <p class="editor-notice" role="status">{{ catalog.loadError() }}</p>
+  }
+  <div class="editor-toolbar">
+    <label>
+      <span>Enemigo</span>
+      <select [value]="selectedId()" (change)="selectEnemyFromEvent($event)">
+        <option value="">Nuevo enemigo</option>
+        @for (enemy of catalog.catalog(); track enemy.id) {
+          <option [value]="enemy.id">{{ enemy.name }}{{ enemy.isBuiltIn ? ' · Base' : '' }}</option>
+        }
+      </select>
+    </label>
+    <button type="button" (click)="createEnemy()">＋ Crear</button>
+    <button type="button" (click)="cloneEnemy()">📋 Clonar como plantilla</button>
+    <button type="button" [disabled]="syncing()" (click)="seedBuiltIns()">
+      {{ syncing() ? 'Sincronizando…' : '🔄 Sincronizar Enemigos Base a Nube' }}
+    </button>
+  </div>
+
+  <div class="editor-fields">
+    <label
+      ><span>Nombre</span><input [value]="draft().name" (input)="setText('name', $event)"
+    /></label>
+    <label>
+      <span>Arquetipo base</span>
+      <select [value]="draft().type" (change)="setType($event)">
+        <option value="WALKER">Caminante</option>
+        <option value="RUNNER">Corredor</option>
+        <option value="FATTY">Gordo</option>
+        <option value="ABOMINATION">Abominación</option>
+      </select>
+    </label>
+    <label class="wide"
+      ><span>Descripción</span>
+      <textarea
+        rows="2"
+        [value]="draft().description"
+        (input)="setText('description', $event)"
+      ></textarea>
+    </label>
+    <label
+      ><span>PV máximos</span
+      ><input
+        type="number"
+        min="1"
+        max="10"
+        [value]="draft().maxHp"
+        (input)="setNumber('maxHp', $event)"
+    /></label>
+    <label
+      ><span>Acciones por turno</span
+      ><input
+        type="number"
+        min="1"
+        max="4"
+        [value]="draft().actionsPerTurn"
+        (input)="setNumber('actionsPerTurn', $event)"
+    /></label>
+    <label
+      ><span>Daño mínimo requerido</span
+      ><input
+        type="number"
+        min="1"
+        max="5"
+        [value]="draft().minDamageRequired"
+        (input)="setNumber('minDamageRequired', $event)"
+    /></label>
+    <label
+      ><span>Recompensa XP</span
+      ><input
+        type="number"
+        min="0"
+        max="20"
+        [value]="draft().xpReward"
+        (input)="setNumber('xpReward', $event)"
+    /></label>
+    <label
+      ><span>Peso de aparición (0–100)</span
+      ><input
+        type="number"
+        min="0"
+        max="100"
+        [value]="draft().spawnWeight"
+        (input)="setNumber('spawnWeight', $event)"
+    /></label>
+    <label
+      ><span>Color del distintivo</span
+      ><input type="color" [value]="draft().badgeColor" (input)="setBadgeColor($event)"
+    /></label>
+    <div class="avatar-field">
+      <span>Retrato o icono (menos de 60 KB)</span>
+      @if (draft().avatarImage) {
+        <img [src]="draft().avatarImage" [alt]="'Retrato de ' + draft().name" />
+        <button type="button" (click)="removeAvatar()">Quitar retrato</button>
+      }
+      <input type="file" accept="image/*" (change)="uploadAvatar($event)" />
+    </div>
+    <fieldset class="wide">
+      <legend>Habilidades especiales</legend>
+      @for (ability of abilities; track ability.id) {
+        <label class="ability">
+          <input
+            type="checkbox"
+            [checked]="draft().specialAbilities?.includes(ability.id) ?? false"
+            (change)="toggleAbility(ability.id, $event)"
+          />
+          <span>{{ ability.label }}</span>
+        </label>
+      }
+    </fieldset>
+  </div>
+
+  @if (errorMessage()) {
+    <p class="editor-error" role="alert">{{ errorMessage() }}</p>
+  }
+  <footer>
+    <button type="button" class="delete-button" [disabled]="!canDelete()" (click)="deleteEnemy()">
+      Eliminar personalizado
+    </button>
+    <button type="button" class="save-button" [disabled]="saving()" (click)="saveEnemy()">
+      {{ saving() ? 'Guardando…' : 'Guardar enemigo' }}
+    </button>
+  </footer>
+</section>

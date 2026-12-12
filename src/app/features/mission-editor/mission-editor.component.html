@@ -111,6 +111,32 @@
       </label>
     </div>
 
+    <section class="objective-config enemy-selector" aria-label="Variantes de enemigos permitidas">
+      <div class="quick-template-header">
+        <h3>Variantes de enemigos</h3>
+        <p class="room-group-help">Sin selección o con todas las variantes marcadas, se usa todo el catálogo.</p>
+        <div class="note-story-actions">
+          <button type="button" class="quiet-button" (click)="allowAllEnemies()">Todos</button>
+          <button type="button" class="quiet-button" (click)="allowClassicEnemies()">Solo Clásicos</button>
+        </div>
+      </div>
+      <div class="note-story-actions">
+        @for (enemy of enemyVariants(); track enemy.id) {
+          <label class="checkbox-control" [title]="enemy.description">
+            <input
+              type="checkbox"
+              [checked]="isEnemyAllowed(enemy.id)"
+              (change)="updateAllowedEnemy($event, enemy.id)"
+            />
+            <span>
+              {{ enemy.name }}
+              @if ((enemy.spawnWeight ?? 0) <= 0) { <small>sin aparición</small> }
+            </span>
+          </label>
+        }
+      </div>
+    </section>
+
     <div class="editor-tools" aria-label="Herramientas de mapa">
       @for (tool of tools; track tool) {
         <button type="button" [class.active]="activeTool() === tool" (click)="selectTool(tool)">
@@ -555,6 +581,23 @@
               (drop)="dropEditorItem($event, zone)">
               <span class="coordinates">{{ zone.x + 1 }}.{{ zone.y + 1 }}</span>
               @if (zone.type !== 'VOID') {
+                @if (initialZombiesForZone(zone.id).length > 0) {
+                  <div class="note-story-actions">
+                    @for (placement of initialZombiesForZone(zone.id); track $index) {
+                      <span
+                        class="initial-zombie-badge"
+                        style="display:inline-flex;align-items:center;padding:2px 4px;border-radius:9px;color:#fff;font-size:8px;cursor:grab"
+                        draggable="true"
+                        [style.background-color]="zombieBadgeColor(placement.catalogId)"
+                        [attr.title]="zombieNameFor(placement.catalogId) + ' ×' + placement.count + ' · Arrastrar a otra casilla'"
+                        [attr.aria-label]="'Arrastrar ' + zombieNameFor(placement.catalogId) + ' ×' + placement.count + ' a otra casilla'"
+                        (click)="selectEditorZone(zone.id, $event)"
+                        (dragstart)="startEditorItemDrag($event, 'ZOMBIE', zone.id, placement.catalogId)"
+                        (dragend)="editorDragEnded()"
+                      >🧟 ×{{ placement.count }}</span>
+                    }
+                  </div>
+                }
                 @for (vehicle of mission.initialVehicles ?? []; track vehicle.id) {
                   @if (vehicle.zoneId === zone.id) {
                     <app-zone-marker draggable="true" (dragstart)="startEditorItemDrag($event, 'VEHICLE', zone.id, vehicle.id)"
@@ -606,6 +649,53 @@
         }
       </div>
     </div>
+
+    <section class="objective-config" aria-label="Enemigos iniciales por casilla">
+      <div class="quick-template-header"><h3>Enemigos iniciales</h3></div>
+      <label>Casilla jugable
+        <select [value]="selectedPlayableZone()?.id ?? ''" (change)="selectInitialZombieZone($event)">
+          <option value="">Selecciona una casilla accesible...</option>
+          @for (zone of mission.zones; track zone.id) {
+            @if (zone.type !== 'VOID') {
+              <option [value]="zone.id">{{ zone.id }} · {{ zone.type === 'BUILDING' ? 'Edificio' : zone.type === 'EXIT' ? 'Salida' : 'Calle' }}</option>
+            }
+          }
+        </select>
+      </label>
+      @if (selectedPlayableZone(); as zombieZone) {
+        <label>Variante para añadir
+          <select value="" (change)="addInitialZombie($event)">
+            <option value="">Añadir enemigo...</option>
+            @for (enemy of enemyVariants(); track enemy.id) {
+              <option [value]="enemy.id">{{ enemy.name }}</option>
+            }
+          </select>
+        </label>
+        <div class="note-story-actions">
+          @for (entry of selectedInitialZombies(); track entry.index) {
+            @let placement = entry.placement;
+            <div class="note-story-actions">
+              <span class="initial-zombie-badge"
+                style="display:inline-flex;align-items:center;padding:2px 4px;border-radius:9px;color:#fff;font-size:8px"
+                [style.background-color]="zombieBadgeColor(placement.catalogId)">
+                🧟 {{ zombieNameFor(placement.catalogId) }} ×{{ placement.count }}
+              </span>
+              <button type="button" class="quiet-button" [disabled]="placement.count <= 1"
+                [attr.aria-label]="'Reducir ' + zombieNameFor(placement.catalogId)"
+                (click)="adjustInitialZombie(entry.index, -1)">−</button>
+              <button type="button" class="quiet-button" [disabled]="placement.count >= 6"
+                [attr.aria-label]="'Añadir ' + zombieNameFor(placement.catalogId)"
+                (click)="adjustInitialZombie(entry.index, 1)">+</button>
+              <button type="button" class="quiet-button"
+                [attr.aria-label]="'Quitar ' + zombieNameFor(placement.catalogId)"
+                (click)="removeInitialZombie(entry.index)">Quitar</button>
+            </div>
+          } @empty {
+            <p class="room-group-help">No hay enemigos iniciales en {{ zombieZone.id }}.</p>
+          }
+        </div>
+      }
+    </section>
 
     @if (validationMessage()) { <p class="validation-error" role="status">{{ validationMessage() }}</p> }
     @if (error()) { <p class="validation-error" role="alert">{{ error() }}</p> }
