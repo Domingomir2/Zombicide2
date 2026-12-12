@@ -355,14 +355,24 @@
       @if (survivorCatalog()?.loadError(); as catalogError) {
         <p class="config-notice" role="status">{{ catalogError }}</p>
       }
-      <div class="survivor-pack-tabs" role="tablist" aria-label="Lotes de supervivientes">
-        @for (packId of survivorPackTabs(); track packId) {
-          <button type="button" role="tab" [attr.aria-selected]="survivorPackTab() === packId"
-            [class.active]="survivorPackTab() === packId" (click)="survivorPackTab.set(packId)">
-            {{ survivorPackLabel(packId) }} · {{ survivorCountForPack(packId) }}
-          </button>
-        }
+      <div class="survivor-pack-tools">
+        <div class="survivor-pack-tabs" role="tablist" aria-label="Lotes de supervivientes">
+          @for (packId of survivorPackTabs(); track packId) {
+            <button type="button" role="tab" [attr.aria-selected]="survivorPackTab() === packId"
+              [class.active]="survivorPackTab() === packId" (click)="survivorPackTab.set(packId)">
+              {{ survivorPackLabel(packId) }} · {{ survivorCountForPack(packId) }}
+            </button>
+          }
+        </div>
+        <button type="button" class="mission-create" (click)="skillGlossaryOpen.set(true)">
+          📘 Glosario de Habilidades
+        </button>
       </div>
+      @defer (when skillGlossaryOpen()) {
+        @if (skillGlossaryOpen()) {
+          <app-skill-glossary-modal (closed)="skillGlossaryOpen.set(false)" />
+        }
+      }
       <p class="active-team-summary" aria-live="polite">
         Equipo activo:
         @for (survivor of claimedSurvivors(); track survivor.id) {

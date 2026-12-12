@@ -86,6 +86,13 @@
       </div>
     </fieldset>
 
+    <div class="skill-glossary-access">
+      <span>Consulta los efectos antes de configurar el árbol:</span>
+      <button type="button" class="editor-secondary" (click)="skillGlossaryOpen.set(true)">
+        📘 Glosario de Habilidades
+      </button>
+    </div>
+
     @for (tier of tiers; track tier.id) {
       <fieldset class="skill-fieldset">
         <legend>Habilidades · {{ tier.label }}</legend>
@@ -113,4 +120,10 @@
       <button type="submit" class="editor-primary" [disabled]="busy()">{{ busy() ? 'Guardando…' : 'Guardar superviviente' }}</button>
     </footer>
   </form>
+
+  @defer (when skillGlossaryOpen()) {
+    @if (skillGlossaryOpen()) {
+      <app-skill-glossary-modal (closed)="skillGlossaryOpen.set(false)" />
+    }
+  }
 </section>

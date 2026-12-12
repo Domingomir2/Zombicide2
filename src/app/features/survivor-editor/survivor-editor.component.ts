@@ -12,6 +12,7 @@ import {
   type MissionStoryProvider,
 } from '../../core/services/mission-story-ai.service';
 import { SurvivorCatalogService } from '../../core/services/survivor-catalog.service';
+import { SkillGlossaryModalComponent } from '../hud/skill-glossary-modal/skill-glossary-modal.component';
 import { compressSurvivorAvatar } from './survivor-avatar.util';
 import {
   createBlankSurvivorProfile,
@@ -22,6 +23,7 @@ import {
   selector: 'app-survivor-editor',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [SkillGlossaryModalComponent],
   templateUrl: './survivor-editor.component.html',
   styleUrl: './survivor-editor.component.css',
 })
@@ -49,6 +51,7 @@ export class SurvivorEditorComponent {
   protected readonly isGeneratingStory = signal(false);
   protected readonly storyGenerationSource = signal<MissionStoryProvider | null>(null);
   protected readonly storyGenerationNotice = signal('');
+  protected readonly skillGlossaryOpen = signal(false);
 
   constructor() {
     effect(() => {

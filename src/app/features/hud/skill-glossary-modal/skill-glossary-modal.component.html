@@ -1,0 +1,56 @@
+<div class="glossary-backdrop" (click)="closed.emit()" (keydown.escape)="closed.emit()">
+  <section
+    class="glossary-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="skill-glossary-title"
+    (click)="$event.stopPropagation()"
+  >
+    <header class="glossary-header">
+      <div>
+        <span>Referencia de supervivencia</span>
+        <h2 id="skill-glossary-title">Glosario de Habilidades</h2>
+      </div>
+      <button type="button" class="glossary-close" aria-label="Cerrar glosario" (click)="closed.emit()">×</button>
+    </header>
+
+    <div class="glossary-controls">
+      <label class="glossary-search">
+        <span>Buscar por habilidad o descripción</span>
+        <input type="search" [value]="searchQuery()" (input)="updateSearch($event)" placeholder="Ej. movimiento, dados…" />
+      </label>
+      <div class="glossary-filters" role="group" aria-label="Filtrar habilidades por categoría">
+        @for (filter of filters; track filter.id) {
+          <button
+            type="button"
+            [class.active]="activeFilter() === filter.id"
+            [attr.aria-pressed]="activeFilter() === filter.id"
+            (click)="activeFilter.set(filter.id)"
+          >{{ filter.label }}</button>
+        }
+      </div>
+      <p class="glossary-count" aria-live="polite">{{ filteredSkills().length }} habilidades</p>
+    </div>
+
+    <div class="glossary-list">
+      @for (skill of filteredSkills(); track skill.id) {
+        <article class="glossary-entry">
+          <header>
+            <div>
+              <h3>{{ skill.name }}</h3>
+              <code>{{ skill.id }}</code>
+            </div>
+            <div class="entry-categories">
+              @for (category of skill.categories; track category) {
+                <span>{{ categoryLabel(category) }}</span>
+              }
+            </div>
+          </header>
+          <p>{{ skill.description }}</p>
+        </article>
+      } @empty {
+        <p class="glossary-empty">No se encontraron habilidades con esos criterios.</p>
+      }
+    </div>
+  </section>
+</div>

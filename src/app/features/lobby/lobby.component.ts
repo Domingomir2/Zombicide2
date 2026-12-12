@@ -17,6 +17,7 @@ import {
   MissionBriefingModalComponent,
   type MissionBriefingData,
 } from '../hud/mission-briefing-modal/mission-briefing-modal.component';
+import { SkillGlossaryModalComponent } from '../hud/skill-glossary-modal/skill-glossary-modal.component';
 import { LobbyLeaderboardComponent } from './lobby-leaderboard/lobby-leaderboard.component';
 import { LobbyOpenGamesComponent } from './lobby-open-games/lobby-open-games.component';
 import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor-card.component';
@@ -31,6 +32,7 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
     MissionEditorComponent,
     SurvivorEditorComponent,
     MissionBriefingModalComponent,
+    SkillGlossaryModalComponent,
   ],
   templateUrl: './lobby.component.html',
   styleUrls: [
@@ -68,6 +70,7 @@ export class LobbyComponent implements OnInit {
   private readonly playerNameEdited = signal(false);
   protected readonly showMissionEditor = signal(false);
   protected readonly showSurvivorEditor = signal(false);
+  protected readonly skillGlossaryOpen = signal(false);
   protected readonly editingSurvivor = signal<SurvivorCatalogEntry | null>(null);
   protected readonly editingMission = signal<MissionDefinition | null>(null);
   protected readonly selectedMissionId = signal('sector-4');
@@ -193,6 +196,7 @@ export class LobbyComponent implements OnInit {
 
   protected openSurvivorEditor(): void {
     if (!this.sync.isSuperAdmin()) return;
+    this.skillGlossaryOpen.set(false);
     this.editingSurvivor.set(null);
     this.showSurvivorEditor.set(true);
   }
@@ -201,6 +205,7 @@ export class LobbyComponent implements OnInit {
     if (!this.sync.isSuperAdmin()) return;
     const profile = this.survivorCatalog()?.find(id);
     if (!profile) return;
+    this.skillGlossaryOpen.set(false);
     this.editingSurvivor.set(profile);
     this.showSurvivorEditor.set(true);
   }

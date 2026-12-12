@@ -37,6 +37,8 @@ Estructura recomendada dentro de `src/app/`:
     * `mission.service.ts`: Gestiona el catálogo unificado de misiones combinando las **misiones predefinidas estáticas** (disponibles siempre en modo local y sembradas automáticamente en la nube para usuarios nuevos) con las **misiones personalizadas del usuario** (`user_missions` en Supabase / `localStorage`), validando mapas mediante `MissionGeneratorService`.
     * `mission-story-ai.service.ts`: Servicio Angular (`HttpClient`) que extrae el contexto narrativo de la misión (título, descripción corta y nombres de los objetivos) y genera una historia de 3–4 párrafos en español conectando directamente desde el navegador con la API gratuita de **Google Gemini (`gemini-3.5-flash-lite`)** mediante una clave opcional guardada en `localStorage` (`dead_sector_gemini_api_key`, nunca expuesta en el repositorio), con respaldo narrativo local variado y notificación visible del proveedor utilizado.
 * `survivor-catalog.service.ts`: Gestiona el catálogo global de supervivientes combinando el catálogo base local (`SURVIVOR_CATALOG` estático como respaldo offline) con los registros dinámicos de `public.survivor_catalog` en Supabase, exponiendo Signals reactivos por pestaña/lote (`STANDARD`, `HALLOWEEN`, etc.) y operaciones de guardado/clonación/borrado para superusuarios.
+* `zombie-catalog.service.ts`: Gestiona el catálogo global de enemigos combinando el catálogo base estático local (`ZOMBIE_CATALOG` como respaldo offline) con los registros dinámicos de `public.zombie_catalog` en Supabase, exponiendo Signals reactivos con todas las variantes activas (Caminantes, Tóxicos, Descarnados, Blindados, Corredores, Perros, Cuervos, Abominaciones) y operaciones de creación, clonación y edición para superusuarios.
+* `features/zombie-editor/`: Herramienta visual (`ZombieEditorComponent`) accesible exclusivamente cuando `isSuperAdmin()` es `true` para configurar la ficha de juego de cada enemigo (nombre, arquetipo base, PV, acciones/turno, daño mínimo requerido, recompensa XP, habilidades especiales, retrato/icono y peso de aparición) y clonar variantes como plantilla.
 * `features/survivor-editor/`: Herramienta visual (`SurvivorEditorComponent`) accesible exclusivamente cuando `isSuperAdmin()` es `true` para crear, clonar, editar (nombre, rol, historia, PV, pestaña/lote, habilidades por nivel y retrato/avatar de ficha) y eliminar supervivientes del catálogo global.
 
 * `features/mission-editor/`: Herramienta visual (`MissionEditorComponent`) que reutiliza la cuadrícula de tablero y `MissionGeneratorService` para crear, editar, validar y guardar misiones personalizadas (prohibiendo la edición directa de misiones predefinidas, aunque permitiendo clonarlas como base).
@@ -249,6 +251,16 @@ Estructura recomendada dentro de `src/app/`:
 * **Agrupación Visual por Tipo y Contador en Casillas:** Dentro de cada zona del tablero (`BoardComponent`), las fichas de zombis **deben agruparse por `ZombieType`** (`WALKER`, `RUNNER`, `FATTY`, `ABOMINATION`), mostrando como máximo **1 única ficha/badge por cada tipo presente en la casilla** acompañada de un **contador numérico destacado** cuando haya más de 1 unidad de ese tipo (ej. `x4` o badge `4` sobre el icono del Caminante). Al hacer hover o clic sobre el grupo/ficha, se muestra el tooltip con las estadísticas de ese tipo de zombi (`ZOMBIE_CATALOG`) y el total acumulado en la casilla.
 
 * **Identificadores Únicos por Instancia (`UUID` / `crypto.randomUUID()`):** Cada zombi generado (tanto al inicio de la partida como durante las oleadas de *Spawn* en `AiDirectorService`) **debe recibir un `id` estrictamente único** generado mediante `crypto.randomUUID()` (o un prefijo + contador incremental + índice de bucle), garantizando que nunca existan dos zombis con el mismo `id` en el array `zombies()` ni claves duplicadas en los bucles `@for` de Angular (`NG0955`).
+
+* **Catálogo Extensible de Enemigos y Variantes (`zombie_catalog`):** Además de los 4 tipos base (`WALKER`, `RUNNER`, `FATTY`, `ABOMINATION`), el sistema soporta variantes configurables por el Superusuario con habilidades especiales activas en `CombatService`, `BoardService` y `AiDirectorService`:
+  * **Caminante Tóxico (`TOXIC_SPLASH`):** Al ser eliminado en combate cuerpo a cuerpo (`range: [0, 0]`), salpica ácido e inflige **1 herida automática** al atacante (salvo inmunidad).
+  * **Caminante Descarnado / Berserker (`FAST_FRENZY` / `RANGED_IMMUNE`):** Inmune a ataques a distancia (`maxRange >= 1`) o con activación extra cuando huele sangre.
+  * **Caminante Blindado / Antidisturbios (`ARMORED_FRONT`):** Requiere Daño 2+ o ignora impactos a distancia de Daño 1.
+  * **Perros Zombi (`PACK_HUNTER`):** 3 acciones por turno (`actionsPerTurn: 3`), baja prioridad de blanco o ataque rápido.
+  * **Cuervos Zombi (`IGNORE_WALLS_LOS`):** Ignoran muros y puertas cerradas al calcular rutas de movimiento (`AiDirectorService`) y pueden ser atacados por encima de obstáculos.
+  * **Abominaciones Especiales (`REGENERATE_END_TURN`, `NO_MOLOTOV_IMMUNE`, `AURA_EXTRA_ACTIVATION`):** Variantes de jefe con regeneración al final de ronda o activación de horda.
+* **Agrupación Visual por Variante (`zombieTypeId`):** En el tablero (`BoardComponent`), las fichas de enemigos se agrupan por su identificador de variante (`zombie.catalogId ?? zombie.type`) mostrando su icono/retrato personalizado y el contador numérico (`×N`).
+
 
 
 ### 3.4. Estructura del Turno (Detalle de Reglas y Acciones)
@@ -735,6 +747,51 @@ Estructura recomendada dentro de `src/app/`:
 
   grant select, insert, update, delete on table public.survivor_catalog to authenticated;
   ```
+* **Catálogo Global de Enemigos Editables (`zombie_catalog`):**
+  * Todos los usuarios autenticados leen el catálogo global desde `public.zombie_catalog` (si no hay conexión o la tabla está vacía, la app utiliza automáticamente el catálogo local `ZOMBIE_CATALOG` estático como respaldo offline).
+  * Únicamente los usuarios registrados en `public.app_admins` (`is_super_admin() = true`) pueden crear, editar, clonar o eliminar variantes de enemigos en `zombie_catalog`.
+  ```sql
+  create table public.zombie_catalog (
+    id text primary key, -- ej. 'WALKER', 'TOXIC_WALKER', 'ZOMBIE_DOG', 'MURDER_CROWS'
+    base_type text not null check (base_type in ('WALKER', 'RUNNER', 'FATTY', 'ABOMINATION')),
+    name text not null,
+    description text not null default '',
+    max_hp int not null default 1 check (max_hp between 1 and 10),
+    actions_per_turn int not null default 1 check (actions_per_turn between 1 and 4),
+    min_damage_required int not null default 1 check (min_damage_required between 1 and 5),
+    xp_reward int not null default 1 check (xp_reward between 0 and 20),
+    spawn_weight int not null default 10 check (spawn_weight between 0 and 100),
+    special_abilities jsonb not null default '[]'::jsonb, -- Array de ZombieAbilityId
+    avatar_image text, -- Icono/retrato comprimido (WebP/JPEG < 60 KB)
+    badge_color text not null default '#ef4444',
+    is_built_in boolean not null default false,
+    updated_by uuid references auth.users(id),
+    updated_at timestamptz not null default now()
+  );
+
+  alter table public.zombie_catalog enable row level security;
+
+  -- Todos los usuarios autenticados pueden leer el catálogo global de enemigos
+  create policy zombie_catalog_select_authenticated on public.zombie_catalog
+    for select to authenticated
+    using (true);
+
+  -- Solo el superusuario puede insertar, actualizar o eliminar enemigos
+  create policy zombie_catalog_admin_insert on public.zombie_catalog
+    for insert to authenticated
+    with check (public.is_super_admin());
+
+  create policy zombie_catalog_admin_update on public.zombie_catalog
+    for update to authenticated
+    using (public.is_super_admin())
+    with check (public.is_super_admin());
+
+  create policy zombie_catalog_admin_delete on public.zombie_catalog
+    for delete to authenticated
+    using (public.is_super_admin() and is_built_in = false);
+
+  grant select, insert, update, delete on table public.zombie_catalog to authenticated;
+  ```
 
   3. **SQL de la RPC de borrado seguro (añadir en Supabase):**
      ```sql
@@ -1077,6 +1134,7 @@ export interface MissionDefinition {
 export interface Zombie {
   id: string;
   type: ZombieType;
+  catalogId?: string;              // Enlaza con la variante exacta en ZombieCatalogService (ej. 'ZOMBIE_DOG')
   zoneId: string;
   hp: number;
   isGameMaster?: boolean;
@@ -1086,15 +1144,30 @@ export interface Zombie {
   stunnedTurnsRemaining?: number;   // Aturdimiento individual (ej. Abominación aturdida por ¡Huele mi dedo!)
 }
 
+export type ZombieAbilityId =
+  | 'TOXIC_SPLASH'          // Caminante Tóxico: inflige 1 herida al atacante al morir cuerpo a cuerpo
+  | 'RANGED_IMMUNE'         // Caminante Descarnado: inmune a ataques a distancia (maxRange >= 1)
+  | 'ARMORED_RANGED'        // Caminante Blindado: ignora impactos a distancia de Daño 1
+  | 'IGNORE_WALLS_MOVEMENT' // Cuervos Zombi: mueven ignorando muros y puertas cerradas
+  | 'LOW_TARGET_PRIORITY'   // Se sitúa después de Corredores en prioridad de blancos a distancia
+  | 'REGENERATE_ROUND_END'  // Recupera 1 PV al final de la Fase de Zombis si sigue vivo
+  | 'MOLOTOV_RESISTANT';    // Sobrevive al Cóctel Molotov recibiendo solo 2 puntos de daño
+
 // Añadir debajo de la interfaz Zombie en la Sección 4:
 export interface ZombieStats {
-  type: ZombieType;
+  id?: string;                     // ID único de variante (ej. 'WALKER', 'TOXIC_WALKER', 'ZOMBIE_DOG', 'ZOMBIE_CROWS')
+  type: ZombieType;                // Arquetipo base ('WALKER' | 'RUNNER' | 'FATTY' | 'ABOMINATION')
   name: string;
   maxHp: number;
   actionsPerTurn: number;
   minDamageRequired: number;
   xpReward: number;
   description: string;
+  spawnWeight?: number;            // Peso relativo de aparición (0 = solo manual/evento, 10 = estándar)
+  specialAbilities?: ZombieAbilityId[];
+  avatarImage?: string;            // Retrato/icono personalizado comprimido
+  badgeColor?: string;             // Color distintivo del badge en el tablero
+  isBuiltIn?: boolean;
 }
 
 export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
@@ -1592,7 +1665,23 @@ export interface SupabaseGameRow {
            * Junto al área de texto **"Historia / Biografía (`story`)"**, incluir el botón **"✨ Generar Biografía con IA"** que invoque `MissionStoryAiService.generateSurvivorStory(survivorDraft)` enviando como contexto el nombre, rol, lote temático, arma inicial y habilidades elegidas para redactar 2 párrafos inmersivos en español estilo *Zombicide* (usando `gemini-3.5-flash-lite` desde `localStorage` y respaldo narrativo local).
 
         3. **Retrato para Ficha de Tablero (`avatarImage`) con Compresión Adaptativa:** Subir una imagen local (`<input type="file" accept="image/*">`), dibujarla en `<canvas>` sobre fondo oscuro (`#0f172a` para evitar pérdida de transparencia al convertir PNG) y aplicar un **bucle de compresión adaptativa** (`image/webp` y respaldo `image/jpeg`, reduciendo progresivamente calidad `0.82 -> 0.45` y dimensiones `160px -> 128px -> 96px` hasta garantizar que el Data URL resultante pese menos de `60 KB`), mostrando vista previa en vivo de la ficha circular.
-
+  25. **Modal de Glosario Completo de Habilidades (`SkillGlossaryModalComponent`):**
+      * **Componente Reutilizable (`features/hud/skill-glossary-modal/`):** Crear un componente standalone (< 200 líneas por archivo) que liste **todas las habilidades definidas en `SKILL_CATALOG`** (incluyendo las habilidades base y las del Lote Halloween), con:
+        * **Buscador y Filtro por Categoría:** Input rápido de búsqueda por nombre/descripción y filtros por tipo (*Todas*, *Combate*, *Movimiento / Sigilo*, *Acciones Gratuitas*, *Especiales / Halloween*).
+        * **Ficha de Habilidad:** Muestra el nombre en español, su identificador técnico sutil y la explicación completa de su efecto mecánico en partida.
+      * **Accesible desde Lobby y Editor de Supervivientes:**
+        1. En `LobbyComponent` (en la cabecera de selección de supervivientes): Añadir el botón **"📘 Glosario de Habilidades"**.
+        2. En `SurvivorEditorComponent` (junto al configurador del árbol de habilidades): Añadir el botón **"📘 Ver Glosario de Habilidades"** para consultar fácilmente qué hace cada habilidad antes de asignarla a un personaje.
+  26. **Catálogo Global en Nube y Editor de Enemigos para Superusuario (`ZombieCatalogService` & `ZombieEditorComponent`):**
+      * **Carga Híbrida (`ZombieCatalogService`):** Al iniciar sesión, consultar `public.zombie_catalog` y fusionar los registros con el catálogo local estático (incluyendo variantes preconfiguradas de respaldo como *Caminante*, *Caminante Tóxico*, *Caminante Descarnado*, *Caminante Blindado*, *Corredor*, *Gordo*, *Perros Zombi*, *Cuervos Zombi* y *Abominación*). Si no hay conexión o sesión, usar el catálogo local estático. Incluir botón **"🔄 Sincronizar Enemigos Base a Nube"** para el superusuario.
+      * **Acceso Exclusivo Superusuario (`isSuperAdmin()`):** En el Lobby (junto al botón de Editor de Supervivientes), mostrar el botón **"🧟 Editor de Enemigos"** únicamente cuando `isSuperAdmin()` sea `true`.
+      * **Funcionalidades de `ZombieEditorComponent` (< 200 líneas por archivo):**
+        1. **Crear / Editar / Clonar:** Permitir editar cualquier enemigo existente o pulsar **"📋 Clonar como plantilla"** para duplicar su ficha bajo un nuevo `id`.
+        2. **Ficha Configurable:** Nombre (`name`), arquetipo base (`type`), descripción (`description`), PV máximos (`maxHp`), acciones por turno (`actionsPerTurn`), daño mínimo requerido (`minDamageRequired`), recompensa XP (`xpReward`), peso de aparición (`spawnWeight`), color de badge, retrato/icono comprimido (`avatarImage` `< 60 KB` con compresión adaptativa) y selector de **Habilidades Especiales (`ZombieAbilityId`)**.
+      * **Integración en Motor y Tablero (`AiDirectorService`, `CombatService` & `BoardComponent`):**
+        * En `AiDirectorService`, generar enemigos usando las variantes activas de `ZombieCatalogService` (respetando `spawnWeight`), ejecutar hasta `actionsPerTurn` pasos (ej. 3 acciones para *Perros Zombi*) y permitir atravesar muros/puertas cerradas si tiene `IGNORE_WALLS_MOVEMENT` (*Cuervos*).
+        * En `CombatService`, aplicar `TOXIC_SPLASH`, `RANGED_IMMUNE`, `ARMORED_RANGED`, `LOW_TARGET_PRIORITY` y `MOLOTOV_RESISTANT`.
+        * En `BoardComponent`, agrupar los enemigos por `catalogId ?? type` mostrando su icono/retrato, color y contador `×N`.
 
 ---
 
