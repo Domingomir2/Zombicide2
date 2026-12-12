@@ -1,0 +1,120 @@
+:host {
+  display: block;
+}
+
+.survivor-profile {
+  padding: 18px 22px 0;
+}
+
+.profile-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 0 16px;
+}
+
+.profile-portrait {
+  width: 76px;
+  height: 76px;
+  flex: 0 0 76px;
+  overflow: hidden;
+  border: 2px solid #d5ef63;
+  border-radius: 50%;
+  background: #0f172a;
+  object-fit: cover;
+}
+
+.profile-initial {
+  display: grid;
+  place-items: center;
+  color: #d5ef63;
+  font: 800 34px 'Barlow Condensed', sans-serif;
+}
+
+.profile-identity {
+  min-width: 0;
+}
+
+.profile-kicker {
+  color: #9aa397;
+  font-size: 9px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+.profile-identity h2 {
+  margin: 3px 0;
+  color: #e2e8dd;
+  font: 800 27px 'Barlow Condensed', sans-serif;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.profile-identity p {
+  margin: 0;
+  color: #d5ef63;
+  font-size: 13px;
+}
+
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  margin: 0;
+  border-top: 1px solid #343c35;
+  border-bottom: 1px solid #343c35;
+}
+
+.profile-stats div {
+  display: grid;
+  gap: 5px;
+  padding: 11px 12px;
+}
+
+.profile-stats dt {
+  color: #9aa397;
+  font-size: 9px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.profile-stats dd {
+  margin: 0;
+  color: #d5ef63;
+  font: 700 15px 'Barlow Condensed', sans-serif;
+}
+
+.profile-biography {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-left: 3px solid #d5ef63;
+  background: rgba(213, 239, 99, .06);
+}
+
+.profile-biography h3 {
+  margin: 0 0 8px;
+  color: #d5ef63;
+  font: 700 13px 'Barlow Condensed', sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.profile-biography p {
+  margin: 0;
+  color: #d8ddd7;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+@media (max-width: 520px) {
+  .survivor-profile {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .profile-portrait {
+    width: 64px;
+    height: 64px;
+    flex-basis: 64px;
+  }
+}

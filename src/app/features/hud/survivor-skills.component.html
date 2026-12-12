@@ -10,18 +10,13 @@
       <header class="skills-header">
         <div>
           <span>{{ required() ? 'Ascenso de nivel · elección obligatoria' : 'Expediente del superviviente' }}</span>
-          <h2 id="skills-title">{{ current.name }}</h2>
         </div>
         @if (!required()) {
           <button type="button" class="skills-close" aria-label="Cerrar" (click)="closed.emit()">×</button>
         }
       </header>
 
-      <div class="survivor-stats">
-        <span><small>Experiencia</small><b>{{ current.xp }} XP</b></span>
-        <span><small>Salud</small><b>{{ current.hp }} / {{ current.maxHp }} HP</b></span>
-        <span><small>Acciones por turno</small><b>{{ current.maxActions }}</b></span>
-      </div>
+      <app-survivor-profile-summary [survivor]="current" />
 
       @if (required() && current.pendingLevelUpTier; as pendingTier) {
         <p class="level-up-prompt">
@@ -43,6 +38,22 @@
           </div>
         }
       } @else {
+        @if (current.passiveTraits; as passiveTraits) {
+          @if (passiveTraits.length > 0) {
+            <section class="skill-section active-skills">
+              <h3>Rasgos pasivos</h3>
+              <div class="active-skill-list">
+                @for (trait of passiveTraits; track trait.id) {
+                  <article class="active-skill">
+                    <span class="tier-stamp">Pasivo</span>
+                    <div><strong>{{ trait.name }}</strong><small>{{ trait.description }}</small></div>
+                  </article>
+                }
+              </div>
+            </section>
+          }
+        }
+
         <section class="skill-section active-skills">
           <h3>Habilidades activas</h3>
           <div class="active-skill-list">

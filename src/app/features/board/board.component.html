@@ -123,7 +123,11 @@
                 [attr.aria-label]="survivorTitle(survivor)"
                 (click)="inspectSurvivor($event, survivor)"
               >
-                <span class="survivor-initial">{{ survivor.name.charAt(0) }}</span>
+                @if (survivor.avatarImage) {
+                  <img class="survivor-portrait" [src]="survivor.avatarImage" alt="" />
+                } @else {
+                  <span class="survivor-initial">{{ survivor.name.charAt(0) }}</span>
+                }
                 <span class="survivor-health" aria-hidden="true">{{ survivor.hp }}</span>
                 @if (survivor.id === state.activeSurvivorId()) {
                   <small class="active-turn-mark" aria-hidden="true">ACT</small>

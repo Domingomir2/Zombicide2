@@ -10,7 +10,7 @@ import { TIER_LABELS, type DangerTier } from './survivor-skill-tiers';
 })
 export class SurvivorSkillProgressionComponent {
   readonly survivor = input.required<Survivor>();
-  protected readonly tiers: DangerTier[] = ['YELLOW', 'ORANGE', 'RED'];
+  protected readonly tiers: DangerTier[] = ['BLUE', 'YELLOW', 'ORANGE', 'RED'];
 
   protected tierLabel(tier: DangerTier): string {
     return TIER_LABELS[tier];
@@ -19,6 +19,7 @@ export class SurvivorSkillProgressionComponent {
   protected tierStatus(survivor: Survivor, tier: DangerTier): string {
     if (survivor.pendingLevelUpTier === tier) return 'Elige una habilidad';
     if (survivor.unlockedSkills.some((skill) => skill.tier === tier)) return 'Desbloqueado';
+    if (tier === 'BLUE') return 'Opciones iniciales';
     if (tier === 'ORANGE' && survivor.xp >= 19) return 'Pendiente';
     if (tier === 'RED' && survivor.xp >= 43) return 'Pendiente';
     return 'Bloqueado';

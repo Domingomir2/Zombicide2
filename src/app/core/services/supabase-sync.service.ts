@@ -16,6 +16,8 @@ import type {
   PlayerAssignment,
   SavedSurvivorProfile,
   SyncStatus,
+  SurvivorCatalogRow,
+  SurvivorCatalogWrite,
   UserMissionRow,
   UserMissionWrite,
 } from '../models/multiplayer.models';
@@ -215,6 +217,43 @@ export class SupabaseSyncService {
       this.isSuperAdmin.set(isSuperAdmin === true);
     }
     return { userId, email: user?.email ?? null };
+  }
+
+  async fetchSurvivorCatalog(): Promise<SurvivorCatalogRow[]> {
+    await this.requireAuth();
+    const { data, error } = await this.supabase
+      .from('survivor_catalog')
+      .select('*')
+      .order('pack_id')
+      .order('name');
+    if (error) throw new Error(`No se pudo cargar el catálogo de supervivientes: ${error.message}`);
+    return data ?? [];
+  }
+
+  async upsertSurvivorCatalog(
+    survivor: SurvivorCatalogWrite,
+  ): Promise<SurvivorCatalogRow> {
+    await this.requireSuperAdmin();
+    const { data, error } = await this.supabase
+      .from('survivor_catalog')
+      .upsert(survivor, { onConflict: 'id' })
+      .select('*')
+      .single();
+    if (error) throw new Error(`No se pudo guardar el superviviente: ${error.message}`);
+    return data;
+  }
+
+  async deleteCustomSurvivorFromCatalog(id: string): Promise<void> {
+    await this.requireSuperAdmin();
+    const { data, error } = await this.supabase
+      .from('survivor_catalog')
+      .delete()
+      .eq('id', id)
+      .eq('is_custom', true)
+      .select('id')
+      .maybeSingle();
+    if (error) throw new Error(`No se pudo eliminar el superviviente: ${error.message}`);
+    if (!data) throw new Error('Solo se pueden eliminar supervivientes personalizados.');
   }
 
   async loadUserMissions(): Promise<UserMissionRow[]> {
@@ -788,6 +827,13 @@ export class SupabaseSyncService {
     await this.initializeAuth();
     if (!this.playerIdState()) {
       throw new Error('Inicia sesión con Email/Contraseña para usar las salas.');
+    }
+  }
+
+  private async requireSuperAdmin(): Promise<void> {
+    await this.requireAuth();
+    if (!this.isSuperAdmin()) {
+      throw new Error('Esta operación está reservada a superusuarios.');
     }
   }
 

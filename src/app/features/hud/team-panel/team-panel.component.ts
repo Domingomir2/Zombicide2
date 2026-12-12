@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, output, signal } from '@angular/core';
 import type { DangerLevel } from '../../../core/models/game.models';
 import type { Survivor } from '../../../core/models/entity.models';
 import { GameStateService } from '../../../core/services/game-state.service';
@@ -14,6 +14,7 @@ import { SupabaseSyncService } from '../../../core/services/supabase-sync.servic
 export class TeamPanelComponent {
   readonly state = inject(GameStateService);
   readonly supabaseSync = inject(SupabaseSyncService);
+  readonly survivorInspected = output<string>();
   readonly actionSlots = [1, 2, 3, 4, 5, 6];
   readonly takingOverSurvivorId = signal<string | null>(null);
   readonly takeoverError = signal('');
@@ -66,6 +67,7 @@ export class TeamPanelComponent {
   protected selectSurvivor(survivorId: string): void {
     if (this.state.survivorNeedingLevelUp()) return;
     this.state.activateSurvivor(survivorId);
+    this.survivorInspected.emit(survivorId);
   }
 
   protected turnOrderPosition(survivorId: string): number {

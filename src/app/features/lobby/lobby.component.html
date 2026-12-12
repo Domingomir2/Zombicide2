@@ -40,6 +40,20 @@
     } @placeholder {
       <p class="config-notice" role="status">Preparando el editor de misiones…</p>
     }
+  } @else if (showSurvivorEditor() && sync.isSuperAdmin()) {
+    @defer (when showSurvivorEditor()) {
+      @if (showSurvivorEditor()) {
+        <app-survivor-editor
+          [profile]="editingSurvivor()"
+          [lockedSurvivorIds]="claimedSurvivorIds()"
+          (saved)="survivorCatalogChanged()"
+          (deleted)="survivorCatalogChanged()"
+          (cancelled)="showSurvivorEditor.set(false)"
+        />
+      }
+    } @placeholder {
+      <p class="config-notice" role="status">Preparando el editor de supervivientes…</p>
+    }
   } @else if (activeLobbyTab() === 'history') {
     <app-lobby-leaderboard />
   } @else if (!sync.isInSession()) {
@@ -333,15 +347,21 @@
         Supervivientes asignados · {{ claimedSurvivorCount() }} / {{ missionSurvivorLimit() }}
       </p>
 
+      @if (sync.isSuperAdmin()) {
+        <button type="button" class="mission-create" (click)="openSurvivorEditor()">
+          🧬 Editor de Supervivientes
+        </button>
+      }
+      @if (survivorCatalog()?.loadError(); as catalogError) {
+        <p class="config-notice" role="status">{{ catalogError }}</p>
+      }
       <div class="survivor-pack-tabs" role="tablist" aria-label="Lotes de supervivientes">
-        <button type="button" role="tab" [attr.aria-selected]="survivorPackTab() === 'STANDARD'"
-          [class.active]="survivorPackTab() === 'STANDARD'" (click)="survivorPackTab.set('STANDARD')">
-          Estándar · 8
-        </button>
-        <button type="button" role="tab" [attr.aria-selected]="survivorPackTab() === 'HALLOWEEN'"
-          [class.active]="survivorPackTab() === 'HALLOWEEN'" (click)="survivorPackTab.set('HALLOWEEN')">
-          Halloween · 5
-        </button>
+        @for (packId of survivorPackTabs(); track packId) {
+          <button type="button" role="tab" [attr.aria-selected]="survivorPackTab() === packId"
+            [class.active]="survivorPackTab() === packId" (click)="survivorPackTab.set(packId)">
+            {{ survivorPackLabel(packId) }} · {{ survivorCountForPack(packId) }}
+          </button>
+        }
       </div>
       <p class="active-team-summary" aria-live="polite">
         Equipo activo:
@@ -363,9 +383,11 @@
             [busy]="busy()"
             [savedProgress]="state.getSavedSurvivorProfile(survivor.id)"
             [progressApplied]="keepsSavedProgress(survivor.id)"
+            [canEdit]="sync.isSuperAdmin()"
             (claim)="claimSurvivor(survivor.id)"
             (release)="releaseSurvivor(survivor.id)"
             (toggleProgress)="chooseSurvivorProgress(survivor.id, $event)"
+            (edit)="editSurvivor(survivor.id)"
           />
         }
       </div>

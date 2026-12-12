@@ -1,12 +1,18 @@
-import { Component, computed, inject, OnInit, output, signal } from '@angular/core';
-import type { Survivor, SurvivorPackId } from '../../core/models/entity.models';
+import { Component, computed, inject, Injector, OnInit, output, signal } from '@angular/core';
+import type {
+  Survivor,
+  SurvivorCatalogEntry,
+  SurvivorPackId,
+} from '../../core/models/entity.models';
 import type { Mission } from '../../core/models/game.models';
 import type { MissionDefinition } from '../../core/models/multiplayer.models';
 import { GameStateService } from '../../core/services/game-state.service';
 import { MissionGeneratorService } from '../../core/services/mission-generator.service';
 import { MissionService } from '../../core/services/mission.service';
 import { SupabaseSyncService } from '../../core/services/supabase-sync.service';
+import type { SurvivorCatalogService } from '../../core/services/survivor-catalog.service';
 import { MissionEditorComponent } from '../mission-editor/mission-editor.component';
+import { SurvivorEditorComponent } from '../survivor-editor/survivor-editor.component';
 import {
   MissionBriefingModalComponent,
   type MissionBriefingData,
@@ -23,6 +29,7 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
     LobbyOpenGamesComponent,
     LobbySurvivorCardComponent,
     MissionEditorComponent,
+    SurvivorEditorComponent,
     MissionBriefingModalComponent,
   ],
   templateUrl: './lobby.component.html',
@@ -36,6 +43,8 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
 export class LobbyComponent implements OnInit {
   protected readonly state = inject(GameStateService);
   protected readonly sync = inject(SupabaseSyncService);
+  private readonly injector = inject(Injector);
+  protected readonly survivorCatalog = signal<SurvivorCatalogService | null>(null);
   private readonly missionGenerator = inject(MissionGeneratorService);
   private readonly missionService = inject(MissionService);
   protected readonly missions = this.missionService.missionCatalog;
@@ -58,6 +67,8 @@ export class LobbyComponent implements OnInit {
   protected readonly playerName = signal('');
   private readonly playerNameEdited = signal(false);
   protected readonly showMissionEditor = signal(false);
+  protected readonly showSurvivorEditor = signal(false);
+  protected readonly editingSurvivor = signal<SurvivorCatalogEntry | null>(null);
   protected readonly editingMission = signal<MissionDefinition | null>(null);
   protected readonly selectedMissionId = signal('sector-4');
   protected readonly missionBriefingOpen = signal(false);
@@ -76,6 +87,9 @@ export class LobbyComponent implements OnInit {
     () => new Set(this.sync.players().flatMap((player) => player.controlledSurvivorIds)),
   );
   protected readonly survivorPackTab = signal<SurvivorPackId>('STANDARD');
+  protected readonly survivorPackTabs = computed(
+    () => this.survivorCatalog()?.packs() ?? ['STANDARD', 'HALLOWEEN'],
+  );
   protected readonly visibleSurvivors = computed(() => this.state.survivors().filter(
     (survivor) => (survivor.packId ?? 'STANDARD') === this.survivorPackTab(),
   ));
@@ -140,6 +154,7 @@ export class LobbyComponent implements OnInit {
     }
     this.isAuthenticated.set(this.sync.isAuthenticated);
     this.restorePlayerName(identity.userId, identity.email);
+    await this.loadSurvivorCatalog();
     await this.refreshMissions();
     await this.loadPlayerSurvivors();
   }
@@ -174,6 +189,49 @@ export class LobbyComponent implements OnInit {
     if (!this.sync.isSuperAdmin() || !mission.isPredefined) return;
     this.editingMission.set(mission);
     this.showMissionEditor.set(true);
+  }
+
+  protected openSurvivorEditor(): void {
+    if (!this.sync.isSuperAdmin()) return;
+    this.editingSurvivor.set(null);
+    this.showSurvivorEditor.set(true);
+  }
+
+  protected editSurvivor(id: string): void {
+    if (!this.sync.isSuperAdmin()) return;
+    const profile = this.survivorCatalog()?.find(id);
+    if (!profile) return;
+    this.editingSurvivor.set(profile);
+    this.showSurvivorEditor.set(true);
+  }
+
+  protected survivorCatalogChanged(): void {
+    const catalog = this.survivorCatalog()?.catalog();
+    if (catalog) this.state.setSurvivorCatalog(catalog, true);
+    this.showSurvivorEditor.set(false);
+    this.editingSurvivor.set(null);
+  }
+
+  protected survivorCountForPack(packId: string): number {
+    return this.state.survivors().filter((survivor) =>
+      (survivor.packId ?? 'STANDARD') === packId,
+    ).length;
+  }
+
+  private async loadSurvivorCatalog(): Promise<void> {
+    const { SurvivorCatalogService } = await import(
+      '../../core/services/survivor-catalog.service'
+    );
+    const service = this.injector.get(SurvivorCatalogService);
+    this.survivorCatalog.set(service);
+    await service.loadCatalog();
+    this.state.setSurvivorCatalog(service.catalog());
+  }
+
+  protected survivorPackLabel(packId: string): string {
+    if (packId === 'STANDARD') return 'Estándar';
+    if (packId === 'HALLOWEEN') return 'Halloween';
+    return packId;
   }
 
   protected async cloneMission(mission: MissionDefinition): Promise<void> {
@@ -274,6 +332,7 @@ export class LobbyComponent implements OnInit {
       await this.sync.auth.signOut();
       this.isAuthenticated.set(false);
       this.sync.openGames.set([]);
+      await this.loadSurvivorCatalog();
       await this.refreshMissions();
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -301,6 +360,7 @@ export class LobbyComponent implements OnInit {
       const authenticatedUser = await this.sync.initializeAuth();
       this.isAuthenticated.set(this.sync.isAuthenticated);
       this.restorePlayerName(authenticatedUser.userId, authenticatedUser.email ?? email);
+      await this.loadSurvivorCatalog();
       await this.refreshMissions();
       await this.loadPlayerSurvivors();
     } catch (error) {

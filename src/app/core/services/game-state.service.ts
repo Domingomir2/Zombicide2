@@ -46,12 +46,17 @@ import type {
   ZombieType,
 } from '../models/game.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
-import { SURVIVOR_CATALOG, SURVIVOR_SKILL_TREES, ZOMBIE_CATALOG } from '../models/entity.models';
+import {
+  SURVIVOR_CATALOG,
+  SURVIVOR_SKILL_TREES,
+  ZOMBIE_CATALOG,
+} from '../models/entity.models';
 import type {
   FreeAttackBonus,
   Skill,
   SkillId,
   Survivor,
+  SurvivorCatalogEntry,
   SurvivorMatchStats,
   SurvivorTurnBonuses,
   Zombie,
@@ -183,21 +188,37 @@ const STARTING_SURVIVOR_ZONES = ['z-1-1', 'z-2-2'];
 
 const createStartingSurvivors = (
   survivorIds: readonly string[] = DEFAULT_SURVIVOR_IDS,
+  catalog: readonly SurvivorCatalogEntry[] = SURVIVOR_CATALOG,
 ): Survivor[] => survivorIds.map((survivorId, index) => {
-  const profile = SURVIVOR_CATALOG.find((candidate) => candidate.id === survivorId);
-  const loadout = STARTING_SURVIVOR_LOADOUTS[survivorId] ?? {
+  const profile = catalog.find((candidate) => candidate.id === survivorId);
+  const defaultLoadout = STARTING_SURVIVOR_LOADOUTS[survivorId] ?? {
     maxActions: 3,
     actionsLeft: 3,
     equipped: [PISTOL, null] as [Weapon | null, Weapon | null],
     backpack: [PAN, null, null],
   };
-  const skillTree = SURVIVOR_SKILL_TREES[survivorId];
+  const skillTree =
+    profile?.skillTree ?? SURVIVOR_SKILL_TREES[survivorId] ?? SURVIVOR_SKILL_TREES['survivor-1'];
+  const startingWeapon = profile?.startingWeaponId
+    ? WEAPON_CATALOG.find((weapon) => weapon.id === profile.startingWeaponId)
+    : undefined;
+  const loadout = startingWeapon
+    ? {
+        ...defaultLoadout,
+        equipped: [startingWeapon, null] as [Weapon | null, Weapon | null],
+        backpack: [PAN, null, null],
+      }
+    : defaultLoadout;
   if (!profile || !loadout || !skillTree) {
     throw new Error(`No se pudo crear el perfil inicial de ${survivorId}.`);
   }
   return {
     id: profile.id,
     name: profile.name,
+    roleTitle: profile.roleTitle ?? profile.role,
+    story: profile.story,
+    avatarImage: profile.avatarImage,
+    startingWeaponId: profile.startingWeaponId,
     hp: profile.maxHp,
     maxHp: profile.maxHp,
     xp: 0,
@@ -379,6 +400,13 @@ const isSavedSurvivorProfile = (value: unknown): value is SavedSurvivorProfile =
 
 @Injectable({ providedIn: 'root' })
 export class GameStateService {
+  private readonly survivorCatalog = signal<SurvivorCatalogEntry[]>(
+    SURVIVOR_CATALOG.map((entry) => ({
+      ...entry,
+      roleTitle: entry.roleTitle ?? entry.role,
+      skillTree: entry.skillTree ?? SURVIVOR_SKILL_TREES[entry.id],
+    })),
+  );
   private readonly missionGenerator = inject(MissionGeneratorService);
   private readonly boardService = inject(BoardService);
   readonly turn = signal(1);
@@ -1683,7 +1711,10 @@ export class GameStateService {
     }
     if (includePlayableRoster) {
       this.survivors.set(
-        createStartingSurvivors(SURVIVOR_CATALOG.map((survivor) => survivor.id)),
+        createStartingSurvivors(
+          this.survivorCatalog().map((survivor) => survivor.id),
+          this.survivorCatalog(),
+        ),
       );
       if (startingZoneId) {
         this.survivors.update((survivors) =>
@@ -1693,7 +1724,10 @@ export class GameStateService {
     } else if (mission.survivorCount && mission.survivorCount !== DEFAULT_SURVIVOR_IDS.length) {
       this.survivors.set(
         createStartingSurvivors(
-          SURVIVOR_CATALOG.slice(0, mission.survivorCount).map((survivor) => survivor.id),
+          this.survivorCatalog()
+            .slice(0, mission.survivorCount)
+            .map((survivor) => survivor.id),
+          this.survivorCatalog(),
         ),
       );
     }
@@ -1805,6 +1839,23 @@ export class GameStateService {
     return this.savedSurvivorProfiles().find((profile) => profile.survivorId === survivorId) ?? null;
   }
 
+  setSurvivorCatalog(
+    catalog: readonly SurvivorCatalogEntry[],
+    refreshRoster = this.status() === 'START',
+  ): void {
+    this.survivorCatalog.set(structuredClone([...catalog]));
+    if (!refreshRoster) return;
+    this.survivors.set(
+      createStartingSurvivors(
+        this.survivorCatalog().map((survivor) => survivor.id),
+        this.survivorCatalog(),
+      ),
+    );
+    this.turnOrder.set(this.survivors().map((survivor) => survivor.id));
+    this.activeSurvivorId.set(this.turnOrder()[0] ?? 'survivor-1');
+    this.markLocalMutation();
+  }
+
   replaceSavedSurvivorProfiles(profiles: unknown): void {
     if (!Array.isArray(profiles)) {
       throw new Error('El roster de supervivientes guardado no es válido.');
@@ -1875,15 +1926,34 @@ export class GameStateService {
         pendingLevelUpTier: null,
       };
     } else {
-      const startingLoadout = STARTING_SURVIVOR_LOADOUTS[survivorId];
-      if (!startingLoadout) return false;
+      const startingLoadout = STARTING_SURVIVOR_LOADOUTS[survivorId] ?? {
+        maxActions: 3,
+        actionsLeft: 3,
+        equipped: [
+          survivor.startingWeaponId
+            ? WEAPON_CATALOG.find((weapon) => weapon.id === survivor.startingWeaponId) ?? PISTOL
+            : PISTOL,
+          null,
+        ] as [Weapon | null, Weapon | null],
+        backpack: [PAN, null, null],
+      };
+      const configuredWeapon = survivor.startingWeaponId
+        ? WEAPON_CATALOG.find((weapon) => weapon.id === survivor.startingWeaponId)
+        : undefined;
+      const loadout = configuredWeapon
+        ? {
+            ...startingLoadout,
+            equipped: [configuredWeapon, null] as [Weapon | null, Weapon | null],
+            backpack: [PAN, null, null],
+          }
+        : startingLoadout;
       updatedSurvivor = {
         ...survivor,
         xp: 0,
-        maxActions: startingLoadout.maxActions,
-        actionsLeft: startingLoadout.actionsLeft,
-        equipped: structuredClone(startingLoadout.equipped),
-        backpack: structuredClone(startingLoadout.backpack),
+        maxActions: loadout.maxActions,
+        actionsLeft: loadout.actionsLeft,
+        equipped: structuredClone(loadout.equipped),
+        backpack: structuredClone(loadout.backpack),
         unlockedSkills: [...survivor.skillTree.BLUE],
         pendingLevelUpTier: null,
       };
@@ -5114,7 +5184,12 @@ export class GameStateService {
       { id: 1, turn: 1, message: 'El equipo ha entrado en el Sector 4.' },
     ]);
 
-    this.survivors.set(createStartingSurvivors());
+    this.survivors.set(
+      createStartingSurvivors(
+        DEFAULT_SURVIVOR_IDS,
+        this.survivorCatalog(),
+      ),
+    );
     this.turnOrder.set(this.survivors().map((survivor) => survivor.id));
   }
 
@@ -5395,7 +5470,8 @@ export class GameStateService {
     },
   ): Survivor {
     const skillTree =
-      SURVIVOR_SKILL_TREES[survivor.id] ?? SURVIVOR_SKILL_TREES['survivor-1'];
+      survivor.skillTree ?? SURVIVOR_SKILL_TREES[survivor.id] ??
+      SURVIVOR_SKILL_TREES['survivor-1'];
     const savedBonuses = survivor.turnBonuses;
     const savedSkills = survivor.unlockedSkills ?? [
       ...skillTree.BLUE,
