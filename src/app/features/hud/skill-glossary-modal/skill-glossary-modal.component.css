@@ -1,0 +1,129 @@
+:host { display: contents; }
+
+.glossary-backdrop {
+  position: fixed;
+  z-index: 220;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(3, 6, 4, .84);
+  backdrop-filter: blur(5px);
+}
+
+.glossary-dialog {
+  display: flex;
+  width: min(820px, 100%);
+  max-height: min(88vh, 860px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #536050;
+  background: #171b18;
+  box-shadow: 0 24px 80px #000b;
+  color: #e4e9e1;
+}
+
+.glossary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+  border-bottom: 1px solid #394239;
+}
+
+.glossary-header span,
+.glossary-search > span {
+  color: #9aa397;
+  font: 9px 'IBM Plex Mono', monospace;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.glossary-header h2 {
+  margin: 4px 0 0;
+  color: #d5ef63;
+  font: 700 27px 'Barlow Condensed', sans-serif;
+  text-transform: uppercase;
+}
+
+.glossary-close {
+  width: 36px;
+  height: 36px;
+  border: 1px solid #485146;
+  background: #202620;
+  color: #e4e9e1;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.glossary-controls { display: grid; gap: 10px; padding: 14px 22px 10px; }
+.glossary-search { display: grid; gap: 5px; }
+.glossary-search input {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #394239;
+  background: #101310;
+  color: #e4e9e1;
+  font: 12px 'IBM Plex Mono', monospace;
+}
+
+.glossary-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.glossary-filters button {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #394239;
+  background: #101310;
+  color: #a7afa8;
+  font: 9px 'IBM Plex Mono', monospace;
+  cursor: pointer;
+}
+
+.glossary-filters button.active {
+  border-color: #718067;
+  background: #232820;
+  color: #d5ef63;
+}
+
+.glossary-search input:focus-visible,
+.glossary-filters button:focus-visible,
+.glossary-close:focus-visible {
+  outline: 2px solid #d5ef63;
+  outline-offset: 2px;
+}
+
+.glossary-count { margin: 0; color: #89948a; font-size: 10px; }
+.glossary-list {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 22px 20px;
+  scrollbar-gutter: stable;
+}
+
+.glossary-entry {
+  padding: 11px 13px;
+  border: 1px solid #394239;
+  background: #121713;
+}
+
+.glossary-entry header { display: flex; justify-content: space-between; gap: 10px; }
+.glossary-entry h3 { margin: 0; color: #e4e9e1; font: 700 16px 'Barlow Condensed', sans-serif; text-transform: uppercase; }
+.glossary-entry code { color: #879185; font: 8px 'IBM Plex Mono', monospace; }
+.entry-categories { display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.entry-categories span { padding: 3px 5px; border: 1px solid #465044; color: #d5ef63; font-size: 8px; }
+.glossary-entry p { margin: 8px 0 0; color: #b7c0b2; font-size: 11px; line-height: 1.55; }
+.glossary-empty { margin: 0; padding: 22px; color: #a7afa8; text-align: center; }
+
+@media (max-width: 560px) {
+  .glossary-header { padding: 14px; }
+  .glossary-header h2 { font-size: 23px; }
+  .glossary-controls { padding-right: 14px; padding-left: 14px; }
+  .glossary-list { padding-right: 14px; padding-left: 14px; }
+  .glossary-entry header { flex-direction: column; }
+  .entry-categories { justify-content: flex-start; }
+}

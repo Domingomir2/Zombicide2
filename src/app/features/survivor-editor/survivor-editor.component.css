@@ -56,6 +56,14 @@
 }
 .portrait-preview img { width: 100%; height: 100%; object-fit: cover; }
 .skill-fieldset { min-width: 0; margin: 0; padding: 12px; border: 1px solid #3b433d; }
+.skill-glossary-access {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.skill-glossary-access > span { color: #9aa397; font-size: 10px; }
 .skill-fieldset legend { padding: 0 6px; color: #d5ef63; font-size: 11px; text-transform: uppercase; }
 .skill-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 7px; }
 .skill-option { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 8px; padding: 7px; background: #1b201c; cursor: pointer; }
