@@ -21,6 +21,12 @@ export interface Vehicle {
   hasBeenSearched?: boolean;
 }
 
+export interface InitialZombiePlacement {
+  zoneId: string;
+  catalogId: string;
+  count: number;
+}
+
 export type DangerLevel = 'BLUE' | 'YELLOW' | 'ORANGE' | 'RED';
 export type ZombieType = 'WALKER' | 'RUNNER' | 'FATTY' | 'ABOMINATION';
 export type GamePhase = 'PLAYERS' | 'ZOMBIES' | 'FINAL';
@@ -99,6 +105,8 @@ export interface Mission {
   exitStartsLocked?: boolean;
   notes?: MissionNote[];
   initialVehicles?: Vehicle[];
+  allowedEnemyIds?: string[];
+  initialZombies?: InitialZombiePlacement[];
 }
 
 export interface MissionMeta {
@@ -108,6 +116,7 @@ export interface MissionMeta {
   story?: string;
   survivorCount: number;
   victoryRules?: MissionVictoryRules;
+  allowedEnemyIds?: string[];
 }
 
 export interface CombatLogEntry {

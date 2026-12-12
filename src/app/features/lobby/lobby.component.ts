@@ -10,9 +10,11 @@ import { GameStateService } from '../../core/services/game-state.service';
 import { MissionGeneratorService } from '../../core/services/mission-generator.service';
 import { MissionService } from '../../core/services/mission.service';
 import { SupabaseSyncService } from '../../core/services/supabase-sync.service';
+import { ZombieCatalogService } from '../../core/services/zombie-catalog.service';
 import type { SurvivorCatalogService } from '../../core/services/survivor-catalog.service';
 import { MissionEditorComponent } from '../mission-editor/mission-editor.component';
 import { SurvivorEditorComponent } from '../survivor-editor/survivor-editor.component';
+import { ZombieEditorComponent } from '../zombie-editor/zombie-editor.component';
 import {
   MissionBriefingModalComponent,
   type MissionBriefingData,
@@ -31,6 +33,7 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
     LobbySurvivorCardComponent,
     MissionEditorComponent,
     SurvivorEditorComponent,
+    ZombieEditorComponent,
     MissionBriefingModalComponent,
     SkillGlossaryModalComponent,
   ],
@@ -45,6 +48,7 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
 export class LobbyComponent implements OnInit {
   protected readonly state = inject(GameStateService);
   protected readonly sync = inject(SupabaseSyncService);
+  private readonly zombieCatalog = inject(ZombieCatalogService);
   private readonly injector = inject(Injector);
   protected readonly survivorCatalog = signal<SurvivorCatalogService | null>(null);
   private readonly missionGenerator = inject(MissionGeneratorService);
@@ -70,6 +74,7 @@ export class LobbyComponent implements OnInit {
   private readonly playerNameEdited = signal(false);
   protected readonly showMissionEditor = signal(false);
   protected readonly showSurvivorEditor = signal(false);
+  protected readonly showZombieEditor = signal(false);
   protected readonly skillGlossaryOpen = signal(false);
   protected readonly editingSurvivor = signal<SurvivorCatalogEntry | null>(null);
   protected readonly editingMission = signal<MissionDefinition | null>(null);
@@ -152,12 +157,14 @@ export class LobbyComponent implements OnInit {
       identity = await this.sync.initializeAuth();
     } catch (error) {
       this.missions.set(await this.missionService.loadPredefinedMissions());
+      await this.zombieCatalog.loadCatalog();
       this.errorMessage.set(this.messageFor(error));
       return;
     }
     this.isAuthenticated.set(this.sync.isAuthenticated);
     this.restorePlayerName(identity.userId, identity.email);
     await this.loadSurvivorCatalog();
+    await this.zombieCatalog.loadCatalog();
     await this.refreshMissions();
     await this.loadPlayerSurvivors();
   }
@@ -199,6 +206,13 @@ export class LobbyComponent implements OnInit {
     this.skillGlossaryOpen.set(false);
     this.editingSurvivor.set(null);
     this.showSurvivorEditor.set(true);
+  }
+
+  protected openZombieEditor(): void {
+    if (!this.sync.isSuperAdmin()) return;
+    this.showSurvivorEditor.set(false);
+    this.skillGlossaryOpen.set(false);
+    this.showZombieEditor.set(true);
   }
 
   protected editSurvivor(id: string): void {
@@ -338,6 +352,7 @@ export class LobbyComponent implements OnInit {
       this.isAuthenticated.set(false);
       this.sync.openGames.set([]);
       await this.loadSurvivorCatalog();
+      await this.zombieCatalog.loadCatalog();
       await this.refreshMissions();
     } catch (error) {
       this.errorMessage.set(this.messageFor(error));
@@ -366,6 +381,7 @@ export class LobbyComponent implements OnInit {
       this.isAuthenticated.set(this.sync.isAuthenticated);
       this.restorePlayerName(authenticatedUser.userId, authenticatedUser.email ?? email);
       await this.loadSurvivorCatalog();
+      await this.zombieCatalog.loadCatalog();
       await this.refreshMissions();
       await this.loadPlayerSurvivors();
     } catch (error) {

@@ -18,6 +18,8 @@ import type {
   SyncStatus,
   SurvivorCatalogRow,
   SurvivorCatalogWrite,
+  ZombieCatalogRow,
+  ZombieCatalogWrite,
   UserMissionRow,
   UserMissionWrite,
 } from '../models/multiplayer.models';
@@ -254,6 +256,45 @@ export class SupabaseSyncService {
       .maybeSingle();
     if (error) throw new Error(`No se pudo eliminar el superviviente: ${error.message}`);
     if (!data) throw new Error('Solo se pueden eliminar supervivientes personalizados.');
+  }
+
+  async fetchZombieCatalog(): Promise<ZombieCatalogRow[]> {
+    await this.requireAuth();
+    const { data, error } = await this.supabase
+      .from('zombie_catalog')
+      .select('*')
+      .order('base_type')
+      .order('name');
+    if (error) throw new Error(`No se pudo cargar el catálogo de enemigos: ${error.message}`);
+    return (data ?? []) as ZombieCatalogRow[];
+  }
+
+  async upsertZombieCatalog(enemy: ZombieCatalogWrite): Promise<ZombieCatalogRow> {
+    await this.requireSuperAdmin();
+    const { data, error } = await this.supabase
+      .from('zombie_catalog')
+      .upsert({
+        ...enemy,
+        updated_by: this.playerIdState(),
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'id' })
+      .select('*')
+      .single();
+    if (error) throw new Error(`No se pudo guardar el enemigo: ${error.message}`);
+    return data as ZombieCatalogRow;
+  }
+
+  async deleteCustomZombieFromCatalog(id: string): Promise<void> {
+    await this.requireSuperAdmin();
+    const { data, error } = await this.supabase
+      .from('zombie_catalog')
+      .delete()
+      .eq('id', id)
+      .eq('is_built_in', false)
+      .select('id')
+      .maybeSingle();
+    if (error) throw new Error(`No se pudo eliminar el enemigo: ${error.message}`);
+    if (!data) throw new Error('Solo se pueden eliminar enemigos personalizados.');
   }
 
   async loadUserMissions(): Promise<UserMissionRow[]> {

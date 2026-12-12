@@ -34,6 +34,7 @@ import type {
   GamePhase,
   GameSnapshot,
   GameStatus,
+  InitialZombiePlacement,
   Mission,
   MissionMeta,
   MissionNote,
@@ -49,7 +50,6 @@ import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
 import {
   SURVIVOR_CATALOG,
   SURVIVOR_SKILL_TREES,
-  ZOMBIE_CATALOG,
 } from '../models/entity.models';
 import type {
   FreeAttackBonus,
@@ -68,6 +68,7 @@ import type {
 } from '../models/multiplayer.models';
 import { BoardService } from './board.service';
 import { MissionGeneratorService } from './mission-generator.service';
+import { ZombieCatalogService } from './zombie-catalog.service';
 
 const createTurnBonuses = (): SurvivorTurnBonuses => ({
   freeSearchUsed: false,
@@ -409,6 +410,7 @@ export class GameStateService {
   );
   private readonly missionGenerator = inject(MissionGeneratorService);
   private readonly boardService = inject(BoardService);
+  private readonly zombieCatalog = inject(ZombieCatalogService);
   readonly turn = signal(1);
   readonly phase = signal<GamePhase>('PLAYERS');
   readonly status = signal<GameStatus>('START');
@@ -1241,9 +1243,10 @@ export class GameStateService {
         if (Math.floor(Math.random() * 6) + 1 < 4) continue;
         killIds.add(zombie.id);
         this.recordZombieKill(survivor.id, zombie.type);
-        const xp = ZOMBIE_CATALOG[zombie.type].xpReward;
+        const stats = this.zombieCatalog.statsForZombie(zombie);
+        const xp = stats.xpReward;
         this.addExperience(survivor.id, xp);
-        this.addCombatLog(`${survivor.name} atropella a un ${ZOMBIE_CATALOG[zombie.type].name} y obtiene ${xp} XP.`);
+        this.addCombatLog(`${survivor.name} atropella a un ${stats.name} y obtiene ${xp} XP.`);
       }
       for (const pedestrian of this.survivors().filter((candidate) =>
         candidate.hp > 0 &&
@@ -1615,6 +1618,10 @@ export class GameStateService {
         };
       });
     }
+    const initialZombies = this.createInitialMissionZombies(
+      mission.initialZombies ?? [],
+      preparedZones,
+    );
     this.zones.set(preparedZones);
     this.vehicles.set(
       structuredClone(mission.initialVehicles ?? [])
@@ -1677,14 +1684,7 @@ export class GameStateService {
       victoryRules,
       ...(initialSurvivorPositions ? { initialSurvivorPositions } : {}),
     });
-    this.missionMeta.set({
-      id: mission.id,
-      name: mission.name,
-      description: mission.description,
-      story: mission.story,
-      survivorCount: mission.survivorCount ?? DEFAULT_SURVIVOR_IDS.length,
-      victoryRules,
-    });
+    this.missionMeta.set(this.missionMetaFrom(mission, victoryRules));
     if (mission.zones) {
       const safeStreetZoneIds = this.zones()
         .filter(
@@ -1703,6 +1703,9 @@ export class GameStateService {
           zoneId: zombieZoneIds[index % zombieZoneIds.length],
         })),
       );
+    }
+    if (initialZombies.length > 0) {
+      this.zombies.update((zombies) => [...zombies, ...initialZombies]);
     }
     if (startingZoneId) {
       this.survivors.update((survivors) =>
@@ -4543,6 +4546,10 @@ export class GameStateService {
             exitStartsLocked: mission.exitStartsLocked,
             notes: mission.notes,
             initialVehicles: mission.initialVehicles,
+            allowedEnemyIds: mission.allowedEnemyIds?.length
+              ? mission.allowedEnemyIds
+              : undefined,
+            initialZombies: structuredClone(mission.initialZombies ?? []),
           }
         : null,
       pendingFoundItem: this.pendingFoundItem(),
@@ -4753,7 +4760,10 @@ export class GameStateService {
     return message;
   }
 
-  private missionMetaFrom(mission: Mission | null): MissionMeta | null {
+  private missionMetaFrom(
+    mission: Mission | null,
+    victoryRules = mission?.victoryRules,
+  ): MissionMeta | null {
     if (!mission) return null;
     return {
       id: mission.id,
@@ -4761,8 +4771,39 @@ export class GameStateService {
       description: mission.description,
       story: mission.story,
       survivorCount: mission.survivorCount ?? DEFAULT_SURVIVOR_IDS.length,
-      victoryRules: mission.victoryRules,
+      victoryRules,
+      allowedEnemyIds: mission.allowedEnemyIds?.length
+        ? mission.allowedEnemyIds
+        : undefined,
     };
+  }
+
+  private createInitialMissionZombies(
+    placements: InitialZombiePlacement[],
+    zones: Zone[],
+  ): Zombie[] {
+    const zonesById = new Map(zones.map((zone) => [zone.id, zone]));
+    return placements.flatMap((placement) => {
+      const zone = zonesById.get(placement.zoneId);
+      const enemy = this.zombieCatalog.find(placement.catalogId);
+      if (
+        !zone ||
+        zone.type === 'VOID' ||
+        !enemy ||
+        !Number.isInteger(placement.count) ||
+        placement.count < 1 ||
+        placement.count > 6
+      ) {
+        throw new Error('La misión contiene una colocación inicial de enemigos no válida.');
+      }
+      return Array.from({ length: placement.count }, () => ({
+        id: crypto.randomUUID(),
+        type: enemy.type,
+        catalogId: enemy.id,
+        zoneId: zone.id,
+        hp: enemy.maxHp,
+      }));
+    });
   }
 
   private grantObjectiveReward(survivorId: string, weapon: Weapon): void {

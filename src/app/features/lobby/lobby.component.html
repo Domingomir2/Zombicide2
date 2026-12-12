@@ -54,6 +54,14 @@
     } @placeholder {
       <p class="config-notice" role="status">Preparando el editor de supervivientes…</p>
     }
+  } @else if (showZombieEditor() && sync.isSuperAdmin()) {
+    @defer (when showZombieEditor()) {
+      @if (showZombieEditor()) {
+        <app-zombie-editor (cancelled)="showZombieEditor.set(false)" />
+      }
+    } @placeholder {
+      <p class="config-notice" role="status">Preparando el editor de enemigos…</p>
+    }
   } @else if (activeLobbyTab() === 'history') {
     <app-lobby-leaderboard />
   } @else if (!sync.isInSession()) {
@@ -350,6 +358,9 @@
       @if (sync.isSuperAdmin()) {
         <button type="button" class="mission-create" (click)="openSurvivorEditor()">
           🧬 Editor de Supervivientes
+        </button>
+        <button type="button" class="mission-create" (click)="openZombieEditor()">
+          🧟 Editor de Enemigos
         </button>
       }
       @if (survivorCatalog()?.loadError(); as catalogError) {

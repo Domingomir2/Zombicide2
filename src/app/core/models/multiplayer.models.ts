@@ -1,9 +1,14 @@
 import type { ActiveTrapChallenge, DroppedKeyItem, Zone } from './board.models';
 import type { Weapon } from './card.models';
-import type { Skill, Survivor, Zombie } from './entity.models';
+import type {
+  Skill,
+  Survivor,
+  Zombie,
+  ZombieAbilityId,
+} from './entity.models';
 import type { SurvivorSkillTree } from './entity.models';
 import type { SurvivorMatchStats } from './entity.models';
-import type { ActiveMissionNote, CombatLogEntry, DangerLevel, GameStatus, MissionMeta, MissionNote, MissionVictoryRules, PendingObjectiveChoice, UnlockedColors, Vehicle, ZombieType } from './game.models';
+import type { ActiveMissionNote, CombatLogEntry, DangerLevel, GameStatus, InitialZombiePlacement, MissionMeta, MissionNote, MissionVictoryRules, PendingObjectiveChoice, UnlockedColors, Vehicle, ZombieType } from './game.models';
 
 export interface MissionDefinition {
   id: string;
@@ -27,6 +32,8 @@ export interface MissionDefinition {
   startingZoneId?: string;
   initialSurvivorPositions?: string[];
   updatedAt?: string;
+  allowedEnemyIds?: string[];
+  initialZombies?: InitialZombiePlacement[];
 }
 
 export interface UserMissionRow {
@@ -52,6 +59,8 @@ export interface UserMissionRow {
     victoryRules?: MissionVictoryRules;
     exitStartsLocked?: boolean;
     notes?: MissionNote[];
+    allowedEnemyIds?: string[];
+    initialZombies?: InitialZombiePlacement[];
   };
   created_at: string;
   updated_at: string;
@@ -73,6 +82,26 @@ export interface SurvivorCatalogRow {
 }
 
 export type SurvivorCatalogWrite = Omit<SurvivorCatalogRow, 'updated_at'>;
+
+export interface ZombieCatalogRow {
+  id: string;
+  base_type: ZombieType;
+  name: string;
+  description: string;
+  max_hp: number;
+  actions_per_turn: number;
+  min_damage_required: number;
+  xp_reward: number;
+  spawn_weight: number;
+  special_abilities: ZombieAbilityId[];
+  avatar_image: string | null;
+  badge_color: string;
+  is_built_in: boolean;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export type ZombieCatalogWrite = Omit<ZombieCatalogRow, 'updated_at' | 'updated_by'>;
 
 export type UserMissionWrite = Omit<
   UserMissionRow,
@@ -135,6 +164,8 @@ export interface PersistedGameState {
     exitStartsLocked?: boolean;
     notes?: MissionNote[];
     initialVehicles?: Vehicle[];
+    allowedEnemyIds?: string[];
+    initialZombies?: InitialZombiePlacement[];
   } | null;
   pendingFoundItem: Weapon | null;
   pendingFoundChoices?: Weapon[];

@@ -331,6 +331,7 @@ export class BoardService {
     targetZoneId: string,
     canOpenClosedDoors = false,
     unlockedColors?: UnlockedColors,
+    ignoreWalls = false,
   ): string[] {
     const zoneById = new Map(zones.map((zone) => [zone.id, zone]));
     const start = zoneById.get(startZoneId);
@@ -351,9 +352,9 @@ export class BoardService {
         if (
           sourceKey === neighborKey ||
           !this.areOrthogonallyAdjacent(source, neighbor) ||
-          !(canOpenClosedDoors
+          !(ignoreWalls || (canOpenClosedDoors
             ? this.canGameMasterTraverseConnection(source, neighbor, unlockedColors)
-            : this.hasOpenConnection(source, neighbor))
+            : this.hasOpenConnection(source, neighbor)))
         ) continue;
 
         const neighbors = logicalNeighbors.get(sourceKey) ?? new Map<string, string>();

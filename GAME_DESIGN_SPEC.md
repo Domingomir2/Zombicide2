@@ -259,9 +259,7 @@ Estructura recomendada dentro de `src/app/`:
   * **Perros Zombi (`PACK_HUNTER`):** 3 acciones por turno (`actionsPerTurn: 3`), baja prioridad de blanco o ataque rápido.
   * **Cuervos Zombi (`IGNORE_WALLS_LOS`):** Ignoran muros y puertas cerradas al calcular rutas de movimiento (`AiDirectorService`) y pueden ser atacados por encima de obstáculos.
   * **Abominaciones Especiales (`REGENERATE_END_TURN`, `NO_MOLOTOV_IMMUNE`, `AURA_EXTRA_ACTIVATION`):** Variantes de jefe con regeneración al final de ronda o activación de horda.
-* **Agrupación Visual por Variante (`zombieTypeId`):** En el tablero (`BoardComponent`), las fichas de enemigos se agrupan por su identificador de variante (`zombie.catalogId ?? zombie.type`) mostrando su icono/retrato personalizado y el contador numérico (`×N`).
-
-
+* **Agrupación Visual por Variante (`zombieTypeId`) y Ficha Circular Sin Deformación:** En el tablero (`BoardComponent`), las fichas de enemigos se agrupan por su identificador de variante (`zombie.catalogId ?? zombie.type`). Cuando la variante disponga de `avatarImage`, debe renderizarse como una **ficha circular perfecta (`aspect-ratio: 1 / 1; width: calc(34px * var(--board-zoom, 1)); height: calc(34px * var(--board-zoom, 1)); border-radius: 50%; padding: 0;`)** con un borde limpio de `2px solid` del `badgeColor` asignado (sin rellenos ovalados ni estiramiento horizontal), mostrando la imagen con `object-fit: cover` y superponiendo el contador numérico (`×N`) como una mini-píldora flotante en la esquina inferior derecha (`position: absolute; bottom: -4px; right: -6px;`).
 
 ### 3.4. Estructura del Turno (Detalle de Reglas y Acciones)
 * **Reglas Oficiales de Búsqueda (Zombicide 2.ª Edición) y Reorganización Gratuita:**
@@ -1111,6 +1109,12 @@ export interface PlayerLeaderboardEntry {
   unlockedAchievements: AchievementBadge[];
 }
 
+export interface InitialZombiePlacement {
+  zoneId: string;
+  catalogId: string; // ID de variante en ZombieCatalogService (ej. 'ABOMINATION', 'ZOMBIE_DOG', 'TOXIC_WALKER')
+  count: number;     // Cantidad de unidades de esa variante en esa casilla (ej. 1 a 6)
+}
+
 export interface MissionDefinition {
   id: string;
   missionKey: string;
@@ -1129,6 +1133,8 @@ export interface MissionDefinition {
   exitStartsLocked?: boolean;
   notes?: MissionNote[];
   initialVehicles?: Vehicle[];
+  allowedEnemyIds?: string[]; // IDs de variantes de ZombieCatalogService permitidas en esta misión (vacío/undefined = todas las variantes con spawnWeight > 0)
+  initialZombies?: InitialZombiePlacement[]; // Enemigos precolocados en casillas desde el inicio de la partida
 }
 
 export interface Zombie {
@@ -1342,6 +1348,14 @@ export interface GameSnapshot {
   bossStunnedTurns: number;                   // Turnos restantes de aturdimiento del Jefe/Abominación
   countdownTurnRemaining: number | null;      // Contador activo (ej. 7 turnos) tras START_COUNTDOWN_DIE
   pendingRemoteNoiseAmount: number | null; // > 0 mientras el jugador elige casilla para colocar ruido remoto
+  missionMeta?: {
+    name: string;
+    description: string;
+    story?: string;
+    survivorCount: number;
+    victoryRules?: MissionVictoryRules;
+    allowedEnemyIds?: string[]; // Se sincroniza con todos los jugadores de la sala
+  };
 }
 
 export interface PlayerAssignment {
@@ -1505,6 +1519,10 @@ export interface SupabaseGameRow {
         6. **Drag & Drop Visual de Elementos en el Tablero (`MissionEditorComponent`):**
            * Permitir arrastrar y soltar (*HTML5 Drag & Drop*) los elementos colocados en el mapa (**Objetivos** con su `objectiveConfig`, **Zonas de Aparición** conservando su `spawnOrder` y `spawnColor`, **Cofres / Cajas de Arma Macarra**, **Notas de Escenario** actualizando `note.targetZoneId`, **Interruptores**, **Vehículos** y **Puntos de Inicio de Supervivientes**) desde una casilla hacia cualquier otra casilla jugable (`type !== 'VOID'`).
            * **Validación y Actualización Automática:** Al soltar sobre una casilla destino válida, transferir el elemento (o intercambiar si ya existe otro del mismo tipo), bloquear el soltado sobre zonas `VOID` o incompatibles (ej. vehículos fuera de `STREET`), actualizar las referencias de zona en `notes` / `initialSurvivors` / `initialVehicles` y re-ejecutar la validación BFS.
+      * **Configuración de Horda / Enemigos Permitidos por Misión (`allowedEnemyIds`):**
+        * En `MissionEditorComponent` (sección de configuración general de la misión), añadir un selector múltiple de **Variantes de Enemigos Activas** leyendo dinámicamente el catálogo de `ZombieCatalogService` (con botones rápidos **"Todos los enemigos"**, **"Solo Clásicos"** y selección individual mediante checkboxes/píldoras para crear escenarios temáticos, ej. solo *Perros Zombi* y *Cuervos Zombi*, o *Caminantes Tóxicos*).
+        * Al iniciar la partida en `GameStateService`, guardar `allowedEnemyIds` dentro de `missionMeta` para que se sincronice en multijugador y se conserve al pulsar *Deshacer*.
+        * En `AiDirectorService`, filtrar las variantes elegibles en el **Spawn** (tanto al abrir edificios como en las `SPAWN_ZONE`) utilizando `missionMeta.allowedEnemyIds` (si está definido y no vacío), respetando el `spawnWeight` de cada variante seleccionada.
       * **Imagen de Fondo del Tablero en el Editor y Partida (`boardBackgroundImage`):**
           * Añadir en `MissionEditorComponent` un selector de archivo local (**"Subir Fondo de Mapa"**) y botón **"Quitar Fondo"**, junto con un control deslizante de opacidad de superposición de cuadrícula (`gridOverlayOpacity`) para alinear fácilmente las casillas, muros y puertas sobre la imagen cargada (ej. una loseta 3×3).
           * Comprimir la imagen en cliente con `<canvas>` antes de guardarla en `MissionDefinition.boardBackgroundImage` para que pueda guardarse en `user_missions`, exportarse/importarse en JSON y sincronizarse en `games.state` para todos los navegadores conectados.
@@ -1682,6 +1700,13 @@ export interface SupabaseGameRow {
         * En `AiDirectorService`, generar enemigos usando las variantes activas de `ZombieCatalogService` (respetando `spawnWeight`), ejecutar hasta `actionsPerTurn` pasos (ej. 3 acciones para *Perros Zombi*) y permitir atravesar muros/puertas cerradas si tiene `IGNORE_WALLS_MOVEMENT` (*Cuervos*).
         * En `CombatService`, aplicar `TOXIC_SPLASH`, `RANGED_IMMUNE`, `ARMORED_RANGED`, `LOW_TARGET_PRIORITY` y `MOLOTOV_RESISTANT`.
         * En `BoardComponent`, agrupar los enemigos por `catalogId ?? type` mostrando su icono/retrato, color y contador `×N`.
+      * **Configuración de Horda / Enemigos Permitidos por Misión (`allowedEnemyIds`):**
+        * En `MissionEditorComponent` (sección de configuración general de la misión), añadir un selector múltiple de **Variantes de Enemigos Activas** leyendo dinámicamente el catálogo de `ZombieCatalogService` (con botones rápidos **"Todos los enemigos"**, **"Solo Clásicos"** y selección individual mediante checkboxes/píldoras para crear escenarios temáticos, ej. solo *Perros Zombi* y *Cuervos Zombi*, o *Caminantes Tóxicos*).
+        * Al iniciar la partida en `GameStateService`, guardar `allowedEnemyIds` dentro de `missionMeta` para que se sincronice en multijugador y se conserve al pulsar *Deshacer*.
+        * En `AiDirectorService`, filtrar las variantes elegibles en el **Spawn** (tanto al abrir edificios como en las `SPAWN_ZONE`) utilizando `missionMeta.allowedEnemyIds` (si está definido y no vacío), respetando el `spawnWeight` de cada variante seleccionada.
+      * **Colocación Manual de Enemigos Iniciales en Casillas (`initialZombies`):**
+        * En `MissionEditorComponent`, permitir añadir, incrementar/reducir cantidad (`+` / `-`) o arrastrar (*Drag & Drop*) **enemigos precolocados (`InitialZombiePlacement`)** elegidos del catálogo `ZombieCatalogService` (ej. `1 Abominación`, `2 Perros Zombi`, `3 Caminantes Tóxicos`) sobre cualquier casilla jugable (`type !== 'VOID'`).
+        * Mostrar una badge con el icono/color y cantidad (`×N`) en la casilla del editor. Al iniciar la partida en `GameStateService`, instanciar cada enemigo con `crypto.randomUUID()`, su `hp` según `ZombieCatalogService` y su `catalogId` correspondiente (respetando la niebla de guerra si está dentro de un edificio cerrado).
 
 ---
 

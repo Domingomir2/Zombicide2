@@ -1,0 +1,55 @@
+import type { ZombieStats } from '../models/entity.models';
+import { ZOMBIE_CATALOG } from '../models/entity.models';
+
+export const BUILT_IN_ZOMBIES: ZombieStats[] = [
+  { ...ZOMBIE_CATALOG.WALKER, id: 'WALKER', spawnWeight: 10 },
+  {
+    ...ZOMBIE_CATALOG.WALKER,
+    id: 'TOXIC_WALKER',
+    name: 'Caminante Tóxico',
+    description: 'Al morir cuerpo a cuerpo, hiere al superviviente que lo atacó.',
+    spawnWeight: 2,
+    specialAbilities: ['TOXIC_SPLASH'],
+    badgeColor: '#65a30d',
+  },
+  {
+    ...ZOMBIE_CATALOG.WALKER,
+    id: 'FLESHLESS_WALKER',
+    name: 'Caminante Descarnado',
+    description: 'Es inmune a los ataques a distancia.',
+    spawnWeight: 2,
+    specialAbilities: ['RANGED_IMMUNE'],
+    badgeColor: '#a3a3a3',
+  },
+  {
+    ...ZOMBIE_CATALOG.WALKER,
+    id: 'ARMORED_WALKER',
+    name: 'Caminante Blindado',
+    description: 'Ignora los impactos a distancia de daño 1.',
+    spawnWeight: 2,
+    specialAbilities: ['ARMORED_RANGED'],
+    badgeColor: '#64748b',
+  },
+  { ...ZOMBIE_CATALOG.RUNNER, id: 'RUNNER', spawnWeight: 8 },
+  { ...ZOMBIE_CATALOG.FATTY, id: 'FATTY', spawnWeight: 6 },
+  {
+    ...ZOMBIE_CATALOG.RUNNER,
+    id: 'ZOMBIE_DOG',
+    name: 'Perros Zombi',
+    description: 'La jauría puede realizar hasta tres activaciones por turno.',
+    actionsPerTurn: 3,
+    xpReward: 2,
+    spawnWeight: 3,
+    badgeColor: '#a16207',
+  },
+  {
+    ...ZOMBIE_CATALOG.RUNNER,
+    id: 'MURDER_CROWS',
+    name: 'Cuervos Zombi',
+    description: 'Se desplazan sobre muros y puertas cerradas y son difíciles de alcanzar.',
+    spawnWeight: 2,
+    specialAbilities: ['IGNORE_WALLS_MOVEMENT', 'LOW_TARGET_PRIORITY'],
+    badgeColor: '#475569',
+  },
+  { ...ZOMBIE_CATALOG.ABOMINATION, id: 'ABOMINATION', spawnWeight: 2 },
+];

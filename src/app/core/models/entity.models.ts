@@ -467,6 +467,7 @@ export const SKILL_TIER_CATALOG: readonly Skill[] = [
 export interface Zombie {
   id: string;
   type: ZombieType;
+  catalogId?: string;
   zoneId: string;
   hp: number;
   isGameMaster?: boolean;
@@ -476,7 +477,17 @@ export interface Zombie {
   stunnedTurnsRemaining?: number;
 }
 
+export type ZombieAbilityId =
+  | 'TOXIC_SPLASH'
+  | 'RANGED_IMMUNE'
+  | 'ARMORED_RANGED'
+  | 'IGNORE_WALLS_MOVEMENT'
+  | 'LOW_TARGET_PRIORITY'
+  | 'REGENERATE_ROUND_END'
+  | 'MOLOTOV_RESISTANT';
+
 export interface ZombieStats {
+  id: string;
   type: ZombieType;
   name: string;
   maxHp: number;
@@ -484,10 +495,16 @@ export interface ZombieStats {
   minDamageRequired: number;
   xpReward: number;
   description: string;
+  spawnWeight?: number;
+  specialAbilities?: ZombieAbilityId[];
+  avatarImage?: string;
+  badgeColor?: string;
+  isBuiltIn?: boolean;
 }
 
 export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
   WALKER: {
+    id: 'WALKER',
     type: 'WALKER',
     name: 'Caminante',
     maxHp: 1,
@@ -495,8 +512,13 @@ export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
     minDamageRequired: 1,
     xpReward: 1,
     description: 'Zombi estándar lento.',
+    spawnWeight: 10,
+    specialAbilities: [],
+    badgeColor: '#d16a4e',
+    isBuiltIn: true,
   },
   RUNNER: {
+    id: 'RUNNER',
     type: 'RUNNER',
     name: 'Corredor',
     maxHp: 1,
@@ -504,8 +526,13 @@ export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
     minDamageRequired: 1,
     xpReward: 1,
     description: 'Se activa dos veces por turno.',
+    spawnWeight: 8,
+    specialAbilities: [],
+    badgeColor: '#d18d3e',
+    isBuiltIn: true,
   },
   FATTY: {
+    id: 'FATTY',
     type: 'FATTY',
     name: 'Gordo',
     maxHp: 2,
@@ -513,8 +540,13 @@ export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
     minDamageRequired: 2,
     xpReward: 1,
     description: 'Requiere armas de daño 2 o superior.',
+    spawnWeight: 6,
+    specialAbilities: [],
+    badgeColor: '#8c694d',
+    isBuiltIn: true,
   },
   ABOMINATION: {
+    id: 'ABOMINATION',
     type: 'ABOMINATION',
     name: 'Abominación',
     maxHp: 3,
@@ -522,5 +554,9 @@ export const ZOMBIE_CATALOG: Record<ZombieType, ZombieStats> = {
     minDamageRequired: 3,
     xpReward: 5,
     description: 'Monstruo imparable. Requiere daño 3 o Molotov.',
+    spawnWeight: 2,
+    specialAbilities: [],
+    badgeColor: '#873e3d',
+    isBuiltIn: true,
   },
 };

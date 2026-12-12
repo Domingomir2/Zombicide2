@@ -11,6 +11,7 @@ import type {
 } from '../../core/models/board.models';
 import { PIMP_WEAPONS, WEAPON_CATALOG } from '../../core/models/card.models';
 import type {
+  InitialZombiePlacement,
   MissionNote,
   MissionVictoryRules,
   NoteEffectType,
@@ -26,6 +27,7 @@ import {
   type MissionGridSize,
 } from '../../core/services/mission-generator.service';
 import { MissionService } from '../../core/services/mission.service';
+import { ZombieCatalogService } from '../../core/services/zombie-catalog.service';
 import {
   MissionStoryAiService,
   type MissionStoryTone,
@@ -40,7 +42,7 @@ import { MissionEditorJsonControlsComponent } from './mission-editor-json-contro
 import { MissionBriefingModalComponent } from '../hud/mission-briefing-modal/mission-briefing-modal.component';
 
 type EditorTool = ZoneType | VehicleType | 'SPAWN' | 'CHEST' | 'OBJECTIVE' | 'SWITCH' | 'START' | 'GROUP' | 'UNGROUP';
-type EditorDraggableKind = 'OBJECTIVE' | 'SPAWN' | 'CHEST' | 'NOTE' | 'SWITCH' | 'VEHICLE' | 'SURVIVOR';
+type EditorDraggableKind = 'OBJECTIVE' | 'SPAWN' | 'CHEST' | 'NOTE' | 'SWITCH' | 'VEHICLE' | 'SURVIVOR' | 'ZOMBIE';
 type EditorDraggableItem = {
   kind: EditorDraggableKind;
   sourceZoneId: string;
@@ -61,6 +63,7 @@ type NotePreset = {
 };
 const isTacticalColor = (value: string): value is TacticalColor =>
   value === 'RED' || value === 'BLUE' || value === 'GREEN';
+const CLASSIC_ENEMY_IDS = new Set(['WALKER', 'RUNNER', 'FATTY', 'ABOMINATION']);
 const CLEAN_MAP_TEMPLATES: ReadonlyArray<{
   id: string;
   label: string;
@@ -276,6 +279,29 @@ export class MissionEditorComponent implements OnInit {
     const zone = this.selectedObjectiveZone();
     return zone ? this.objectiveConfigFor(zone) : null;
   });
+  protected readonly selectedPlayableZone = computed(() => {
+    const zoneId = this.selectedEditorZoneId();
+    return this.draft()?.zones.find((zone) =>
+      zone.id === zoneId && zone.type !== 'VOID',
+    ) ?? null;
+  });
+  protected readonly selectedInitialZombies = computed<
+    Array<{ placement: InitialZombiePlacement; index: number }>
+  >(() => {
+    const zoneId = this.selectedPlayableZone()?.id;
+    return (this.draft()?.initialZombies ?? []).flatMap((placement, index) =>
+      placement.zoneId === zoneId ? [{ placement, index }] : [],
+    );
+  });
+  protected readonly initialZombiesByZone = computed(() => {
+    const groups = new Map<string, InitialZombiePlacement[]>();
+    for (const placement of this.draft()?.initialZombies ?? []) {
+      const placements = groups.get(placement.zoneId) ?? [];
+      placements.push(placement);
+      groups.set(placement.zoneId, placements);
+    }
+    return groups;
+  });
   protected readonly briefingPreview = computed<MissionDefinition | null>(() => {
     const mission = this.draft();
     return mission
@@ -293,7 +319,9 @@ export class MissionEditorComponent implements OnInit {
   protected readonly statusMessage = signal('');
   private readonly generator = inject(MissionGeneratorService);
   private readonly missions = inject(MissionService);
+  private readonly zombieCatalog = inject(ZombieCatalogService);
   private readonly storyAi = inject(MissionStoryAiService);
+  protected readonly enemyVariants = computed(() => this.zombieCatalog.catalog());
   protected readonly validationMessage = computed(() => {
     const draft = this.draft();
     if (!draft) return 'Prepara el mapa antes de guardar.';
@@ -402,6 +430,71 @@ export class MissionEditorComponent implements OnInit {
     )?.id ?? this.draft()?.notes.find((note) => note.noteNumber === zone.noteNumber)?.id;
   }
 
+  protected selectInitialZombieZone(event: Event): void {
+    const zoneId = (event.target as HTMLSelectElement).value;
+    this.selectedEditorZoneId.set(zoneId || null);
+  }
+
+  protected selectEditorZone(zoneId: string, event: MouseEvent): void {
+    event.stopPropagation();
+    this.selectedEditorZoneId.set(zoneId);
+  }
+
+  protected addInitialZombie(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const catalogId = select.value;
+    select.value = '';
+    const draft = this.draft();
+    const zone = this.selectedPlayableZone();
+    const enemy = this.zombieCatalog.find(catalogId);
+    if (!draft || !zone || !enemy) {
+      this.error.set('Selecciona una casilla accesible y una variante de enemigo válida.');
+      return;
+    }
+    const initialZombies = [...(draft.initialZombies ?? [])];
+    const existingIndex = initialZombies.findIndex((placement) =>
+      placement.zoneId === zone.id &&
+      placement.catalogId === catalogId &&
+      placement.count < 6,
+    );
+    if (existingIndex >= 0) {
+      initialZombies[existingIndex] = {
+        ...initialZombies[existingIndex],
+        count: initialZombies[existingIndex].count + 1,
+      };
+    } else {
+      initialZombies.push({ zoneId: zone.id, catalogId, count: 1 });
+    }
+    this.updateDraft({ initialZombies });
+    this.error.set('');
+  }
+
+  protected adjustInitialZombie(index: number, amount: -1 | 1): void {
+    const placements = [...(this.draft()?.initialZombies ?? [])];
+    const placement = placements[index];
+    if (!placement || placement.count + amount < 1 || placement.count + amount > 6) return;
+    placements[index] = { ...placement, count: placement.count + amount };
+    this.updateDraft({ initialZombies: placements });
+  }
+
+  protected removeInitialZombie(index: number): void {
+    const placements = [...(this.draft()?.initialZombies ?? [])];
+    placements.splice(index, 1);
+    this.updateDraft({ initialZombies: placements });
+  }
+
+  protected zombieNameFor(catalogId: string): string {
+    return this.zombieCatalog.find(catalogId)?.name ?? catalogId;
+  }
+
+  protected initialZombiesForZone(zoneId: string): InitialZombiePlacement[] {
+    return this.initialZombiesByZone().get(zoneId) ?? [];
+  }
+
+  protected zombieBadgeColor(catalogId: string): string {
+    return this.zombieCatalog.find(catalogId)?.badgeColor ?? '#58614f';
+  }
+
   private editorItemExistsAtSource(
     draft: MissionDraft,
     item: EditorDraggableItem,
@@ -415,6 +508,9 @@ export class MissionEditorComponent implements OnInit {
       case 'SWITCH': return source.switchColor !== undefined;
       case 'VEHICLE': return draft.initialVehicles?.some((vehicle) =>
         vehicle.id === item.payloadId && vehicle.zoneId === source.id,
+      ) ?? false;
+      case 'ZOMBIE': return draft.initialZombies?.some((placement) =>
+        placement.catalogId === item.payloadId && placement.zoneId === source.id,
       ) ?? false;
       case 'SURVIVOR': {
         const index = Number(item.payloadId);
@@ -518,6 +614,29 @@ export class MissionEditorComponent implements OnInit {
               : vehicle,
         ),
       };
+    }
+    if (item.kind === 'ZOMBIE') {
+      const placements = draft.initialZombies ?? [];
+      const movingIndex = placements.findIndex((placement) =>
+        placement.zoneId === source.id && placement.catalogId === item.payloadId,
+      );
+      const movingPlacement = placements[movingIndex];
+      if (!movingPlacement) return {};
+      const nextPlacements = placements.filter((_, index) => index !== movingIndex);
+      const destinationIndex = nextPlacements.findIndex((placement) =>
+        placement.zoneId === destination.id &&
+        placement.catalogId === movingPlacement.catalogId &&
+        placement.count + movingPlacement.count <= 6,
+      );
+      if (destinationIndex >= 0) {
+        nextPlacements[destinationIndex] = {
+          ...nextPlacements[destinationIndex],
+          count: nextPlacements[destinationIndex].count + movingPlacement.count,
+        };
+      } else {
+        nextPlacements.push({ ...movingPlacement, zoneId: destination.id });
+      }
+      return { initialZombies: nextPlacements };
     }
 
     const survivorIndex = Number(item.payloadId);
@@ -1112,6 +1231,7 @@ export class MissionEditorComponent implements OnInit {
       zones: structuredClone(scenario.zones),
       initialSurvivors: [],
       initialVehicles: [],
+      initialZombies: [],
       startingZoneId: scenario.startingZoneId,
       initialSurvivorPositions: [...scenario.initialSurvivorPositions],
       notes: structuredClone(scenario.notes),
@@ -1136,6 +1256,7 @@ export class MissionEditorComponent implements OnInit {
       zones,
       initialSurvivors: [],
       initialVehicles: [],
+      initialZombies: [],
       startingZoneId,
       initialSurvivorPositions: Array.from(
         { length: draft.survivorCount },
@@ -1158,6 +1279,42 @@ export class MissionEditorComponent implements OnInit {
           ? { description: value }
           : { story: value },
     );
+  }
+
+  protected isEnemyAllowed(enemyId: string): boolean {
+    const selectedIds = this.draft()?.allowedEnemyIds;
+    return !selectedIds?.length || selectedIds.includes(enemyId);
+  }
+
+  protected updateAllowedEnemy(event: Event, enemyId: string): void {
+    const catalogIds = this.enemyVariants().map((enemy) => enemy.id);
+    if (!catalogIds.includes(enemyId)) return;
+    const selectedIds = this.draft()?.allowedEnemyIds;
+    const nextSelection = new Set(selectedIds?.length ? selectedIds : catalogIds);
+    if ((event.target as HTMLInputElement).checked) {
+      nextSelection.add(enemyId);
+    } else {
+      nextSelection.delete(enemyId);
+    }
+    const allowedEnemyIds = catalogIds.filter((id) => nextSelection.has(id));
+    this.updateDraft({
+      allowedEnemyIds: allowedEnemyIds.length > 0 && allowedEnemyIds.length < catalogIds.length
+        ? allowedEnemyIds
+        : undefined,
+    });
+  }
+
+  protected allowAllEnemies(): void {
+    this.updateDraft({ allowedEnemyIds: undefined });
+  }
+
+  protected allowClassicEnemies(): void {
+    const allowedEnemyIds = this.enemyVariants()
+      .filter((enemy) => CLASSIC_ENEMY_IDS.has(enemy.id))
+      .map((enemy) => enemy.id);
+    this.updateDraft({
+      allowedEnemyIds: allowedEnemyIds.length ? allowedEnemyIds : undefined,
+    });
   }
 
   protected updateStoryTone(event: Event): void {
@@ -1345,6 +1502,7 @@ export class MissionEditorComponent implements OnInit {
       gridSize,
       zones: generated.zones ?? [],
       initialVehicles: [],
+      initialZombies: [],
       startingZoneId: generated.startingZoneId,
       initialSurvivorPositions: Array.from(
         { length: this.draft()?.survivorCount ?? 2 },
@@ -1359,6 +1517,7 @@ export class MissionEditorComponent implements OnInit {
     this.error.set('');
     const changedZone = draft.zones.find((zone) => zone.id === zoneId);
     if (!changedZone) return;
+    this.selectedEditorZoneId.set(zoneId);
     if (this.activeTool() === 'GROUP') {
       this.selectRoomGroupZone(zoneId, draft.zones);
       return;
@@ -1540,6 +1699,13 @@ export class MissionEditorComponent implements OnInit {
       initialVehicles: (draft.initialVehicles ?? []).filter((vehicle) =>
         zones.some((zone) => zone.id === vehicle.zoneId && zone.type === 'STREET'),
       ),
+      ...(isVoiding
+        ? {
+            initialZombies: (draft.initialZombies ?? []).filter(
+              (placement) => placement.zoneId !== zoneId,
+            ),
+          }
+        : {}),
       ...(needsRelocation
         ? { startingZoneId, initialSurvivorPositions, initialSurvivors }
         : {}),
@@ -1711,6 +1877,7 @@ export class MissionEditorComponent implements OnInit {
     this.updateDraft({
       zones: generated.zones ?? [],
       initialVehicles: [],
+      initialZombies: [],
       startingZoneId: generated.startingZoneId,
       initialSurvivorPositions: Array.from(
         { length: draft.survivorCount },

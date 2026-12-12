@@ -13,6 +13,7 @@ import type { Survivor } from '../models/entity.models';
 import { DEFAULT_MISSION_VICTORY_RULES } from '../models/game.models';
 import type {
   DangerLevel,
+  InitialZombiePlacement,
   Mission,
   MissionNote,
   MissionVictoryRules,
@@ -41,6 +42,8 @@ interface PortableMission {
   victoryRules?: MissionVictoryRules;
   exitStartsLocked?: boolean;
   notes?: MissionNote[];
+  allowedEnemyIds?: string[];
+  initialZombies?: InitialZombiePlacement[];
 }
 
 const DANGER_LEVELS: DangerLevel[] = ['BLUE', 'YELLOW', 'ORANGE', 'RED'];
@@ -69,6 +72,38 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
+const parseInitialZombiePlacements = (
+  value: unknown,
+  zones: Zone[],
+): InitialZombiePlacement[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error('La lista de enemigos iniciales no es válida.');
+  const zonesById = new Map(zones.map((zone) => [zone.id, zone]));
+  return value.map((placement) => {
+    if (!isRecord(placement)) {
+      throw new Error('La lista de enemigos iniciales contiene datos no válidos.');
+    }
+    const zoneId = placement['zoneId'];
+    const catalogId = placement['catalogId'];
+    const count = placement['count'];
+    if (
+      typeof zoneId !== 'string' ||
+      typeof catalogId !== 'string' ||
+      !catalogId.trim() ||
+      !isFiniteNumber(count) ||
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > 6
+    ) {
+      throw new Error('Cada enemigo inicial debe tener una variante y una cantidad de 1 a 6 en casilla jugable.');
+    }
+    const zone = zonesById.get(zoneId);
+    if (!zone || zone.type === 'VOID') {
+      throw new Error('Cada enemigo inicial debe tener una variante y una cantidad de 1 a 6 en casilla jugable.');
+    }
+    return { zoneId, catalogId: catalogId.trim(), count };
+  });
+};
 const isDangerLevel = (value: unknown): value is DangerLevel =>
   typeof value === 'string' && DANGER_LEVELS.includes(value as DangerLevel);
 
@@ -281,6 +316,12 @@ export class MissionService {
       startingZoneId: definition.startingZoneId,
       initialSurvivorPositions: definition.initialSurvivorPositions,
       initialVehicles: structuredClone(definition.initialVehicles ?? []),
+      allowedEnemyIds: definition.allowedEnemyIds?.length
+        ? definition.allowedEnemyIds
+        : undefined,
+      initialZombies: definition.initialZombies?.length
+        ? structuredClone(definition.initialZombies)
+        : undefined,
     };
   }
 
@@ -306,6 +347,8 @@ export class MissionService {
       startingZoneId: mission.startingZoneId,
       initialSurvivorPositions: mission.initialSurvivorPositions,
       initialVehicles: structuredClone(mission.initialVehicles ?? []),
+      allowedEnemyIds: mission.allowedEnemyIds,
+      initialZombies: structuredClone(mission.initialZombies ?? []),
     };
     const blob = new Blob([JSON.stringify(portable, null, 2)], {
       type: 'application/json;charset=utf-8',
@@ -368,6 +411,7 @@ export class MissionService {
       throw new Error('Los supervivientes iniciales deben corresponder a casillas del mapa.');
     }
     const initialVehicles = this.parseMissionVehicles(parsed['initialVehicles'], zones);
+    const initialZombies = parseInitialZombiePlacements(parsed['initialZombies'], zones);
 
     const initialSurvivorPositions = this.parseInitialPositions(
       parsed,
@@ -391,6 +435,15 @@ export class MissionService {
       throw new Error('La configuración de salida bloqueada no es válida.');
     }
     if (
+      parsed['allowedEnemyIds'] !== undefined &&
+      (!Array.isArray(parsed['allowedEnemyIds']) ||
+        !parsed['allowedEnemyIds'].every(
+          (id: unknown) => typeof id === 'string' && id.trim().length > 0,
+        ))
+    ) {
+      throw new Error('La lista de variantes de enemigos no es válida.');
+    }
+    if (
       parsed['boardBackgroundImage'] !== undefined &&
       typeof parsed['boardBackgroundImage'] !== 'string'
     ) {
@@ -398,6 +451,7 @@ export class MissionService {
     }
     const victoryRules = this.parseVictoryRules(parsed['victoryRules']);
     const notes = this.parseMissionNotes(parsed['notes'], zones);
+    const allowedEnemyIds = parsed['allowedEnemyIds'] as string[] | undefined;
     if (parsed['exitStartsLocked'] === true &&
       !notes.some((note) => note.effects.includes('UNLOCK_EXIT'))) {
       throw new Error('Una salida bloqueada necesita una nota que la desbloquee.');
@@ -431,6 +485,8 @@ export class MissionService {
       startingZoneId,
       initialSurvivorPositions,
       initialVehicles,
+      allowedEnemyIds: allowedEnemyIds?.length ? allowedEnemyIds : undefined,
+      initialZombies: initialZombies.length ? initialZombies : undefined,
     };
   }
 
@@ -1200,6 +1256,8 @@ export class MissionService {
         victoryRules: mission.victoryRules,
         exitStartsLocked: mission.exitStartsLocked,
         notes: mission.notes,
+        allowedEnemyIds: mission.allowedEnemyIds,
+        initialZombies: mission.initialZombies,
       },
     };
   }
@@ -1226,6 +1284,8 @@ export class MissionService {
       victoryRules: row.mission_data.victoryRules,
       exitStartsLocked: row.mission_data.exitStartsLocked,
       notes: row.mission_data.notes ?? [],
+      allowedEnemyIds: row.mission_data.allowedEnemyIds,
+      initialZombies: row.mission_data.initialZombies ?? [],
       updatedAt: row.updated_at,
     };
   }

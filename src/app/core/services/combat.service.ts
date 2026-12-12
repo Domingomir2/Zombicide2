@@ -1,12 +1,12 @@
 import { Injectable, computed, inject } from '@angular/core';
 import type { CombatResult, Weapon } from '../models/card.models';
-import { ZOMBIE_CATALOG } from '../models/entity.models';
 import type { Survivor, Zombie } from '../models/entity.models';
 import type { Zone } from '../models/board.models';
 import type { TargetingMode, ZombieType } from '../models/game.models';
 import { weaponHandsRequired } from '../models/weapon-inventory.utils';
 import { BoardService } from './board.service';
 import { GameStateService } from './game-state.service';
+import { ZombieCatalogService } from './zombie-catalog.service';
 
 const RANGED_TARGET_PRIORITY: ZombieType[] = ['WALKER', 'FATTY', 'ABOMINATION', 'RUNNER'];
 const baseWeaponId = (id: string): string =>
@@ -19,6 +19,7 @@ const baseWeaponId = (id: string): string =>
 export class CombatService {
   private readonly state = inject(GameStateService);
   private readonly boardService = inject(BoardService);
+  private readonly zombieCatalog = inject(ZombieCatalogService);
 
   readonly validTargetZones = computed(() => {
     const targeting = this.state.targetingMode();
@@ -93,7 +94,12 @@ export class CombatService {
         const logicalZoneIds = new Set(
           this.boardService.getLogicalZoneIds(zone.id, this.state.zones()),
         );
-        return this.state.zombies().some((zombie) => logicalZoneIds.has(zombie.zoneId)) ||
+        const isRanged = weapon.range[1] >= 1 && !isMolotov;
+        const hasAttackableZombie = this.state.zombies().some((zombie) =>
+          logicalZoneIds.has(zombie.zoneId) &&
+          (!isRanged || !this.hasZombieAbility(zombie, 'RANGED_IMMUNE')),
+        );
+        return hasAttackableZombie ||
           (isMolotov &&
             this.state.survivors().some((candidate) =>
               candidate.hp > 0 && logicalZoneIds.has(candidate.zoneId),
@@ -174,7 +180,8 @@ export class CombatService {
             zombie.zoneId,
             mode.zoneId,
             this.state.zones(),
-          ))) ||
+          ) ||
+          (isRanged && this.hasZombieAbility(zombie, 'RANGED_IMMUNE')))) ||
       (survivor.actionsLeft < 1 &&
         freeAttackBonus === null &&
         !this.state.hasAvailableBakedFreeAction(survivor)) ||
@@ -356,7 +363,7 @@ export class CombatService {
     successfulHits: number,
     survivor: Survivor,
   ): { targetName: string; damageDealt: number; killed: boolean } {
-    const stats = ZOMBIE_CATALOG[zombie.type];
+    const stats = this.zombieCatalog.statsForZombie(zombie);
     let damageDealt = 0;
     let killed = false;
 
@@ -372,6 +379,13 @@ export class CombatService {
     if (killed) {
       killed = this.removeZombie(zombie, survivor.id);
       if (!killed) damageDealt = 0;
+      else if (stats.specialAbilities?.includes('TOXIC_SPLASH')) {
+        this.state.damageSurvivor(
+          survivor.id,
+          1,
+          `salpicadura tóxica de ${stats.name}`,
+        );
+      }
     } else if (damageDealt > 0) {
       this.state.updateZombieHp(zombie.id, zombie.zoneId, remainingHp);
     }
@@ -422,10 +436,13 @@ export class CombatService {
         : this.findRangedZombieTarget(targetZoneIds);
       if (!target) break;
 
-      const stats = ZOMBIE_CATALOG[target.type];
+      const stats = this.zombieCatalog.statsForZombie(target);
       targetId ??= target.id;
       targetNames.push(stats.name);
-      if (effectiveDamage < stats.minDamageRequired) break;
+      if (
+        effectiveDamage < stats.minDamageRequired ||
+        (effectiveDamage === 1 && stats.specialAbilities?.includes('ARMORED_RANGED'))
+      ) break;
 
       damageDealt += Math.min(effectiveDamage, target.hp);
       const remainingHp = target.hp - effectiveDamage;
@@ -455,11 +472,18 @@ export class CombatService {
     for (const zombie of this.state.zombies().filter((candidate) =>
       targetZoneIds.has(candidate.zoneId),
     )) {
-      const stats = ZOMBIE_CATALOG[zombie.type];
+      const stats = this.zombieCatalog.statsForZombie(zombie);
       targetId ??= zombie.id;
       targetNames.push(stats.name);
-      damageDealt += zombie.hp;
-      if (this.removeZombie(zombie, survivor.id)) killedTargets.push(stats.name);
+      const damage = stats.specialAbilities?.includes('MOLOTOV_RESISTANT')
+        ? Math.min(2, zombie.hp)
+        : zombie.hp;
+      damageDealt += damage;
+      if (damage >= zombie.hp) {
+        if (this.removeZombie(zombie, survivor.id)) killedTargets.push(stats.name);
+      } else {
+        this.state.updateZombieHp(zombie.id, zombie.zoneId, zombie.hp - damage);
+      }
     }
 
     for (const target of this.state.survivors().filter((candidate) =>
@@ -489,13 +513,17 @@ export class CombatService {
 
   private findRangedZombieTarget(logicalZoneIds: ReadonlySet<string>): Zombie | undefined {
     const zombies = this.state.zombies().filter(
-      (zombie) => logicalZoneIds.has(zombie.zoneId),
+      (zombie) =>
+        logicalZoneIds.has(zombie.zoneId) &&
+        !this.hasZombieAbility(zombie, 'RANGED_IMMUNE'),
     );
     for (const type of RANGED_TARGET_PRIORITY) {
-      const target = zombies.find((zombie) => zombie.type === type);
+      const target = zombies.find((zombie) =>
+        zombie.type === type && !this.hasZombieAbility(zombie, 'LOW_TARGET_PRIORITY'),
+      );
       if (target) return target;
     }
-    return undefined;
+    return zombies.find((zombie) => this.hasZombieAbility(zombie, 'LOW_TARGET_PRIORITY'));
   }
 
   private removeZombie(
@@ -506,7 +534,7 @@ export class CombatService {
     const removed = this.state.removeZombie(zombie.id, targetZoneId);
     if (!removed) return false;
 
-    const stats = ZOMBIE_CATALOG[removed.type];
+    const stats = this.zombieCatalog.statsForZombie(removed);
     this.state.zombieStock.update((stock) => ({
       ...stock,
       [removed.type]: stock[removed.type] + 1,
@@ -514,5 +542,12 @@ export class CombatService {
     this.state.recordZombieKill(survivorId, removed.type);
     this.state.addExperience(survivorId, stats.xpReward);
     return true;
+  }
+
+  private hasZombieAbility(
+    zombie: Zombie,
+    ability: 'RANGED_IMMUNE' | 'LOW_TARGET_PRIORITY',
+  ): boolean {
+    return this.zombieCatalog.statsForZombie(zombie).specialAbilities?.includes(ability) === true;
   }
 }
