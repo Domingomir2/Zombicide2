@@ -2089,11 +2089,28 @@ export class GameStateService {
     const zombiesInLogicalZone = this.zombies().filter((zombie) =>
       logicalZoneIds.has(zombie.zoneId),
     );
-    const zombieTypes = new Set(zombiesInLogicalZone.map((zombie) => zombie.type));
+    const zombieVariants = new Set(
+      zombiesInLogicalZone.map((zombie) => zombie.catalogId ?? zombie.type),
+    );
 
-    return zombiesInLogicalZone.length === 1 || zombieTypes.size === 1
+    return zombieVariants.size === 1
       ? zombiesInLogicalZone[0] ?? null
       : null;
+  }
+
+  hasMultipleZombieTargetTypes(zoneId: string, isRanged = false): boolean {
+    const logicalZoneIds = new Set(
+      this.boardService.getLogicalZoneIds(zoneId, this.zones()),
+    );
+    return new Set(
+      this.zombies()
+        .filter((zombie) =>
+          logicalZoneIds.has(zombie.zoneId) &&
+          (!isRanged ||
+            !this.zombieCatalog.statsForZombie(zombie).specialAbilities?.includes('RANGED_IMMUNE')),
+        )
+        .map((zombie) => zombie.catalogId ?? zombie.type),
+    ).size > 1;
   }
 
   beginTargeting(weapon: Weapon, targetZoneId?: string): boolean {
@@ -2140,21 +2157,22 @@ export class GameStateService {
     const mode = this.targetingMode();
     if (mode?.stage !== 'ZONE' || !validZoneIds.includes(zoneId)) return;
     const isMolotov = mode.weapon.isMolotov === true || mode.weapon.id === 'molotov';
+    const activeSurvivor = this.activeSurvivor();
     const pointBlank = this.hasSurvivorSkill(this.activeSurvivor(), 'POINT_BLANK') &&
       this.boardService.areSameLogicalZone(
-        this.activeSurvivor().zoneId,
+        activeSurvivor.zoneId,
         zoneId,
         this.zones(),
       );
+    const canChooseTarget = mode.weapon.ignoreTargetPriority === true ||
+      this.hasSurvivorSkill(activeSurvivor, 'SNIPER') ||
+      pointBlank;
     this.targetingMode.set({
       ...mode,
       stage: isMolotov
         ? 'RESOLVE'
-        : mode.weapon.range[1] === 0 ||
-            mode.weapon.ignoreTargetPriority ||
-            (mode.weapon.range[1] >= 1 &&
-              this.hasSurvivorSkill(this.activeSurvivor(), 'SNIPER')) ||
-            pointBlank
+        : canChooseTarget &&
+            this.hasMultipleZombieTargetTypes(zoneId, mode.weapon.range[1] >= 1)
           ? 'ZOMBIE'
           : 'RESOLVE',
       zoneId,

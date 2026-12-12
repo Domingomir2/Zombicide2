@@ -158,7 +158,7 @@
       }
     }
     @if (state.targetingMode()) {
-      <p class="targeting-prompt">{{ state.targetingMode()?.stage === 'ZONE' ? 'Elige una zona objetivo resaltada.' : state.targetingMode()?.stage === 'ZOMBIE' ? 'Elige un zombi de la zona seleccionada.' : 'Resolviendo ataque...' }}</p>
+      <p class="targeting-prompt">{{ state.targetingMode()?.stage === 'ZONE' ? 'Elige una zona objetivo resaltada.' : state.targetingMode()?.stage === 'ZOMBIE' ? (state.targetingMode()?.weapon?.range?.[1] === 0 ? 'Elige el tipo o variante prioritaria.' : 'Elige un zombi objetivo.') : 'Resolviendo ataque...' }}</p>
       <button class="action-button cancel-aim" type="button" [disabled]="!state.canControlActiveSurvivor()" (click)="cancelAttack()">Cancelar apuntado</button>
     } @else {
       @if (state.isSurvivorInVehicle(state.activeSurvivorId())) {

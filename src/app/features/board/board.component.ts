@@ -266,9 +266,13 @@ export class BoardComponent {
       )
     ) {
       if (!this.state.canControlActiveSurvivor()) return;
-      const target = group.zombies[0];
-      if (!target) return;
-      const result = this.combat.resolveTargetedAttack(target.id);
+      const isMelee = targeting.weapon.range[1] === 0;
+      const target = isMelee ? undefined : group.zombies[0];
+      if (!isMelee && !target) return;
+      const result = this.combat.resolveTargetedAttack(
+        target?.id,
+        isMelee ? group.key : undefined,
+      );
       if (!result) {
         this.state.addCombatLog('No se pudo resolver el ataque; comprueba el arma y el objetivo.');
         return;
@@ -405,7 +409,10 @@ export class BoardComponent {
       this.state.selectTargetZone(zone.id, this.attackZoneIds());
       const selectedTargeting = this.state.targetingMode();
       if (selectedTargeting?.stage === 'ZOMBIE') {
-        this.state.addCombatLog(`Zona ${zone.id.replace('z-', '')} seleccionada. Elige un zombi.`);
+        const prompt = selectedTargeting.weapon.range[1] === 0
+          ? 'Elige el tipo o variante prioritaria.'
+          : 'Elige un zombi objetivo.';
+        this.state.addCombatLog(`Zona ${zone.id.replace('z-', '')} seleccionada. ${prompt}`);
       } else if (selectedTargeting?.stage === 'RESOLVE') {
         const result = this.combat.resolveTargetedAttack();
         if (result) {

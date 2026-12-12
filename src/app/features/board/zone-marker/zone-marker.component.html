@@ -1,6 +1,7 @@
 <span
   class="marker"
   [class.door]="type() === 'DOOR_CLOSED' || type() === 'DOOR_OPEN'"
+  [class.door-open]="type() === 'DOOR_OPEN'"
   [class.spawn]="type() === 'SPAWN'"
   [class.exit]="type() === 'EXIT'"
   [class.chest]="type() === 'CHEST_CLOSED' || type() === 'CHEST_OPEN'"
@@ -24,8 +25,8 @@
         <path class="door-lock" d="M22 14v4m-2-3h4v5h-4z" />
       }
       @case ('DOOR_OPEN') {
-        <path class="door-frame" d="M4 29V3h24v26" />
-        <path class="door-leaf" d="m8 25 12-4V6L8 4z" />
+        <path class="door-open-frame" d="M4 29V3h24v26" />
+        <path class="door-open-leaf" d="m8 25 12-4V6L8 4z" />
         <circle cx="17" cy="14" r="1" />
       }
       @case ('SPAWN') {
