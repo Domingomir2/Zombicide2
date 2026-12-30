@@ -1,4 +1,4 @@
-import { Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import type { Survivor } from '../../../core/models/entity.models';
 import { SURVIVOR_CATALOG } from '../../../core/models/entity.models';
 import type { DangerLevel } from '../../../core/models/game.models';
@@ -7,6 +7,7 @@ import type { SavedSurvivorProfile } from '../../../core/models/multiplayer.mode
 @Component({
   selector: 'app-lobby-survivor-card',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './lobby-survivor-card.component.html',
   styleUrl: './lobby-survivor-card.component.css',
 })
@@ -15,6 +16,8 @@ export class LobbySurvivorCardComponent {
   readonly assignedToMe = input(false);
   readonly ownerName = input('Sin asignar');
   readonly unavailable = input(false);
+  readonly ownerInactive = input(false);
+  readonly startedMatch = input(false);
   readonly canClaim = input(false);
   readonly busy = input(false);
   readonly savedProgress = input<SavedSurvivorProfile | null>(null);
@@ -22,6 +25,7 @@ export class LobbySurvivorCardComponent {
   readonly canEdit = input(false);
 
   readonly claim = output<void>();
+  readonly takeOver = output<void>();
   readonly release = output<void>();
   readonly toggleProgress = output<boolean>();
   readonly edit = output<void>();
@@ -39,15 +43,45 @@ export class LobbySurvivorCardComponent {
   ];
 
   protected toggleAssignment(): void {
-    if (this.busy() || this.unavailable() || (!this.assignedToMe() && !this.canClaim())) return;
+    if (this.busy()) return;
+    if (this.startedMatch()) {
+      if (this.assignedToMe()) return;
+      if (this.unavailable()) {
+        if (this.ownerInactive()) this.takeOver.emit();
+        return;
+      }
+      if (this.canClaim()) this.claim.emit();
+      return;
+    }
+    if (this.unavailable() || (!this.assignedToMe() && !this.canClaim())) return;
     if (this.assignedToMe()) this.release.emit();
     else this.claim.emit();
   }
 
   protected assignmentLabel(): string {
+    if (this.startedMatch()) {
+      if (this.assignedToMe()) return 'Controlas tú';
+      if (this.unavailable()) return this.ownerInactive() ? 'Tomar Control' : 'Ocupado';
+      return 'Reclamar';
+    }
     if (this.assignedToMe()) return 'Liberar';
     if (this.unavailable()) return 'Ocupado';
     return this.canClaim() ? 'Controlar' : 'Cupo completo';
+  }
+
+  protected assignmentOwnerLabel(): string {
+    if (!this.startedMatch()) {
+      return this.ownerName() === 'Sin asignar'
+        ? 'Sin asignar'
+        : 'Controla: ' + this.ownerName();
+    }
+    if (this.assignedToMe()) return 'Controlado por ti';
+    if (this.unavailable()) {
+      return this.ownerInactive()
+        ? `Desconectado · ${this.ownerName()}`
+        : `Ocupado · ${this.ownerName()}`;
+    }
+    return 'Disponible';
   }
 
   protected tierSkillNames(tier: DangerLevel): string {

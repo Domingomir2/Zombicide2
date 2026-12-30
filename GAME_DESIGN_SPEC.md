@@ -970,7 +970,13 @@ Estructura recomendada dentro de `src/app/`:
   grant execute on function public.list_open_games() to authenticated;
   ```
 
-
+  * **Selección Restringida al Unirse a una Partida ya Iniciada:**
+  * Cuando un jugador entra en una sala cuya partida ya ha comenzado (`state.survivors.length > 0` y la sala ya pasó la fase de configuración inicial), el selector de supervivientes del Lobby **renderiza exclusivamente los supervivientes presentes en `state.survivors`**, ocultando por completo el resto del catálogo (`SurvivorCatalogService`) y desactivando/ocultando las pestañas de lotes (`STANDARD`, `HALLOWEEN`, etc.).
+  * Dentro de esa lista cerrada, cada tarjeta refleja su estado real en `game_players`:
+    * **Disponible (sin dueño):** Permite pulsar **Reclamar**.
+    * **Controlado por otro jugador activo:** Se muestra como ocupado con el nombre del jugador propietario (bloqueado para reclamar).
+    * **Controlado por un jugador inactivo (`> 60s`):** Muestra el aviso de desconexión y el botón **Tomar Control** (`takeover_inactive_survivor`).
+  * No se permite añadir nuevos personajes del catálogo ni superar la plantilla fijada en `state.survivors`.
 
 ---
 
@@ -1584,6 +1590,8 @@ export interface SupabaseGameRow {
     * **Persistencia del Nombre del Jugador:** Al crear o unirse a una sala, guardar automáticamente el nombre introducido en `localStorage` (clave `dead_sector_last_player_name`, y opcionalmente por usuario `dead_sector_player_name_${userId}` o en `user_metadata` de Supabase Auth). Al cargar el Lobby o completar el inicio de sesión, precargar automáticamente el campo **"Tu Nombre"** con el último nombre guardado (o la parte anterior al `@` del email si aún no tiene nombre guardado).
     * **Información de Supervivientes en Selector de Misión:** En el desplegable de selección de **Misión** del Lobby, cada opción (tanto oficial como personalizada) debe mostrar un formato compacto y homogéneo sin desbordar el ancho del `<select>`: **`{{ mission.name }} · {{ shortObjectiveSummary }} ({{ mission.survivorCount }} supervivientes)`** (ej. `La Fábrica Química · 4 objetivos + salida (5 supervivientes)`), reservando `mission.description` y `mission.story` para el modal **Detalle de Misión**.
     * **Filtrado Estricto de Supervivientes al Iniciar Partida (Tarea 3):** Al pulsar **"Entrar al Tablero"** desde la sala de espera, el estado activo (`state.survivors` y `state.turnOrder`) debe contener **exclusivamente los supervivientes reclamados/asignados al equipo de la misión** (máximo `mission.survivorCount`, ej. 2 supervivientes), descartando por completo el resto del catálogo (`17` personajes) para que nunca aparezcan en el tablero ni en el orden de turnos.
+    * **Bloqueo de Catálogo al Unirse a Partida en Curso:** Diferenciar en `LobbyComponent` entre la creación/configuración inicial de sala (donde se muestran las pestañas de lotes del catálogo completo) y la incorporación a una partida ya empezada (`isJoiningStartedMatch()`). Cuando `isJoiningStartedMatch()` es `true`, el `computed` de tarjetas visibles devuelve únicamente `session.state.survivors` (ordenados según `turnOrder` si existe), impidiendo visualizar o reclamar cualquier personaje ajeno a la partida.
+
 
 
   4. **Restricción de Turno y UI Cooperativa:** Bloquear los controles de acción cuando el superviviente seleccionado pertenezca a otro jugador conectado y mostrar en el HUD quién controla cada superviviente y el indicador de estado de sincronización con la nube.

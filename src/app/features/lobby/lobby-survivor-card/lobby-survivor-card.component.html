@@ -3,8 +3,12 @@
     type="button"
     class="assignment-option"
     [class.selected]="assignedToMe()"
-    [class.unavailable]="unavailable() || (!assignedToMe() && !canClaim())"
-    [disabled]="busy() || unavailable() || (!assignedToMe() && !canClaim())"
+    [class.unavailable]="startedMatch()
+      ? unavailable() && !ownerInactive()
+      : unavailable() || (!assignedToMe() && !canClaim())"
+    [disabled]="busy() || (startedMatch()
+      ? assignedToMe() || (unavailable() && !ownerInactive())
+      : unavailable() || (!assignedToMe() && !canClaim()))"
     (click)="toggleAssignment()"
   >
     <span class="assignment-portrait">
@@ -16,7 +20,7 @@
     </span>
     <span class="assignment-copy">
       <strong>{{ survivor().name }}</strong>
-      <small>{{ ownerName() === 'Sin asignar' ? 'Sin asignar' : 'Controla: ' + ownerName() }}</small>
+      <small>{{ assignmentOwnerLabel() }}</small>
     </span>
     <span class="control-action">{{ assignmentLabel() }}</span>
   </button>
@@ -61,7 +65,7 @@
     </details>
   </div>
 
-  @if (canEdit()) {
+  @if (canEdit() && !startedMatch()) {
     <button type="button" class="edit-survivor" (click)="edit.emit()">✏️ Editar</button>
   }
 

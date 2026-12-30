@@ -1,0 +1,130 @@
+<section class="mission-library" aria-label="Catálogo de misiones">
+  <div class="mission-library-heading">
+    <span>Catálogo de operaciones</span>
+    @if (view().missionCatalogTab === 'OFFICIAL') {
+      <button
+        type="button"
+        class="mission-create mission-sync-button"
+        [disabled]="view().isSyncingMissions || !view().isAuthenticated"
+        (click)="action.emit({ type: 'sync-official-missions' })"
+      >{{ view().isSyncingMissions ? 'Sincronizando…' : '🔄 Actualizar Misiones Oficiales' }}</button>
+    } @else {
+      <button
+        type="button"
+        class="mission-create"
+        [disabled]="view().busy"
+        (click)="action.emit({ type: 'create-mission' })"
+      >Nueva Misión</button>
+    }
+  </div>
+  @if (view().missionCatalogTab === 'OFFICIAL' && view().missionSyncMessage) {
+    <p class="mission-sync-message" role="status">{{ view().missionSyncMessage }}</p>
+  }
+  <div class="mission-search">
+    <input
+      type="search"
+      aria-label="Buscar operación por nombre"
+      placeholder="Buscar operación por nombre..."
+      [value]="view().missionSearchQuery"
+      (input)="action.emit({ type: 'update-mission-search', event: $event })"
+    />
+    @if (view().missionSearchQuery) {
+      <button
+        type="button"
+        aria-label="Limpiar búsqueda"
+        (click)="action.emit({ type: 'clear-mission-search' })"
+      >✕</button>
+    }
+  </div>
+  <div class="mission-catalog-tabs" role="tablist" aria-label="Tipo de misión">
+    <button
+      type="button"
+      role="tab"
+      id="official-missions-tab"
+      aria-controls="mission-catalog-list"
+      [attr.aria-selected]="view().missionCatalogTab === 'OFFICIAL'"
+      [class.active]="view().missionCatalogTab === 'OFFICIAL'"
+      (click)="action.emit({ type: 'mission-catalog-tab', tab: 'OFFICIAL' })"
+    >Oficiales ({{ view().officialMissions.length }})</button>
+    <button
+      type="button"
+      role="tab"
+      id="custom-missions-tab"
+      aria-controls="mission-catalog-list"
+      [attr.aria-selected]="view().missionCatalogTab === 'CUSTOM'"
+      [class.active]="view().missionCatalogTab === 'CUSTOM'"
+      (click)="action.emit({ type: 'mission-catalog-tab', tab: 'CUSTOM' })"
+    >Personalizadas ({{ view().customMissions.length }})</button>
+  </div>
+  <div
+    id="mission-catalog-list"
+    class="mission-catalog-list"
+    [class.super-admin-list]="view().isSuperAdmin && view().missionCatalogTab === 'OFFICIAL'"
+    role="tabpanel"
+    [attr.aria-labelledby]="view().missionCatalogTab === 'OFFICIAL' ? 'official-missions-tab' : 'custom-missions-tab'"
+  >
+    @let catalogMissions = view().missionCatalogTab === 'OFFICIAL'
+      ? view().officialMissions
+      : view().customMissions;
+    @for (mission of catalogMissions; track mission.id) {
+      <article
+        class="mission-row"
+        [class.selected]="view().selectedMissionId === mission.id"
+        [class.super-admin-row]="view().isSuperAdmin && mission.isPredefined"
+      >
+        <button
+          type="button"
+          class="mission-choice"
+          [attr.aria-pressed]="view().selectedMissionId === mission.id"
+          (click)="action.emit({ type: 'select-catalog-mission', mission })"
+        >
+          <span class="mission-badge" [class.custom]="!mission.isPredefined">
+            {{ mission.isPredefined ? 'Oficial' : 'Personalizada' }}
+          </span>
+          <strong>{{ mission.name }}</strong>
+          <small>{{ mission.description }}</small>
+        </button>
+        <div class="mission-row-actions">
+          <button
+            type="button"
+            class="mission-detail"
+            (click)="action.emit({ type: 'show-mission-details', mission })"
+          >Ver Detalle</button>
+          @if (view().missionCatalogTab === 'OFFICIAL') {
+            @if (view().isSuperAdmin) {
+              <button
+                type="button"
+                class="mission-action"
+                [disabled]="view().busy"
+                (click)="action.emit({ type: 'edit-official-mission', mission })"
+              >Editar Misión Oficial</button>
+            }
+            <button
+              type="button"
+              class="mission-action"
+              [disabled]="view().busy"
+              (click)="action.emit({ type: 'clone-mission', mission })"
+            >Clonar y Editar</button>
+          } @else {
+            <button
+              type="button"
+              class="mission-action"
+              [disabled]="view().busy"
+              (click)="action.emit({ type: 'edit-mission', mission })"
+            >Editar</button>
+          }
+        </div>
+      </article>
+    } @empty {
+      <p class="mission-catalog-empty">
+        {{
+          view().missionSearchQuery.trim()
+            ? 'No se encontraron misiones con ese nombre'
+            : view().missionCatalogTab === 'OFFICIAL'
+              ? 'No hay misiones oficiales disponibles.'
+              : 'Todavía no tienes misiones personalizadas.'
+        }}
+      </p>
+    }
+  </div>
+</section>

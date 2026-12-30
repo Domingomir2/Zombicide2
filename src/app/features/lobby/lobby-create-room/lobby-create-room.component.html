@@ -1,0 +1,164 @@
+<section class="lobby-card">
+  <div class="lobby-intro">
+    <span>Operaciones cooperativas</span>
+    <h2>Forma tu equipo.<br /><strong>Sobrevive en conjunto.</strong></h2>
+    <p>Inicia sesión, comparte una sala con tu equipo y sincroniza el estado en tiempo real.</p>
+  </div>
+
+  @if (!view().isAuthenticated) {
+    <div class="auth-grid">
+      <label class="lobby-field">
+        <span>Email</span>
+        <input
+          type="email"
+          autocomplete="email"
+          placeholder="jugador@example.com"
+          [value]="view().email"
+          (input)="action.emit({ type: 'update-email', event: $event })"
+        />
+      </label>
+      <label class="lobby-field">
+        <span>Contraseña</span>
+        <input
+          type="password"
+          minlength="6"
+          autocomplete="current-password"
+          placeholder="Mínimo 6 caracteres"
+          [value]="view().password"
+          (input)="action.emit({ type: 'update-password', event: $event })"
+        />
+      </label>
+    </div>
+    <div class="auth-actions">
+      <button type="button" class="create-room" [disabled]="view().authBusy"
+        (click)="action.emit({ type: 'sign-in' })">
+        {{ view().authBusy ? 'Conectando…' : 'Iniciar sesión' }}
+      </button>
+      <button type="button" class="join-button" [disabled]="view().authBusy"
+        (click)="action.emit({ type: 'sign-up' })">Crear cuenta</button>
+    </div>
+  } @else {
+    <div class="lobby-user-bar">
+      @if (view().isSuperAdmin) {
+        <span class="super-admin-badge">👑 SUPERUSUARIO</span>
+      }
+      <button type="button" class="leave-room auth-signout" [disabled]="view().authBusy"
+        (click)="action.emit({ type: 'sign-out' })">Cerrar sesión</button>
+    </div>
+  }
+
+  @defer (when view().isSuperAdmin) {
+    <app-lobby-admin-games (joinedGame)="action.emit({ type: 'entered-board' })" />
+  }
+
+  <label class="lobby-field">
+    <span>Tu Nombre</span>
+    <input
+      type="text"
+      maxlength="32"
+      autocomplete="nickname"
+      placeholder="Ej. Alex"
+      required
+      [value]="view().playerName"
+      (input)="action.emit({ type: 'update-player-name', event: $event })"
+    />
+  </label>
+
+  <div class="mission-selection-controls">
+    <label class="lobby-field mission-field">
+      <span>Misión</span>
+      <select [value]="view().selectedMissionId"
+        (change)="action.emit({ type: 'update-mission', event: $event })">
+        <optgroup label="Misiones oficiales">
+          @for (mission of view().missions; track mission.id) {
+            @if (mission.isPredefined) {
+              <option [value]="mission.id">{{ formatMissionOptionLabel(mission) }}</option>
+            }
+          }
+        </optgroup>
+        <optgroup label="Misiones personalizadas">
+          @for (mission of view().missions; track mission.id) {
+            @if (!mission.isPredefined) {
+              <option [value]="mission.id">{{ formatMissionOptionLabel(mission) }}</option>
+            }
+          }
+        </optgroup>
+        <option value="procedural-mission">
+          🎲 Misión Aleatoria (Sector Procedural) · 2 supervivientes
+        </option>
+      </select>
+    </label>
+    <button type="button" class="mission-details-button"
+      (click)="action.emit({ type: 'show-mission-briefing' })">Detalle de Misión</button>
+  </div>
+
+  <app-lobby-mission-library
+    [view]="view()"
+    (action)="action.emit($event)"
+  />
+
+  @if (!view().isConfigured) {
+    <p class="config-notice" role="status">
+      Las salas en la nube no están configuradas. Comprueba la URL y la clave pública de Supabase en
+      <code>src/environments/environment.ts</code>. Nunca uses la clave <code>service_role</code>.
+    </p>
+  }
+
+  <div class="lobby-actions">
+    <button
+      type="button"
+      class="create-room"
+      [disabled]="view().busy || !view().isAuthenticated || !view().isConfigured || !view().playerName.trim()"
+      (click)="action.emit({ type: 'create-room' })"
+    >{{ view().busy ? 'Conectando…' : 'Crear Nueva Partida' }}</button>
+    <div class="join-room">
+      <label class="lobby-field">
+        <span>Unirse con Código</span>
+        <input
+          type="text"
+          maxlength="6"
+          minlength="6"
+          pattern="[A-Za-z0-9]{6}"
+          required
+          autocomplete="off"
+          placeholder="ABC123"
+          [value]="view().roomCodeInput"
+          (input)="action.emit({ type: 'update-room-code', event: $event })"
+        />
+      </label>
+      <button
+        type="button"
+        class="join-button"
+        [disabled]="view().busy || !view().isAuthenticated || !view().isConfigured || !view().playerName.trim() || view().roomCodeInput.length !== 6"
+        (click)="action.emit({ type: 'join-game', roomCode: view().roomCodeInput })"
+      >Unirse con Código</button>
+      @if (view().isAuthenticated && view().isConfigured) {
+        @defer (on idle) {
+          <app-lobby-open-games
+            [playerName]="view().playerName"
+            [busy]="view().busy"
+            (joinRequested)="action.emit({ type: 'join-game', roomCode: $event })"
+            (loadError)="action.emit({ type: 'open-games-error', error: $event })"
+          />
+        } @placeholder {
+          <p class="open-games-loading" role="status">Cargando partidas disponibles…</p>
+        }
+      }
+    </div>
+  </div>
+
+  @if (view().errorMessage) {
+    <p class="lobby-error" role="alert">{{ view().errorMessage }}</p>
+  }
+
+  <button type="button" class="local-mode" [disabled]="view().busy"
+    (click)="action.emit({ type: 'start-local-game' })">
+    Jugar en este dispositivo sin conexión
+  </button>
+  @if (view().hasSavedGame) {
+    <button type="button" class="local-mode" [disabled]="view().busy"
+      (click)="action.emit({ type: 'continue-local-game' })">
+      Continuar partida local guardada
+    </button>
+  }
+</section>
