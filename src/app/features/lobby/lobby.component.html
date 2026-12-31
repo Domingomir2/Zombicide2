@@ -63,7 +63,11 @@
       <p class="config-notice" role="status">Preparando el editor de enemigos…</p>
     }
   } @else if (activeLobbyTab() === 'history') {
-    <app-lobby-leaderboard />
+    @defer (when activeLobbyTab() === 'history') {
+      <app-lobby-leaderboard />
+    } @placeholder {
+      <p class="config-notice" role="status">Cargando historial y ranking…</p>
+    }
   } @else if (!sync.isInSession()) {
     <app-lobby-create-room
       [view]="setupView()"
@@ -188,9 +192,13 @@
     <span>{{ sync.statusMessage() }}</span>
   </footer>
 </main>
-<app-mission-briefing-modal
-  [open]="missionBriefingOpen()"
-  [mission]="missionBriefing()"
-  [preview]="true"
-  (closed)="missionBriefingOpen.set(false)"
-/>
+@defer (when missionBriefingOpen()) {
+  @if (missionBriefingOpen()) {
+    <app-mission-briefing-modal
+      [open]="missionBriefingOpen()"
+      [mission]="missionBriefing()"
+      [preview]="true"
+      (closed)="missionBriefingOpen.set(false)"
+    />
+  }
+}

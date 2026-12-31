@@ -480,7 +480,7 @@ export class MissionService {
       isPredefined: false,
       survivorCount,
       gridSize,
-      zones: this.generator.hydrateMapMarkers(zones),
+      zones: this.generator.hydrateMapMarkers(zones, { resetBuildingDiscovery: true }),
       initialSurvivors,
       startingZoneId,
       initialSurvivorPositions,
@@ -597,7 +597,9 @@ export class MissionService {
     if (mission.initialSurvivorPositions?.length !== mission.survivorCount) {
       throw new Error('Define una posición inicial para cada superviviente.');
     }
-    const zones = this.generator.hydrateMapMarkers(structuredClone(mission.zones));
+    const zones = this.generator.hydrateMapMarkers(structuredClone(mission.zones), {
+      resetBuildingDiscovery: true,
+    });
     if (zones.length !== mission.gridSize ** 2) {
       throw new Error('El tamaño declarado no coincide con la cuadrícula.');
     }
@@ -667,8 +669,12 @@ export class MissionService {
       ...(zone.spawnOrder !== undefined ? { spawnOrder: zone.spawnOrder } : {}),
       ...(zone.hasSearchChest !== undefined ? { hasSearchChest: zone.hasSearchChest } : {}),
       ...(zone.isChestSearched !== undefined ? { isChestSearched: zone.isChestSearched } : {}),
-      ...(zone.isRevealed !== undefined ? { isRevealed: zone.isRevealed } : {}),
-      ...(zone.hasSpawned !== undefined ? { hasSpawned: zone.hasSpawned } : {}),
+      ...(zone.type === 'BUILDING'
+        ? { isRevealed: false, hasSpawned: false }
+        : {
+            ...(zone.isRevealed !== undefined ? { isRevealed: zone.isRevealed } : {}),
+            ...(zone.hasSpawned !== undefined ? { hasSpawned: zone.hasSpawned } : {}),
+          }),
       ...(zone.roomGroupId ? { roomGroupId: zone.roomGroupId } : {}),
       connections: zone.connections.map((connection) => ({
         targetZoneId: connection.targetZoneId,

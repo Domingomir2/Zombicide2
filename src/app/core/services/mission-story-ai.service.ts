@@ -1,6 +1,5 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
-import { catchError, map, of, timeout, type Observable } from 'rxjs';
+import { Injectable, signal } from '@angular/core';
+import { Observable, map, of } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import type { Survivor } from '../models/entity.models';
 import { WEAPON_CATALOG } from '../models/card.models';
@@ -52,7 +51,6 @@ const GEMINI_GENERATE_URL =
 
 @Injectable({ providedIn: 'root' })
 export class MissionStoryAiService {
-  private readonly http = inject(HttpClient);
   readonly lastGenerationStatus = signal<MissionStoryGenerationStatus | null>(null);
 
   getStoredApiKey(): string {
@@ -130,42 +128,73 @@ export class MissionStoryAiService {
       );
     }
 
-    return this.http.post<GeminiResponse>(
-      GEMINI_GENERATE_URL,
-      {
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.9 },
-      },
-      { headers: { 'x-goog-api-key': apiKey } },
-    ).pipe(
-      timeout(45_000),
-      map((response) => {
-        const story = response.candidates?.[0]?.content?.parts
-          ?.map((part) => part.text ?? '')
-          .join('')
-          .trim();
-        if (!story) throw new Error('Gemini devolvió una respuesta vacía.');
-        if (validateGeneratedStory && !validateGeneratedStory(story)) {
-          throw new Error('Gemini no respetó la extensión solicitada para la nota.');
+    return new Observable<StoryGenerationResult>((subscriber) => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(new Error('timeout')), 45_000);
+
+      void (async () => {
+        try {
+          const response = await fetch(GEMINI_GENERATE_URL, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.9 },
+            }),
+            signal: controller.signal,
+          });
+          if (!response.ok) {
+            const errorBody = await response.json().catch(() => null);
+            throw this.buildHttpStatusError(response.status, response.statusText, errorBody);
+          }
+          const payload = (await response.json()) as GeminiResponse;
+          const story = payload.candidates?.[0]?.content?.parts
+            ?.map((part) => part.text ?? '')
+            .join('')
+            .trim();
+          if (!story) throw new Error('Gemini devolvió una respuesta vacía.');
+          if (validateGeneratedStory && !validateGeneratedStory(story)) {
+            throw new Error('Gemini no respetó la extensión solicitada para la nota.');
+          }
+          const result: StoryGenerationResult = {
+            story,
+            provider: 'GEMINI',
+            message: successMessage,
+          };
+          this.lastGenerationStatus.set({
+            provider: result.provider,
+            message: result.message,
+          });
+          if (!subscriber.closed) {
+            subscriber.next(result);
+            subscriber.complete();
+          }
+        } catch (error: unknown) {
+          if (subscriber.closed) return;
+          const fallback: StoryGenerationResult = {
+            story: localStory(),
+            provider: 'LOCAL',
+            message: `Gemini falló (${this.describeHttpError(error, apiKey)}). Se usó el Generador Local.`,
+          };
+          this.lastGenerationStatus.set({
+            provider: fallback.provider,
+            message: fallback.message,
+          });
+          subscriber.next(fallback);
+          subscriber.complete();
+        } finally {
+          clearTimeout(timeoutId);
         }
-        const result: StoryGenerationResult = {
-          story,
-          provider: 'GEMINI',
-          message: successMessage,
-        };
-        this.lastGenerationStatus.set({
-          provider: result.provider,
-          message: result.message,
-        });
-        return result;
-      }),
-      catchError((error: unknown) =>
-        this.useLocalFallback(
-          localStory(),
-          `Gemini falló (${this.describeHttpError(error, apiKey)}).`,
-        ),
-      ),
-    );
+      })();
+
+      return () => {
+        clearTimeout(timeoutId);
+        controller.abort();
+      };
+    });
   }
 
   private useLocalFallback(
@@ -325,16 +354,22 @@ export class MissionStoryAiService {
     return wordCount >= 100 && wordCount <= 150 && paragraphCount === 2;
   }
 
+  private buildHttpStatusError(status: number, statusText: string, errorBody: unknown): Error {
+    const body = this.recordFrom(errorBody);
+    const details = body ? this.recordFrom(body['error']) : null;
+    const apiMessage = typeof details?.['message'] === 'string'
+      ? details['message']
+      : '';
+    return new Error(`HTTP ${status}${statusText ? ` ${statusText}` : ''}${apiMessage ? `: ${apiMessage}` : ''}`);
+  }
+
   private describeHttpError(error: unknown, apiKey: string): string {
     let message: string;
-    if (error instanceof HttpErrorResponse) {
-      if (error.status === 0) return 'error de red o CORS (HTTP 0)';
-      const body = this.recordFrom(error.error);
-      const details = body ? this.recordFrom(body['error']) : null;
-      const apiMessage = typeof details?.['message'] === 'string'
-        ? details['message']
-        : '';
-      message = `HTTP ${error.status}${error.statusText ? ` ${error.statusText}` : ''}${apiMessage ? `: ${apiMessage}` : ''}`;
+    if (error instanceof TypeError) {
+      return 'error de red o CORS (HTTP 0)';
+    }
+    if (error instanceof Error && error.name === 'AbortError') {
+      message = 'tiempo de espera agotado';
     } else {
       message = error instanceof Error ? error.message : 'error inesperado';
     }

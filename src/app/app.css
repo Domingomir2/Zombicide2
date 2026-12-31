@@ -126,3 +126,15 @@
   width: max-content;
   height: max-content;
 }
+
+.board-loading-notice {
+  margin: 24px auto;
+  max-width: 420px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+  text-align: center;
+  letter-spacing: .04em;
+}
