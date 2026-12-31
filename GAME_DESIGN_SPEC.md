@@ -178,9 +178,7 @@ Estructura recomendada dentro de `src/app/`:
       * Elimina a **todos los zombis** (`WALKER`, `RUNNER`, `FATTY`, excepto la **Abominación**, que es inmune al atropello) que saquen `4+` (otorgando su **XP completa al conductor**).
       * **Peligro de atropello aliado:** Si hay **otros supervivientes a pie** en la casilla por la que pasa el coche, también tiran `1d6`: con `4+` reciben **1 herida** cada uno.
     * **Defensa dentro del coche:** Mientras estén dentro del vehículo, los ocupantes **no pueden realizar ataques** (salvo armas a distancia si la misión lo habilita), pero los zombis de esa zona **no pueden herirlos** hasta que bajen del coche (a menos que la Abominación ataque el vehículo).
-
-
-
+  * **Normalización Obligatoria al Crear, Editar o Iniciar Partida:** Toda casilla cuyo `type` sea `'BUILDING'` (incluidas las recién convertidas desde `STREET`, `EXIT` o `VOID` en `MissionEditorComponent`, las importadas desde JSON o las agrupadas con `roomGroupId`) debe guardarse e inicializarse siempre con `isRevealed: false` y `hasSpawned: false`, **excepto** si pertenece a la zona lógica inicial (`getLogicalZoneIds`) de algún superviviente desplegado al comenzar la partida (en cuyo caso arranca con `isRevealed: true` y `hasSpawned: true`). En `BoardComponent`, la condición de niebla para edificios debe evaluar `zone.type === 'BUILDING' && zone.isRevealed !== true`, de modo que un `undefined` jamás se interprete como casilla descubierta.
 
 ### 3.2. Supervivientes, Nivel de Peligro y Árbol de Habilidades
 * El jugador controla de **2 a 4 supervivientes**.
@@ -1659,6 +1657,8 @@ export interface SupabaseGameRow {
       * **Sincronización Diferencial y Botón "Actualizar Misiones Oficiales" (`MissionService` & `LobbyComponent`):**
         * Al iniciar sesión y cargar `user_missions`, comparar el catálogo oficial estático contra los `mission_key` ya guardados en Supabase para ese `auth.uid()` e insertar automáticamente las misiones oficiales nuevas que falten (`upsert` con `onConflict: 'user_id,mission_key'`).
         * Añadir en la cabecera de la pestaña **Oficiales** del catálogo de operaciones en `LobbyComponent` un botón **"🔄 Actualizar Misiones Oficiales"** que invoque `MissionService.syncOfficialMissions(overwriteExisting = true)`, sincronizando en la nube las misiones oficiales nuevas (o actualizando las definiciones oficiales `is_predefined = true` sin tocar jamás las misiones personalizadas `is_predefined = false`) y mostrando un aviso con el número de operaciones sincronizadas.
+      * Al cambiar el tipo de una casilla a `'BUILDING'` en `MissionEditorComponent` (o al unir/agrupar una casilla nueva a un edificio existente), asignar explícitamente `isRevealed: false` y `hasSpawned: false` antes de guardar o exportar la misión.
+
 
   13. **Objetivos Narrativos, Recompensas Especiales, Colores (`RED` / `BLUE` / `GREEN`) y Reglas de Victoria:**
       * **Catálogo de Cartas Ultrarrojas / Especiales (`Weapon`):** Añadir en el catálogo de equipo las cartas clásicas de recompensa de objetivo (*Cóctel Molotov*, *Bilis de Dragón*, *Escopeta Ultrarroja*, *Rifle de Francotirador Ultrarrojo*, *Katana Doble* y objetos de provisión).

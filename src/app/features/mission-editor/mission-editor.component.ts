@@ -350,7 +350,9 @@ export class MissionEditorComponent implements OnInit {
     const draft = makeMissionDraft(source, generated?.zones ?? []);
     this.draft.set({
       ...draft,
-      zones: this.generator.hydrateMapMarkers(draft.zones),
+      zones: this.generator.hydrateMapMarkers(draft.zones, {
+        resetBuildingDiscovery: true,
+      }),
     });
     this.selectedSpawnZoneId.set(this.spawnZones()[0]?.id ?? '');
   }
@@ -1689,13 +1691,18 @@ export class MissionEditorComponent implements OnInit {
         ...ungrouped,
         type,
         hasSearchChest: type === 'BUILDING' && zone.hasSearchChest === true,
+        ...(type === 'BUILDING'
+          ? { isRevealed: false, hasSpawned: false }
+          : { isRevealed: true, hasSpawned: false }),
         ...(type === 'EXIT' ? { isSpawnZone: false, spawnColor: undefined } : {}),
       };
     }).map((zone) => this.activeTool() === 'EXIT' && zone.id !== zoneId && zone.type === 'EXIT'
       ? { ...zone, type: 'STREET' as const }
       : zone);
     this.updateDraft({
-      zones: this.generator.hydrateMapMarkers(zones),
+      zones: this.generator.hydrateMapMarkers(zones, {
+        resetBuildingDiscovery: true,
+      }),
       initialVehicles: (draft.initialVehicles ?? []).filter((vehicle) =>
         zones.some((zone) => zone.id === vehicle.zoneId && zone.type === 'STREET'),
       ),
@@ -1946,7 +1953,14 @@ export class MissionEditorComponent implements OnInit {
         if (index >= 0) connections[index] = openConnection;
         else connections.push(openConnection);
       }
-      return { ...candidate, roomGroupId, connections };
+      return {
+        ...candidate,
+        roomGroupId,
+        connections,
+        ...(candidate.type === 'BUILDING'
+          ? { isRevealed: false, hasSpawned: false }
+          : {}),
+      };
     });
     this.updateDraft({ zones: updatedZones });
     this.statusMessage.set(`Sala agrupada: ${nextSelection.length} casillas.`);
@@ -1963,7 +1977,13 @@ export class MissionEditorComponent implements OnInit {
     this.updateDraft({
       zones: zones.map((candidate) =>
         candidate.roomGroupId === roomGroupId
-          ? { ...candidate, roomGroupId: undefined }
+          ? {
+              ...candidate,
+              roomGroupId: undefined,
+              ...(candidate.type === 'BUILDING'
+                ? { isRevealed: false, hasSpawned: false }
+                : {}),
+            }
           : candidate,
       ),
     });

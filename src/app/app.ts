@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { LobbyComponent } from './features/lobby/lobby.component';
 import { BoardComponent } from './features/board/board.component';
 import { GameHeaderComponent } from './features/hud/game-header/game-header.component';
@@ -32,11 +32,26 @@ import { SupabaseSyncService } from './core/services/supabase-sync.service';
 export class App {
   readonly state = inject(GameStateService);
   readonly supabaseSync = inject(SupabaseSyncService);
-  readonly boardComponent = viewChild(BoardComponent);
   readonly boardZoom = signal(100);
   readonly lobbyOpen = signal(true);
   readonly fullLogModalOpen = signal(false);
   readonly missionBriefingOpen = signal(false);
+  readonly showLobby = computed(() =>
+    (this.state.status() === 'START' &&
+      !(this.supabaseSync.isSuperAdmin() && this.supabaseSync.isInSession() && !this.lobbyOpen())) ||
+    this.lobbyOpen() ||
+    (this.supabaseSync.isInSession() &&
+      !this.supabaseSync.hasControlAssignment() &&
+      !this.supabaseSync.isSuperAdmin()),
+  );
+  readonly inGame = computed(() =>
+    (this.state.status() !== 'START' ||
+      (this.supabaseSync.isSuperAdmin() && this.supabaseSync.isInSession())) &&
+    !this.lobbyOpen() &&
+    (!this.supabaseSync.isInSession() ||
+      this.supabaseSync.hasControlAssignment() ||
+      this.supabaseSync.isSuperAdmin()),
+  );
   readonly missionBriefing = computed<MissionBriefingData | null>(() => {
     const meta = this.state.missionMeta();
     return meta
@@ -64,9 +79,12 @@ export class App {
     this.boardZoom.update((zoom) => Math.min(200, Math.max(60, zoom + delta)));
   }
 
-  setBoardCellOpacity(event: Event): void {
+  setBoardCellOpacity(
+    event: Event,
+    board: { setCellOpacity(value: number): void },
+  ): void {
     if (event.target instanceof HTMLInputElement) {
-      this.boardComponent()?.setCellOpacity(event.target.valueAsNumber);
+      board.setCellOpacity(event.target.valueAsNumber);
     }
   }
 

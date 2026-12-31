@@ -1559,6 +1559,7 @@ export class GameStateService {
     this.resetGame();
     const hydratedZones = this.missionGenerator.hydrateMapMarkers(
       mission.zones ?? this.zones(),
+      { resetBuildingDiscovery: true },
     );
     const victoryRules = {
       ...DEFAULT_MISSION_VICTORY_RULES,
@@ -1733,6 +1734,22 @@ export class GameStateService {
     }
     this.survivors.update((survivors) =>
       survivors.map((survivor) => ({ ...survivor, hasEndedTurn: false })),
+    );
+    const initialLogicalZoneIds = new Set(
+      this.survivors().flatMap((survivor) =>
+        this.boardService.getLogicalZoneIds(survivor.zoneId, this.zones()),
+      ),
+    );
+    this.zones.update((zones) =>
+      zones.map((zone) =>
+        zone.type === 'BUILDING'
+          ? {
+              ...zone,
+              isRevealed: initialLogicalZoneIds.has(zone.id),
+              hasSpawned: initialLogicalZoneIds.has(zone.id),
+            }
+          : zone,
+      ),
     );
     this.turnOrder.set(this.survivors().map((survivor) => survivor.id));
     this.activeSurvivorId.set(this.turnOrder()[0] ?? this.activeSurvivorId());
