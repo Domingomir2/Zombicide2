@@ -1,6 +1,5 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { createClient, RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
-import { EMPTY, Subscription, interval, switchMap, catchError, tap } from 'rxjs';
+import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import { environment } from '../../../environments/environment';
 import { ACHIEVEMENT_CATALOG as achievementCatalog } from '../models/multiplayer.models';
 import type { Skill } from '../models/entity.models';
@@ -56,13 +55,32 @@ interface PlayerSurvivorRecord {
 @Injectable({ providedIn: 'root' })
 export class SupabaseSyncService {
   private readonly gameState = inject(GameStateService);
-  private readonly supabase: SupabaseClient = createClient(
-    environment.supabaseUrl,
-    environment.supabasePublishableKey,
-  );
-  private pollingSubscription: Subscription | null = null;
-  private heartbeatSubscription: Subscription | null = null;
-  private inactivityClockSubscription: Subscription | null = null;
+  private supabaseClient: SupabaseClient | null = null;
+  private supabaseClientPromise: Promise<SupabaseClient> | null = null;
+  private realtimeSequence = 0;
+
+  private getClient(): Promise<SupabaseClient> {
+    if (this.supabaseClient) return Promise.resolve(this.supabaseClient);
+    if (!this.supabaseClientPromise) {
+      this.supabaseClientPromise = import('@supabase/supabase-js')
+        .then(({ createClient }) => {
+          this.supabaseClient = createClient(
+            environment.supabaseUrl,
+            environment.supabasePublishableKey,
+          );
+          return this.supabaseClient;
+        })
+        .catch((error: unknown) => {
+          this.supabaseClientPromise = null;
+          throw error;
+        });
+    }
+    return this.supabaseClientPromise;
+  }
+  private pollingTimer: ReturnType<typeof setInterval> | null = null;
+  private pollingSequence = 0;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private inactivityClockTimer: ReturnType<typeof setInterval> | null = null;
   private realtimeChannel: RealtimeChannel | null = null;
   private updateQueue: Promise<void> = Promise.resolve();
   private latestStateUpdate: Promise<void> = Promise.resolve();
@@ -185,15 +203,15 @@ export class SupabaseSyncService {
 
   readonly auth = {
     signIn: async (email: string, password: string) => {
-      const { error } = await this.supabase.auth.signInWithPassword({ email, password });
+      const { error } = await (await this.getClient()).auth.signInWithPassword({ email, password });
       if (error) throw error;
     },
     signUp: async (email: string, password: string) => {
-      const { error } = await this.supabase.auth.signUp({ email, password });
+      const { error } = await (await this.getClient()).auth.signUp({ email, password });
       if (error) throw error;
     },
     signOut: async () => {
-      const { error } = await this.supabase.auth.signOut();
+      const { error } = await (await this.getClient()).auth.signOut();
       if (error) throw error;
       this.playerIdState.set(null);
       this.resetSuperAdminRole();
@@ -205,7 +223,7 @@ export class SupabaseSyncService {
   }
 
   async initializeAuth(): Promise<{ userId: string | null; email: string | null }> {
-    const { data } = await this.supabase.auth.getSession();
+    const { data } = await (await this.getClient()).auth.getSession();
     const user = data.session?.user ?? null;
     const userId = user?.id ?? null;
     this.playerIdState.set(userId);
@@ -213,7 +231,7 @@ export class SupabaseSyncService {
       this.resetSuperAdminRole();
     } else if (this.superAdminUserId !== userId) {
       this.resetSuperAdminRole();
-      const { data: isSuperAdmin, error } = await this.supabase.rpc('is_super_admin');
+      const { data: isSuperAdmin, error } = await (await this.getClient()).rpc('is_super_admin');
       if (error) {
         throw new Error(this.rpcError(error, 'No se pudo comprobar el permiso de superusuario.'));
       }
@@ -225,7 +243,7 @@ export class SupabaseSyncService {
 
   async fetchSurvivorCatalog(): Promise<SurvivorCatalogRow[]> {
     await this.requireAuth();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('survivor_catalog')
       .select('*')
       .order('pack_id')
@@ -238,7 +256,7 @@ export class SupabaseSyncService {
     survivor: SurvivorCatalogWrite,
   ): Promise<SurvivorCatalogRow> {
     await this.requireSuperAdmin();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('survivor_catalog')
       .upsert(survivor, { onConflict: 'id' })
       .select('*')
@@ -249,7 +267,7 @@ export class SupabaseSyncService {
 
   async deleteCustomSurvivorFromCatalog(id: string): Promise<void> {
     await this.requireSuperAdmin();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('survivor_catalog')
       .delete()
       .eq('id', id)
@@ -262,7 +280,7 @@ export class SupabaseSyncService {
 
   async fetchZombieCatalog(): Promise<ZombieCatalogRow[]> {
     await this.requireAuth();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('zombie_catalog')
       .select('*')
       .order('base_type')
@@ -273,7 +291,7 @@ export class SupabaseSyncService {
 
   async upsertZombieCatalog(enemy: ZombieCatalogWrite): Promise<ZombieCatalogRow> {
     await this.requireSuperAdmin();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('zombie_catalog')
       .upsert({
         ...enemy,
@@ -288,7 +306,7 @@ export class SupabaseSyncService {
 
   async deleteCustomZombieFromCatalog(id: string): Promise<void> {
     await this.requireSuperAdmin();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('zombie_catalog')
       .delete()
       .eq('id', id)
@@ -301,7 +319,7 @@ export class SupabaseSyncService {
 
   async loadUserMissions(): Promise<UserMissionRow[]> {
     await this.requireAuth();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('user_missions')
       .select('*')
       .order('is_predefined', { ascending: false })
@@ -321,7 +339,7 @@ export class SupabaseSyncService {
       throw new Error('Solo un superusuario puede editar misiones oficiales.');
     }
 
-    const { error } = await this.supabase.rpc('admin_upsert_official_mission', {
+    const { error } = await (await this.getClient()).rpc('admin_upsert_official_mission', {
       p_mission_key: mission.mission_key,
       p_name: mission.name,
       p_description: mission.description,
@@ -353,7 +371,7 @@ export class SupabaseSyncService {
     await this.requireAuth();
     if (missions.length === 0) return 0;
     const updatedAt = new Date().toISOString();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('user_missions')
       .upsert(
         missions.map((mission) => ({ ...mission, updated_at: updatedAt })),
@@ -371,7 +389,7 @@ export class SupabaseSyncService {
 
   async insertUserMission(mission: UserMissionWrite): Promise<UserMissionRow> {
     await this.requireAuth();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('user_missions')
       .insert(mission)
       .select('*')
@@ -382,7 +400,7 @@ export class SupabaseSyncService {
 
   async updateUserMission(id: string, mission: UserMissionWrite): Promise<UserMissionRow> {
     await this.requireAuth();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('user_missions')
       .update({ ...mission, updated_at: new Date().toISOString() })
       .eq('id', id)
@@ -395,7 +413,7 @@ export class SupabaseSyncService {
 
   async deleteUserMission(id: string): Promise<void> {
     await this.requireAuth();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('user_missions')
       .delete()
       .eq('id', id)
@@ -411,7 +429,7 @@ export class SupabaseSyncService {
     const userId = this.playerIdState();
     if (!userId) throw new Error('Inicia sesión para cargar tu progreso de campaña.');
 
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('player_survivors')
       .select(
         'survivor_id,survivor_name,xp,max_actions,equipped,backpack,unlocked_skills,updated_at',
@@ -472,7 +490,7 @@ export class SupabaseSyncService {
         unlockedSkills: structuredClone(survivor.unlockedSkills),
         updatedAt: new Date().toISOString(),
       };
-      const { error } = await this.supabase.rpc('upsert_player_survivor', {
+      const { error } = await (await this.getClient()).rpc('upsert_player_survivor', {
         p_survivor_id: profile.survivorId,
         p_survivor_name: profile.survivorName,
         p_xp: profile.xp,
@@ -504,7 +522,7 @@ export class SupabaseSyncService {
   async createRoom(playerName: string, initialState: PersistedGameState): Promise<string> {
     await this.requireAuth();
     const roomCode = this.createRoomCode();
-    const { data, error } = await this.supabase.rpc('create_game', {
+    const { data, error } = await (await this.getClient()).rpc('create_game', {
       p_room_code: roomCode,
       p_player_name: playerName.trim(),
       p_state: initialState,
@@ -522,7 +540,7 @@ export class SupabaseSyncService {
     if (!/^[A-Z0-9]{6}$/.test(roomCode)) {
       throw new Error('El código de sala debe tener seis caracteres.');
     }
-    const { data, error } = await this.supabase.rpc('join_game', {
+    const { data, error } = await (await this.getClient()).rpc('join_game', {
       p_room_code: roomCode,
       p_player_name: playerName.trim(),
     });
@@ -534,7 +552,7 @@ export class SupabaseSyncService {
 
   async loadOpenGames(): Promise<void> {
     await this.requireAuth();
-    const { data, error } = await this.supabase.rpc('list_open_games');
+    const { data, error } = await (await this.getClient()).rpc('list_open_games');
     if (error) {
       throw new Error(this.rpcError(error, 'No se pudieron cargar las partidas abiertas.'));
     }
@@ -543,7 +561,7 @@ export class SupabaseSyncService {
 
   async loadAllGamesAsAdmin(): Promise<void> {
     await this.requireSuperAdmin();
-    const { data, error } = await this.supabase.rpc('admin_list_all_games');
+    const { data, error } = await (await this.getClient()).rpc('admin_list_all_games');
     if (error) {
       throw new Error(this.rpcError(error, 'No se pudieron cargar todas las partidas.'));
     }
@@ -552,7 +570,7 @@ export class SupabaseSyncService {
 
   async deleteGameAsAdmin(gameId: string): Promise<void> {
     await this.requireSuperAdmin();
-    const { error } = await this.supabase.rpc('admin_delete_game', {
+    const { error } = await (await this.getClient()).rpc('admin_delete_game', {
       p_game_id: gameId,
     });
     if (error) {
@@ -563,7 +581,7 @@ export class SupabaseSyncService {
 
   async joinGameAsAdmin(gameId: string, roomCode: string): Promise<void> {
     await this.requireSuperAdmin();
-    const { error } = await this.supabase.rpc('admin_join_game', {
+    const { error } = await (await this.getClient()).rpc('admin_join_game', {
       p_game_id: gameId,
       p_player_name: 'Superusuario',
     });
@@ -608,7 +626,7 @@ export class SupabaseSyncService {
   async claimSurvivor(survivorId: string, claim = true): Promise<void> {
     const gameId = this.gameIdState();
     if (!gameId) throw new Error('No hay una sala activa.');
-    const { error } = await this.supabase.rpc('claim_survivor', {
+    const { error } = await (await this.getClient()).rpc('claim_survivor', {
       p_game_id: gameId,
       p_survivor_id: survivorId,
       p_claim: claim,
@@ -629,7 +647,7 @@ export class SupabaseSyncService {
       throw new Error('El jugador todavía figura como activo; no se puede tomar el control.');
     }
 
-    const { error } = await this.supabase.rpc('takeover_inactive_survivor', {
+    const { error } = await (await this.getClient()).rpc('takeover_inactive_survivor', {
       p_game_id: gameId,
       p_survivor_id: survivorId,
     });
@@ -692,7 +710,7 @@ export class SupabaseSyncService {
 
   async getMatchHistory(): Promise<MatchHistoryRecord[]> {
     const backup = this.readMatchHistoryBackup();
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('match_history')
       .select(
         'id,game_id,room_code,mission_name,outcome,turns_played,total_zombies_killed,mvp_survivor_name,summary,completed_at',
@@ -721,12 +739,20 @@ export class SupabaseSyncService {
   leaveSession(): void {
     const gameId = this.gameIdState();
     if (gameId) {
-      void this.supabase.rpc('leave_game', { p_game_id: gameId }).then(({ error }) => {
-        if (error) {
+      void this.getClient()
+        .then((client) => client.rpc('leave_game', { p_game_id: gameId }))
+        .then(({ error }) => {
+          if (error) {
+            this.syncStatusState.set('ERROR');
+            this.statusMessage.set(this.rpcError(error, 'No se pudo salir de la sala.'));
+          }
+        })
+        .catch((error: unknown) => {
           this.syncStatusState.set('ERROR');
-          this.statusMessage.set(this.rpcError(error, 'No se pudo salir de la sala.'));
-        }
-      });
+          this.statusMessage.set(
+            error instanceof Error ? error.message : 'No se pudo salir de la sala.',
+          );
+        });
     }
     void this.clearActiveSession().catch((error: unknown) => {
       this.syncStatusState.set('ERROR');
@@ -744,7 +770,7 @@ export class SupabaseSyncService {
       await this.updateQueue;
       await this.persistFinishedRoster();
       await this.recordMatchHistory();
-      const { error } = await this.supabase.rpc('delete_finished_game', {
+      const { error } = await (await this.getClient()).rpc('delete_finished_game', {
         p_game_id: gameId,
       });
       if (error) throw new Error(this.rpcError(error, 'No se pudo cerrar la partida.'));
@@ -770,7 +796,7 @@ export class SupabaseSyncService {
         await this.persistFinishedRoster();
         await this.recordMatchHistory();
       }
-      const { error } = await this.supabase.rpc('leave_game', { p_game_id: gameId });
+      const { error } = await (await this.getClient()).rpc('leave_game', { p_game_id: gameId });
       if (error) throw new Error(this.rpcError(error, 'No se pudo salir de la partida.'));
       await this.finishLocalGameSession();
     } catch (error) {
@@ -887,7 +913,7 @@ export class SupabaseSyncService {
 
   private async deleteSurvivorProfile(survivorId: string): Promise<void> {
     await this.requireAuth();
-    const { error } = await this.supabase.rpc('delete_player_survivor', {
+    const { error } = await (await this.getClient()).rpc('delete_player_survivor', {
       p_survivor_id: survivorId,
     });
     if (error) {
@@ -960,7 +986,7 @@ export class SupabaseSyncService {
   }
 
   private async fetchGame(gameId: string): Promise<GameRecord | null> {
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('games')
       .select('id,room_code,version,state,updated_at')
       .eq('id', gameId)
@@ -970,7 +996,7 @@ export class SupabaseSyncService {
   }
 
   private async fetchPlayers(gameId: string): Promise<PlayerAssignment[]> {
-    const { data, error } = await this.supabase
+    const { data, error } = await (await this.getClient())
       .from('game_players')
       .select('game_id,user_id,player_name,controlled_survivor_ids,last_seen_at')
       .eq('game_id', gameId);
@@ -994,14 +1020,14 @@ export class SupabaseSyncService {
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.heartbeatErrorState.set('');
-    this.inactivityClockSubscription = interval(5_000).subscribe(() => {
+    this.inactivityClockTimer = setInterval(() => {
       this.activityClockState.set(Date.now());
-    });
-    this.heartbeatSubscription = interval(20_000).subscribe(() => {
+    }, 5_000);
+    this.heartbeatTimer = setInterval(() => {
       void this.sendHeartbeat().catch((error: unknown) =>
         this.reportHeartbeatError(error),
       );
-    });
+    }, 20_000);
     void this.sendHeartbeat().catch((error: unknown) =>
       this.reportHeartbeatError(error),
     );
@@ -1011,7 +1037,7 @@ export class SupabaseSyncService {
     const gameId = this.gameIdState();
     if (!gameId || !this.playerIdState()) return;
 
-    const { error } = await this.supabase.rpc('heartbeat_game', { p_game_id: gameId });
+    const { error } = await (await this.getClient()).rpc('heartbeat_game', { p_game_id: gameId });
     if (error) throw new Error(this.rpcError(error, 'No se pudo actualizar la presencia.'));
     await this.refreshPlayers(gameId);
     this.heartbeatErrorState.set('');
@@ -1027,17 +1053,21 @@ export class SupabaseSyncService {
   }
 
   private stopHeartbeat(): void {
-    this.heartbeatSubscription?.unsubscribe();
-    this.heartbeatSubscription = null;
-    this.inactivityClockSubscription?.unsubscribe();
-    this.inactivityClockSubscription = null;
+    if (this.heartbeatTimer !== null) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    if (this.inactivityClockTimer !== null) {
+      clearInterval(this.inactivityClockTimer);
+      this.inactivityClockTimer = null;
+    }
   }
 
   private async applyGame(game: GameRecord): Promise<void> {
     const players = await this.fetchPlayers(game.id);
     this.localVersionState.set(game.version);
     this.playersState.set(players);
-    this.playerIdState.set((await this.supabase.auth.getUser()).data.user?.id ?? null);
+    this.playerIdState.set((await (await this.getClient()).auth.getUser()).data.user?.id ?? null);
     this.gameState.localPlayerId.set(this.playerIdState());
     this.gameState.playerAssignments.set(players);
     this.gameState.applyPersistedState(game.state);
@@ -1046,7 +1076,7 @@ export class SupabaseSyncService {
   private async persistStateUpdate(newState: PersistedGameState): Promise<void> {
     const gameId = this.gameIdState();
     if (!gameId) throw new Error('No hay una sala activa.');
-    const { data, error } = await this.supabase.rpc('update_game_state', {
+    const { data, error } = await (await this.getClient()).rpc('update_game_state', {
       p_game_id: gameId,
       p_expected_version: this.localVersion(),
       p_state: newState,
@@ -1084,32 +1114,28 @@ export class SupabaseSyncService {
 
   private startPolling(): void {
     this.stopPolling();
-    this.pollingSubscription = interval(1500)
-      .pipe(
-        switchMap(() => {
-          if (
-            this.pollingPaused() ||
-            this.syncStatus() === 'SYNCING' ||
-            !this.gameIdState()
-          ) return EMPTY;
-          return this.fetchGame(this.gameIdState()!).then((game) => game);
-        }),
-        tap((game) => {
+    this.pollingTimer = setInterval(() => {
+      const gameId = this.gameIdState();
+      if (this.pollingPaused() || this.syncStatus() === 'SYNCING' || !gameId) return;
+      const sequence = ++this.pollingSequence;
+      void this.fetchGame(gameId)
+        .then((game) => {
+          if (sequence !== this.pollingSequence) return;
           if (game && game.version > this.localVersion()) {
             void this.applyGame(game);
           }
-        }),
-        catchError(() => {
+        })
+        .catch(() => {
+          if (sequence !== this.pollingSequence) return;
           this.syncStatusState.set('ERROR');
           this.statusMessage.set('Se perdió la conexión con la sala.');
-          return EMPTY;
-        }),
-      )
-      .subscribe();
+        });
+    }, 1500);
   }
 
   private startRealtime(gameId: string): void {
-    void this.stopRealtime().catch((error: unknown) => {
+    const sequence = ++this.realtimeSequence;
+    void this.stopRealtime(false).catch((error: unknown) => {
       this.statusMessage.set(
         error instanceof Error ? error.message : 'No se pudo reemplazar la conexión Realtime.',
       );
@@ -1119,68 +1145,80 @@ export class SupabaseSyncService {
     this.connectedOthersCountState.set(0);
     this.onlinePlayerIdsState.set(new Set());
     const playerId = this.playerIdState();
-    const channel = this.supabase
-      .channel(`room:${gameId}`, { config: { presence: { key: playerId ?? gameId } } })
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` },
-        (payload) => {
-          const game = payload.new as GameRecord;
-          if (game.version > this.localVersion()) void this.applyGame(game);
-        },
-      )
-      .on('presence', { event: 'sync' }, () => {
-        const connectedPlayerIds = new Set<string>();
-        Object.values(channel.presenceState()).forEach((entries) => {
-          entries.forEach((entry) => {
-            if ('playerId' in entry && typeof entry.playerId === 'string') {
-              connectedPlayerIds.add(entry.playerId);
-            }
-          });
+    void this.getClient()
+      .then((client) => {
+        if (sequence !== this.realtimeSequence || this.gameIdState() !== gameId) return;
+        const channel = client
+          .channel(`room:${gameId}`, { config: { presence: { key: playerId ?? gameId } } })
+          .on(
+            'postgres_changes',
+            { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` },
+            (payload) => {
+              const game = payload.new as GameRecord;
+              if (game.version > this.localVersion()) void this.applyGame(game);
+            },
+          )
+          .on('presence', { event: 'sync' }, () => {
+            const connectedPlayerIds = new Set<string>();
+            Object.values(channel.presenceState()).forEach((entries) => {
+              entries.forEach((entry) => {
+                if ('playerId' in entry && typeof entry.playerId === 'string') {
+                  connectedPlayerIds.add(entry.playerId);
+                }
+              });
+            });
+            this.onlinePlayerIdsState.set(connectedPlayerIds);
+            const otherPlayerIds = new Set(connectedPlayerIds);
+            if (playerId) otherPlayerIds.delete(playerId);
+            this.connectedOthersCountState.set(otherPlayerIds.size);
+            this.presenceReadyState.set(true);
+            this.presenceErrorState.set('');
+          })
+          .on(
+            'postgres_changes',
+            { event: 'DELETE', schema: 'public', table: 'games' },
+            (payload) => {
+              const deletedGame = payload.old as { id?: string };
+              if (deletedGame.id === gameId) void this.handleRemoteGameDeletion(gameId);
+            },
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'game_players',
+              filter: `game_id=eq.${gameId}`,
+            },
+            () => {
+              void this.refreshPlayers(gameId).catch((error: unknown) =>
+                this.reportHeartbeatError(error),
+              );
+            },
+          );
+        this.realtimeChannel = channel;
+        channel.subscribe((status) => {
+          if (status === 'SUBSCRIBED' && playerId) {
+            void channel.track({ playerId }).catch((error: unknown) => {
+              this.presenceErrorState.set(
+                error instanceof Error ? error.message : 'No se pudo comprobar quién sigue conectado.',
+              );
+            });
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            this.presenceReadyState.set(false);
+            this.onlinePlayerIdsState.set(new Set());
+            this.presenceErrorState.set('No se pudo comprobar quién sigue conectado.');
+          }
         });
-        this.onlinePlayerIdsState.set(connectedPlayerIds);
-        const otherPlayerIds = new Set(connectedPlayerIds);
-        if (playerId) otherPlayerIds.delete(playerId);
-        this.connectedOthersCountState.set(otherPlayerIds.size);
-        this.presenceReadyState.set(true);
-        this.presenceErrorState.set('');
       })
-      .on(
-        'postgres_changes',
-        { event: 'DELETE', schema: 'public', table: 'games' },
-        (payload) => {
-          const deletedGame = payload.old as { id?: string };
-          if (deletedGame.id === gameId) void this.handleRemoteGameDeletion(gameId);
-        },
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'game_players',
-          filter: `game_id=eq.${gameId}`,
-        },
-        () => {
-          void this.refreshPlayers(gameId).catch((error: unknown) =>
-            this.reportHeartbeatError(error),
-          );
-        },
-      );
-    this.realtimeChannel = channel;
-    channel.subscribe((status) => {
-      if (status === 'SUBSCRIBED' && playerId) {
-        void channel.track({ playerId }).catch((error: unknown) => {
-          this.presenceErrorState.set(
-            error instanceof Error ? error.message : 'No se pudo comprobar quién sigue conectado.',
-          );
-        });
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+      .catch((error: unknown) => {
+        if (sequence !== this.realtimeSequence) return;
         this.presenceReadyState.set(false);
         this.onlinePlayerIdsState.set(new Set());
-        this.presenceErrorState.set('No se pudo comprobar quién sigue conectado.');
-      }
-    });
+        this.presenceErrorState.set(
+          error instanceof Error ? error.message : 'No se pudo iniciar la conexión Realtime.',
+        );
+      });
   }
 
   private async handleRemoteGameDeletion(gameId: string): Promise<void> {
@@ -1200,14 +1238,18 @@ export class SupabaseSyncService {
   }
 
   private stopPolling(): void {
-    this.pollingSubscription?.unsubscribe();
-    this.pollingSubscription = null;
+    this.pollingSequence += 1;
+    if (this.pollingTimer !== null) {
+      clearInterval(this.pollingTimer);
+      this.pollingTimer = null;
+    }
   }
 
-  private async stopRealtime(): Promise<void> {
+  private async stopRealtime(cancelPending = true): Promise<void> {
+    if (cancelPending) this.realtimeSequence += 1;
     const channel = this.realtimeChannel;
     this.realtimeChannel = null;
-    if (channel) await this.supabase.removeChannel(channel);
+    if (channel && this.supabaseClient) await this.supabaseClient.removeChannel(channel);
   }
 
   private async persistMatchHistory(
@@ -1264,7 +1306,7 @@ export class SupabaseSyncService {
       throw new Error('La partida final aún no se ha sincronizado con Supabase.');
     }
 
-    const { error } = await this.supabase.rpc('record_match_history', {
+    const { error } = await (await this.getClient()).rpc('record_match_history', {
       p_game_id: gameId,
       p_mission_name: record.mission_name,
       p_outcome: outcome,

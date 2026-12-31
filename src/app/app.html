@@ -1,102 +1,99 @@
-@if (
-  (state.status() === 'START' &&
-    !(supabaseSync.isSuperAdmin() && supabaseSync.isInSession() && !lobbyOpen())) ||
-  lobbyOpen() ||
-  (supabaseSync.isInSession() &&
-    !supabaseSync.hasControlAssignment() &&
-    !supabaseSync.isSuperAdmin())
-) {
+@if (showLobby()) {
   <app-lobby (enteredBoard)="enterBoard()" />
 }
 
-@if (
-  (state.status() !== 'START' ||
-    (supabaseSync.isSuperAdmin() && supabaseSync.isInSession())) &&
-  !lobbyOpen() &&
-  (!supabaseSync.isInSession() ||
-    supabaseSync.hasControlAssignment() ||
-    supabaseSync.isSuperAdmin())
-) {
-  <main class="game-shell">
-    @defer (on immediate) {
+@defer (when inGame()) {
+  @if (inGame()) {
+    <main class="game-shell">
       <app-game-header
-        (lobbyRequested)="openLobby(); modals.openLobbyHandled()"
+        (lobbyRequested)="modals.openLobbyHandled(); openLobby()"
         (missionRequested)="openMissionBriefing()"
       />
-    }
 
-    <section class="operation-grid">
-      <app-team-panel (survivorInspected)="modals.inspectSurvivor($event)" />
+      <section class="operation-grid">
+        <app-team-panel (survivorInspected)="modals.inspectSurvivor($event)" />
 
-      <section
-        class="board-panel"
-      >
-        <div class="board-toolbar">
-          <span>Vista táctica</span>
-          <div>
-            <button type="button" (click)="setBoardZoom(-15)" aria-label="Alejar tablero">−</button>
-            <strong>{{ boardZoom() }}%</strong>
-            <button type="button" (click)="setBoardZoom(15)" aria-label="Acercar tablero">+</button>
-            <label class="board-opacity-control">
-              <span>Opacidad</span>
-              <input
-                type="range"
-                min="0.05"
-                max="0.90"
-                step="0.05"
-                [value]="boardComponent()?.cellOpacity() ?? 0.85"
-                aria-label="Opacidad del fondo de las casillas"
-                (input)="setBoardCellOpacity($event)"
-              />
-              <output>{{ boardComponent()?.cellOpacityPercent() ?? 85 }}%</output>
-            </label>
+        <section class="board-panel">
+          <div class="board-toolbar">
+            <span>Vista táctica</span>
+            <div>
+              <button type="button" (click)="setBoardZoom(-15)" aria-label="Alejar tablero">−</button>
+              <strong>{{ boardZoom() }}%</strong>
+              <button type="button" (click)="setBoardZoom(15)" aria-label="Acercar tablero">+</button>
+              <label class="board-opacity-control">
+                <span>Opacidad</span>
+                <input
+                  type="range"
+                  min="0.05"
+                  max="0.90"
+                  step="0.05"
+                  [value]="board.cellOpacity()"
+                  aria-label="Opacidad del fondo de las casillas"
+                  (input)="setBoardCellOpacity($event, board)"
+                />
+                <output>{{ board.cellOpacityPercent() }}%</output>
+              </label>
+            </div>
           </div>
-        </div>
-        <div class="board-viewport" (wheel)="onBoardWheel($event)">
-          <app-board
-            [zoom]="boardZoom() / 100"
-            (survivorSelected)="modals.inspectSurvivor($event)"
-          />
-        </div>
+          <div class="board-viewport" (wheel)="onBoardWheel($event)">
+            <app-board
+              #board
+              [zoom]="boardZoom() / 100"
+              (survivorSelected)="modals.inspectSurvivor($event)"
+            />
+          </div>
+        </section>
+
+        <app-active-survivor-panel
+          (inventoryRequested)="modals.openInventory()"
+          (tradeRequested)="modals.openTrade()"
+          (survivorInspected)="modals.inspectSurvivor($event)"
+        />
       </section>
 
-      <app-active-survivor-panel
-        (inventoryRequested)="modals.openInventory()"
-        (tradeRequested)="modals.openTrade()"
-        (survivorInspected)="modals.inspectSurvivor($event)"
-      />
-    </section>
+      <footer class="combat-log">
+        <div class="log-label">
+          <div class="log-title"><span>03</span><b>Registro</b></div>
+          <button
+            type="button"
+            class="log-history-button"
+            aria-label="Ver historial completo"
+            title="Ver historial completo"
+            (click)="openFullLogModal()"
+          >
+            <span>Ver</span>
+            <b aria-hidden="true">↗</b>
+          </button>
+        </div>
+        <div class="log-entries" aria-live="polite">
+          @for (entry of state.combatLog().slice(-3); track entry.id) {
+            <p><span>T{{ entry.turn }}</span>{{ entry.message }}</p>
+          }
+        </div>
+      </footer>
+    </main>
 
-    <footer class="combat-log">
-      <div class="log-label">
-        <div class="log-title"><span>03</span><b>Registro</b></div>
-        <button
-          type="button"
-          class="log-history-button"
-          aria-label="Ver historial completo"
-          title="Ver historial completo"
-          (click)="openFullLogModal()"
-        >
-          <span>Ver</span>
-          <b aria-hidden="true">↗</b>
-        </button>
-      </div>
-      <div class="log-entries" aria-live="polite">
-        @for (entry of state.combatLog().slice(-3); track entry.id) {
-          <p><span>T{{ entry.turn }}</span>{{ entry.message }}</p>
-        }
-      </div>
-    </footer>
-  </main>
+    <app-game-modals #modals (lobbyRequested)="openLobby()" />
+  }
+} @loading {
+  <output class="board-loading-notice">Cargando tablero táctico…</output>
 }
 
-<app-game-modals #modals (lobbyRequested)="openLobby()" />
-<app-combat-log-modal
-  [open]="fullLogModalOpen()"
-  (closed)="fullLogModalOpen.set(false)"
-/>
-<app-mission-briefing-modal
-  [open]="missionBriefingOpen()"
-  [mission]="missionBriefing()"
-  (closed)="missionBriefingOpen.set(false)"
-/>
+@defer (when fullLogModalOpen()) {
+  @if (fullLogModalOpen()) {
+    <app-combat-log-modal
+      [open]="fullLogModalOpen()"
+      (closed)="fullLogModalOpen.set(false)"
+    />
+  }
+}
+
+@defer (when missionBriefingOpen()) {
+  @if (missionBriefingOpen()) {
+    <app-mission-briefing-modal
+      [open]="missionBriefingOpen()"
+      [mission]="missionBriefing()"
+      (closed)="missionBriefingOpen.set(false)"
+    />
+  }
+}

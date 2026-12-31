@@ -1,4 +1,14 @@
-import { Component, computed, inject, Injector, OnInit, output, signal } from '@angular/core';
+import {
+  Component,
+  ChangeDetectionStrategy,
+  computed,
+  inject,
+  Injector,
+  OnInit,
+  output,
+  signal,
+  ViewEncapsulation,
+} from '@angular/core';
 import type {
   Survivor,
   SurvivorCatalogEntry,
@@ -21,17 +31,17 @@ import {
 } from '../hud/mission-briefing-modal/mission-briefing-modal.component';
 import { SkillGlossaryModalComponent } from '../hud/skill-glossary-modal/skill-glossary-modal.component';
 import { LobbyLeaderboardComponent } from './lobby-leaderboard/lobby-leaderboard.component';
-import { LobbyAdminGamesComponent } from './lobby-admin-games/lobby-admin-games.component';
-import { LobbyOpenGamesComponent } from './lobby-open-games/lobby-open-games.component';
 import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor-card.component';
+import { LobbyCreateRoomComponent } from './lobby-create-room/lobby-create-room.component';
+import type { LobbySetupAction, LobbySetupView } from './lobby-setup.models';
 
 @Component({
   selector: 'app-lobby',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     LobbyLeaderboardComponent,
-    LobbyAdminGamesComponent,
-    LobbyOpenGamesComponent,
+    LobbyCreateRoomComponent,
     LobbySurvivorCardComponent,
     MissionEditorComponent,
     SurvivorEditorComponent,
@@ -45,7 +55,9 @@ import { LobbySurvivorCardComponent } from './lobby-survivor-card/lobby-survivor
     './lobby-missions.css',
     './lobby-room.css',
     './lobby-catalog.css',
+    './lobby-survivor-pack.css',
   ],
+  encapsulation: ViewEncapsulation.None,
 })
 export class LobbyComponent implements OnInit {
   protected readonly state = inject(GameStateService);
@@ -103,12 +115,34 @@ export class LobbyComponent implements OnInit {
   protected readonly survivorPackTabs = computed(
     () => this.survivorCatalog()?.packs() ?? ['STANDARD', 'HALLOWEEN'],
   );
-  protected readonly visibleSurvivors = computed(() => this.lobbySurvivorRoster().filter(
-    (survivor) => (survivor.packId ?? 'STANDARD') === this.survivorPackTab(),
-  ));
+  protected readonly isJoiningStartedMatch = computed(() =>
+    this.sync.isInSession() &&
+    this.state.survivors().length > 0 &&
+    this.state.status() !== 'START',
+  );
+  protected readonly selectableSurvivors = computed(() => {
+    if (this.isJoiningStartedMatch()) {
+      const survivors = this.state.survivors();
+      const turnOrder = this.state.turnOrder();
+      if (turnOrder.length === 0) return survivors;
+      const turnPositions = new Map(turnOrder.map((survivorId, index) => [survivorId, index]));
+      return survivors
+        .map((survivor, index) => ({ survivor, index }))
+        .sort((left, right) =>
+          (turnPositions.get(left.survivor.id) ?? turnOrder.length) -
+            (turnPositions.get(right.survivor.id) ?? turnOrder.length) ||
+          left.index - right.index,
+        )
+        .map(({ survivor }) => survivor);
+    }
+
+    return this.lobbySurvivorRoster().filter(
+      (survivor) => (survivor.packId ?? 'STANDARD') === this.survivorPackTab(),
+    );
+  });
   protected readonly claimedSurvivors = computed(() => {
     const claimedIds = this.claimedSurvivorIds();
-    return this.lobbySurvivorRoster().filter((survivor) => claimedIds.has(survivor.id));
+    return this.selectableSurvivors().filter((survivor) => claimedIds.has(survivor.id));
   });
   protected readonly claimedSurvivorCount = computed(() => this.claimedSurvivorIds().size);
   protected readonly missionBriefing = computed<MissionBriefingData | null>(() => {
@@ -146,6 +180,27 @@ export class LobbyComponent implements OnInit {
     () => this.state.mission()?.survivorCount ?? 2,
   );
   protected readonly survivorProgressChoices = signal<Record<string, boolean>>({});
+  protected readonly setupView = computed<LobbySetupView>(() => ({
+    isAuthenticated: this.isAuthenticated(),
+    isSuperAdmin: this.sync.isSuperAdmin(),
+    authBusy: this.authBusy(),
+    email: this.email(),
+    password: this.password(),
+    playerName: this.playerName(),
+    selectedMissionId: this.selectedMissionId(),
+    missions: this.missions(),
+    missionCatalogTab: this.missionCatalogTab(),
+    missionSyncMessage: this.missionSyncMessage(),
+    isSyncingMissions: this.isSyncingMissions(),
+    missionSearchQuery: this.missionSearchQuery(),
+    officialMissions: this.officialMissions(),
+    customMissions: this.customMissions(),
+    busy: this.busy(),
+    isConfigured: this.sync.isConfigured(),
+    errorMessage: this.errorMessage(),
+    roomCodeInput: this.roomCodeInput(),
+    hasSavedGame: this.state.hasSavedGame(),
+  }));
   readonly enteredBoard = output<void>();
 
   ngOnInit(): void {
@@ -318,6 +373,36 @@ export class LobbyComponent implements OnInit {
     this.missionSearchQuery.set('');
   }
 
+  protected handleSetupAction(action: LobbySetupAction): void {
+    switch (action.type) {
+      case 'sign-in': void this.signIn(); break;
+      case 'sign-up': void this.signUp(); break;
+      case 'sign-out': void this.signOut(); break;
+      case 'update-email': this.updateEmail(action.event); break;
+      case 'update-password': this.updatePassword(action.event); break;
+      case 'update-player-name': this.updatePlayerName(action.event); break;
+      case 'update-room-code': this.updateRoomCode(action.event); break;
+      case 'update-mission': this.updateMission(action.event); break;
+      case 'update-mission-search': this.updateMissionSearch(action.event); break;
+      case 'clear-mission-search': this.clearMissionSearch(); break;
+      case 'mission-catalog-tab': this.missionCatalogTab.set(action.tab); break;
+      case 'sync-official-missions': void this.syncOfficialMissions(); break;
+      case 'create-mission': this.createMission(); break;
+      case 'show-mission-briefing': this.showMissionBriefing(); break;
+      case 'select-catalog-mission': this.selectCatalogMission(action.mission); break;
+      case 'show-mission-details': this.showMissionDetails(action.mission); break;
+      case 'edit-official-mission': this.editOfficialMission(action.mission); break;
+      case 'clone-mission': void this.cloneMission(action.mission); break;
+      case 'edit-mission': this.editMission(action.mission); break;
+      case 'join-game': void this.joinGame(action.roomCode); break;
+      case 'open-games-error': this.handleOpenGamesError(action.error); break;
+      case 'create-room': void this.createRoom(); break;
+      case 'start-local-game': this.startLocalGame(); break;
+      case 'continue-local-game': this.continueLocalGame(); break;
+      case 'entered-board': this.enteredBoard.emit(); break;
+    }
+  }
+
   protected closeMissionEditor(): void {
     this.showMissionEditor.set(false);
     this.editingMission.set(null);
@@ -412,13 +497,6 @@ export class LobbyComponent implements OnInit {
     this.missionBriefingOpen.set(true);
   }
 
-  protected formatMissionOptionLabel(mission: MissionDefinition): string {
-    const objectivesCount = mission.zones.filter((zone) => zone.hasObjective).length;
-    const hasExit = mission.zones.some((zone) => zone.type === 'EXIT');
-    const label = `${mission.name} · ${objectivesCount} objetivos${hasExit ? ' + salida' : ''} (${mission.survivorCount} supervivientes)`;
-    return label.length <= 65 ? label : `${label.slice(0, 64).trimEnd()}…`;
-  }
-
   protected canClaimSurvivor(survivorId: string): boolean {
     const isFinishedAdminSession = this.sync.isSuperAdmin() &&
       this.sync.isInSession() &&
@@ -427,7 +505,8 @@ export class LobbyComponent implements OnInit {
     return !this.isSurvivorControlledByMe(survivorId) &&
       !isFinishedAdminSession &&
       !this.isSurvivorUnavailable(survivorId) &&
-      this.claimedSurvivorCount() < this.missionSurvivorLimit();
+      (this.isJoiningStartedMatch() ||
+        this.claimedSurvivorCount() < this.missionSurvivorLimit());
   }
 
   protected keepsSavedProgress(survivorId: string): boolean {
@@ -507,6 +586,19 @@ export class LobbyComponent implements OnInit {
     await this.updateSurvivorClaim(survivorId, true);
   }
 
+  protected async takeOverSurvivor(survivorId: string): Promise<void> {
+    if (this.busy() || !this.isSurvivorOwnerInactive(survivorId)) return;
+    this.busy.set(true);
+    this.errorMessage.set('');
+    try {
+      await this.sync.takeoverInactiveSurvivor(survivorId);
+    } catch (error) {
+      this.errorMessage.set(this.messageFor(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   protected async releaseSurvivor(survivorId: string): Promise<void> {
     if (this.busy() || !this.isSurvivorControlledByMe(survivorId)) return;
     await this.updateSurvivorClaim(survivorId, false);
@@ -544,6 +636,11 @@ export class LobbyComponent implements OnInit {
       player.controlledSurvivorIds.includes(survivorId),
     );
     return owner !== undefined && owner.playerId !== this.sync.playerId();
+  }
+
+  protected isSurvivorOwnerInactive(survivorId: string): boolean {
+    const owner = this.sync.playerForSurvivor(survivorId);
+    return owner !== null && this.sync.isPlayerInactive(owner.playerId);
   }
 
   protected async createRoom(): Promise<void> {
@@ -609,7 +706,8 @@ export class LobbyComponent implements OnInit {
       return;
     }
     const isAdminRejoiningExistingGame = this.isAdminRejoiningExistingGame();
-    if (!isAdminRejoiningExistingGame) {
+    const joiningStartedMatch = this.isJoiningStartedMatch();
+    if (!isAdminRejoiningExistingGame && !joiningStartedMatch) {
       const survivorIds = [...this.claimedSurvivorIds()];
       if (survivorIds.length !== this.missionSurvivorLimit()) {
         this.errorMessage.set(
@@ -625,7 +723,7 @@ export class LobbyComponent implements OnInit {
     this.busy.set(true);
     this.errorMessage.set('');
     try {
-      if (!isAdminRejoiningExistingGame) {
+      if (!isAdminRejoiningExistingGame && !joiningStartedMatch) {
         await this.sync.synchronizeCurrentGameState();
       }
       this.enteredBoard.emit();
@@ -641,7 +739,8 @@ export class LobbyComponent implements OnInit {
     return !this.busy() && (
       this.canObserveAssignedTeam() ||
       (hasLocalAssignment &&
-        (this.isAdminRejoiningExistingGame() ||
+        (this.isJoiningStartedMatch() ||
+          this.isAdminRejoiningExistingGame() ||
           this.claimedSurvivorCount() === this.missionSurvivorLimit()))
     );
   }

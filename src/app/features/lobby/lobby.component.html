@@ -63,282 +63,16 @@
       <p class="config-notice" role="status">Preparando el editor de enemigos…</p>
     }
   } @else if (activeLobbyTab() === 'history') {
-    <app-lobby-leaderboard />
+    @defer (when activeLobbyTab() === 'history') {
+      <app-lobby-leaderboard />
+    } @placeholder {
+      <p class="config-notice" role="status">Cargando historial y ranking…</p>
+    }
   } @else if (!sync.isInSession()) {
-    <section class="lobby-card">
-      <div class="lobby-intro">
-        <span>Operaciones cooperativas</span>
-        <h2>Forma tu equipo.<br /><strong>Sobrevive en conjunto.</strong></h2>
-        <p>Inicia sesión, comparte una sala con tu equipo y sincroniza el estado en tiempo real.</p>
-      </div>
-
-      @if (!isAuthenticated()) {
-        <div class="auth-grid">
-          <label class="lobby-field">
-            <span>Email</span>
-            <input
-              type="email"
-              autocomplete="email"
-              placeholder="jugador@example.com"
-              [value]="email()"
-              (input)="updateEmail($event)"
-            />
-          </label>
-          <label class="lobby-field">
-            <span>Contraseña</span>
-            <input
-              type="password"
-              minlength="6"
-              autocomplete="current-password"
-              placeholder="Mínimo 6 caracteres"
-              [value]="password()"
-              (input)="updatePassword($event)"
-            />
-          </label>
-        </div>
-        <div class="auth-actions">
-          <button type="button" class="create-room" [disabled]="authBusy()" (click)="signIn()">
-            {{ authBusy() ? 'Conectando…' : 'Iniciar sesión' }}
-          </button>
-          <button type="button" class="join-button" [disabled]="authBusy()" (click)="signUp()">
-            Crear cuenta
-          </button>
-        </div>
-      } @else {
-        <div class="lobby-user-bar">
-          @if (sync.isSuperAdmin()) {
-            <span class="super-admin-badge">👑 SUPERUSUARIO</span>
-          }
-          <button type="button" class="leave-room auth-signout" [disabled]="authBusy()" (click)="signOut()">
-            Cerrar sesión
-          </button>
-        </div>
-      }
-
-      @defer (when sync.isSuperAdmin()) {
-        <app-lobby-admin-games (joinedGame)="enteredBoard.emit()" />
-      }
-
-      <label class="lobby-field">
-        <span>Tu Nombre</span>
-        <input
-          type="text"
-          maxlength="32"
-          autocomplete="nickname"
-          placeholder="Ej. Alex"
-          required
-          [value]="playerName()"
-          (input)="updatePlayerName($event)"
-        />
-      </label>
-
-      <div class="mission-selection-controls">
-        <label class="lobby-field mission-field">
-          <span>Misión</span>
-          <select [value]="selectedMissionId()" (change)="updateMission($event)">
-            <optgroup label="Misiones oficiales">
-              @for (mission of missions(); track mission.id) {
-                @if (mission.isPredefined) {
-                  <option [value]="mission.id">
-                    {{ formatMissionOptionLabel(mission) }}
-                  </option>
-                }
-              }
-            </optgroup>
-            <optgroup label="Misiones personalizadas">
-              @for (mission of missions(); track mission.id) {
-                @if (!mission.isPredefined) {
-                  <option [value]="mission.id">
-                    {{ formatMissionOptionLabel(mission) }}
-                  </option>
-                }
-              }
-            </optgroup>
-            <option value="procedural-mission">
-              🎲 Misión Aleatoria (Sector Procedural) · 2 supervivientes
-            </option>
-          </select>
-        </label>
-        <button type="button" class="mission-details-button" (click)="showMissionBriefing()">
-          Detalle de Misión
-        </button>
-      </div>
-
-      <section class="mission-library" aria-label="Catálogo de misiones">
-        <div class="mission-library-heading">
-          <span>Catálogo de operaciones</span>
-          @if (missionCatalogTab() === 'OFFICIAL') {
-            <button
-              type="button"
-              class="mission-create mission-sync-button"
-              [disabled]="isSyncingMissions() || !isAuthenticated()"
-              (click)="syncOfficialMissions()"
-            >{{ isSyncingMissions() ? 'Sincronizando…' : '🔄 Actualizar Misiones Oficiales' }}</button>
-          } @else {
-            <button type="button" class="mission-create" [disabled]="busy()" (click)="createMission()">Nueva Misión</button>
-          }
-        </div>
-        @if (missionCatalogTab() === 'OFFICIAL' && missionSyncMessage()) {
-          <p class="mission-sync-message" role="status">{{ missionSyncMessage() }}</p>
-        }
-        <div class="mission-search">
-          <input
-            type="search"
-            aria-label="Buscar operación por nombre"
-            placeholder="Buscar operación por nombre..."
-            [value]="missionSearchQuery()"
-            (input)="updateMissionSearch($event)"
-          />
-          @if (missionSearchQuery()) {
-            <button type="button" aria-label="Limpiar búsqueda" (click)="clearMissionSearch()">✕</button>
-          }
-        </div>
-        <div class="mission-catalog-tabs" role="tablist" aria-label="Tipo de misión">
-          <button
-            type="button"
-            role="tab"
-            id="official-missions-tab"
-            aria-controls="mission-catalog-list"
-            [attr.aria-selected]="missionCatalogTab() === 'OFFICIAL'"
-            [class.active]="missionCatalogTab() === 'OFFICIAL'"
-            (click)="missionCatalogTab.set('OFFICIAL')"
-          >Oficiales ({{ officialMissions().length }})</button>
-          <button
-            type="button"
-            role="tab"
-            id="custom-missions-tab"
-            aria-controls="mission-catalog-list"
-            [attr.aria-selected]="missionCatalogTab() === 'CUSTOM'"
-            [class.active]="missionCatalogTab() === 'CUSTOM'"
-            (click)="missionCatalogTab.set('CUSTOM')"
-          >Personalizadas ({{ customMissions().length }})</button>
-        </div>
-        <div
-          id="mission-catalog-list"
-          class="mission-catalog-list"
-          [class.super-admin-list]="sync.isSuperAdmin() && missionCatalogTab() === 'OFFICIAL'"
-          role="tabpanel"
-          [attr.aria-labelledby]="missionCatalogTab() === 'OFFICIAL' ? 'official-missions-tab' : 'custom-missions-tab'"
-        >
-          @let catalogMissions = missionCatalogTab() === 'OFFICIAL' ? officialMissions() : customMissions();
-          @for (mission of catalogMissions; track mission.id) {
-            <article
-              class="mission-row"
-              [class.selected]="selectedMissionId() === mission.id"
-              [class.super-admin-row]="sync.isSuperAdmin() && mission.isPredefined"
-            >
-              <button
-                type="button"
-                class="mission-choice"
-                [attr.aria-pressed]="selectedMissionId() === mission.id"
-                (click)="selectCatalogMission(mission)"
-              >
-                <span class="mission-badge" [class.custom]="!mission.isPredefined">
-                  {{ mission.isPredefined ? 'Oficial' : 'Personalizada' }}
-                </span>
-                <strong>{{ mission.name }}</strong>
-                <small>{{ mission.description }}</small>
-              </button>
-              <div class="mission-row-actions">
-                <button type="button" class="mission-detail" (click)="showMissionDetails(mission)">
-                  Ver Detalle
-                </button>
-                @if (missionCatalogTab() === 'OFFICIAL') {
-                  @if (sync.isSuperAdmin()) {
-                    <button
-                      type="button"
-                      class="mission-action"
-                      [disabled]="busy()"
-                      (click)="editOfficialMission(mission)"
-                    >Editar Misión Oficial</button>
-                  }
-                  <button type="button" class="mission-action" [disabled]="busy()" (click)="cloneMission(mission)">
-                    Clonar y Editar
-                  </button>
-                } @else {
-                  <button type="button" class="mission-action" [disabled]="busy()" (click)="editMission(mission)">
-                    Editar
-                  </button>
-                }
-              </div>
-            </article>
-          } @empty {
-            <p class="mission-catalog-empty">
-              {{
-                missionSearchQuery().trim()
-                  ? 'No se encontraron misiones con ese nombre'
-                  : missionCatalogTab() === 'OFFICIAL'
-                    ? 'No hay misiones oficiales disponibles.'
-                    : 'Todavía no tienes misiones personalizadas.'
-              }}
-            </p>
-          }
-        </div>
-      </section>
-
-      @if (!sync.isConfigured()) {
-        <p class="config-notice" role="status">
-          Las salas en la nube no están configuradas. Comprueba la URL y la clave pública de Supabase en
-          <code>src/environments/environment.ts</code>. Nunca uses la clave <code>service_role</code>.
-        </p>
-      }
-
-      <div class="lobby-actions">
-        <button
-          type="button"
-          class="create-room"
-          [disabled]="busy() || !isAuthenticated() || !sync.isConfigured() || !playerName().trim()"
-          (click)="createRoom()"
-        >{{ busy() ? 'Conectando…' : 'Crear Nueva Partida' }}</button>
-        <div class="join-room">
-          <label class="lobby-field">
-            <span>Unirse con Código</span>
-            <input
-              type="text"
-              maxlength="6"
-              minlength="6"
-              pattern="[A-Za-z0-9]{6}"
-              required
-              autocomplete="off"
-              placeholder="ABC123"
-              [value]="roomCodeInput()"
-              (input)="updateRoomCode($event)"
-            />
-          </label>
-          <button
-            type="button"
-            class="join-button"
-            [disabled]="busy() || !isAuthenticated() || !sync.isConfigured() || !playerName().trim() || roomCodeInput().length !== 6"
-            (click)="joinRoom()"
-          >Unirse con Código</button>
-          @if (isAuthenticated() && sync.isConfigured()) {
-            @defer (on idle) {
-              <app-lobby-open-games
-                [playerName]="playerName()"
-                [busy]="busy()"
-                (joinRequested)="joinGame($event)"
-                (loadError)="handleOpenGamesError($event)"
-              />
-            } @placeholder {
-              <p class="open-games-loading" role="status">Cargando partidas disponibles…</p>
-            }
-          }
-        </div>
-      </div>
-
-      @if (errorMessage()) {
-        <p class="lobby-error" role="alert">{{ errorMessage() }}</p>
-      }
-
-      <button type="button" class="local-mode" [disabled]="busy()" (click)="startLocalGame()">
-        Jugar en este dispositivo sin conexión
-      </button>
-      @if (state.hasSavedGame()) {
-        <button type="button" class="local-mode" [disabled]="busy()" (click)="continueLocalGame()">
-          Continuar partida local guardada
-        </button>
-      }
-    </section>
+    <app-lobby-create-room
+      [view]="setupView()"
+      (action)="handleSetupAction($event)"
+    />
   } @else {
     <section class="lobby-card assignment-card">
       <div class="room-heading">
@@ -351,15 +85,21 @@
           <button type="button" class="copy-code" (click)="copyRoomCode()">Copiar Código</button>
         </div>
       </div>
-      <p class="assignment-help">
-        Elige {{ missionSurvivorLimit() }} supervivientes para completar el cupo de la misión.
-        Puedes repartir el equipo entre los jugadores conectados.
-      </p>
+      @if (isJoiningStartedMatch()) {
+        <p class="assignment-help" role="status">
+          Partida en curso: solo puedes elegir entre los supervivientes desplegados en esta misión.
+        </p>
+      } @else {
+        <p class="assignment-help">
+          Elige {{ missionSurvivorLimit() }} supervivientes para completar el cupo de la misión.
+          Puedes repartir el equipo entre los jugadores conectados.
+        </p>
+      }
       <p class="assignment-help" aria-live="polite">
         Supervivientes asignados · {{ claimedSurvivorCount() }} / {{ missionSurvivorLimit() }}
       </p>
 
-      @if (sync.isSuperAdmin()) {
+      @if (sync.isSuperAdmin() && !isJoiningStartedMatch()) {
         <button type="button" class="mission-create" (click)="openSurvivorEditor()">
           🧬 Editor de Supervivientes
         </button>
@@ -367,18 +107,22 @@
           🧟 Editor de Enemigos
         </button>
       }
-      @if (survivorCatalog()?.loadError(); as catalogError) {
-        <p class="config-notice" role="status">{{ catalogError }}</p>
+      @if (!isJoiningStartedMatch()) {
+        @if (survivorCatalog()?.loadError(); as catalogError) {
+          <p class="config-notice" role="status">{{ catalogError }}</p>
+        }
       }
       <div class="survivor-pack-tools">
-        <div class="survivor-pack-tabs" role="tablist" aria-label="Lotes de supervivientes">
-          @for (packId of survivorPackTabs(); track packId) {
-            <button type="button" role="tab" [attr.aria-selected]="survivorPackTab() === packId"
-              [class.active]="survivorPackTab() === packId" (click)="survivorPackTab.set(packId)">
-              {{ survivorPackLabel(packId) }} · {{ survivorCountForPack(packId) }}
-            </button>
-          }
-        </div>
+        @if (!isJoiningStartedMatch()) {
+          <div class="survivor-pack-tabs" role="tablist" aria-label="Lotes de supervivientes">
+            @for (packId of survivorPackTabs(); track packId) {
+              <button type="button" role="tab" [attr.aria-selected]="survivorPackTab() === packId"
+                [class.active]="survivorPackTab() === packId" (click)="survivorPackTab.set(packId)">
+                {{ survivorPackLabel(packId) }} · {{ survivorCountForPack(packId) }}
+              </button>
+            }
+          </div>
+        }
         <button type="button" class="mission-create" (click)="skillGlossaryOpen.set(true)">
           📘 Glosario de Habilidades
         </button>
@@ -398,18 +142,21 @@
       </p>
 
       <div class="survivor-assignments">
-        @for (survivor of visibleSurvivors(); track survivor.id) {
+        @for (survivor of selectableSurvivors(); track survivor.id) {
           <app-lobby-survivor-card
             [survivor]="survivor"
             [assignedToMe]="isSurvivorControlledByMe(survivor.id)"
             [ownerName]="survivorOwner(survivor)"
             [unavailable]="isSurvivorUnavailable(survivor.id)"
+            [ownerInactive]="isSurvivorOwnerInactive(survivor.id)"
+            [startedMatch]="isJoiningStartedMatch()"
             [canClaim]="canClaimSurvivor(survivor.id)"
             [busy]="busy()"
-            [savedProgress]="state.getSavedSurvivorProfile(survivor.id)"
+            [savedProgress]="isJoiningStartedMatch() ? null : state.getSavedSurvivorProfile(survivor.id)"
             [progressApplied]="keepsSavedProgress(survivor.id)"
             [canEdit]="sync.isSuperAdmin()"
             (claim)="claimSurvivor(survivor.id)"
+            (takeOver)="takeOverSurvivor(survivor.id)"
             (release)="releaseSurvivor(survivor.id)"
             (toggleProgress)="chooseSurvivorProgress(survivor.id, $event)"
             (edit)="editSurvivor(survivor.id)"
@@ -445,9 +192,13 @@
     <span>{{ sync.statusMessage() }}</span>
   </footer>
 </main>
-<app-mission-briefing-modal
-  [open]="missionBriefingOpen()"
-  [mission]="missionBriefing()"
-  [preview]="true"
-  (closed)="missionBriefingOpen.set(false)"
-/>
+@defer (when missionBriefingOpen()) {
+  @if (missionBriefingOpen()) {
+    <app-mission-briefing-modal
+      [open]="missionBriefingOpen()"
+      [mission]="missionBriefing()"
+      [preview]="true"
+      (closed)="missionBriefingOpen.set(false)"
+    />
+  }
+}

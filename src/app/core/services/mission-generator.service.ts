@@ -220,7 +220,10 @@ export class MissionGeneratorService {
     }));
   }
 
-  hydrateMapMarkers(zones: Zone[]): Zone[] {
+  hydrateMapMarkers(
+    zones: Zone[],
+    options?: { resetBuildingDiscovery?: boolean },
+  ): Zone[] {
     const voidZoneIds = new Set(
       zones.filter((zone) => zone.type === 'VOID').map((zone) => zone.id),
     );
@@ -301,6 +304,9 @@ export class MissionGeneratorService {
         ...(zone.isSpawnZone ? { spawnOrder: spawnOrders.get(zone.id) } : {}),
         ...(zone.type === 'BUILDING' && zone.hasSearchChest
           ? { hasSearchChest: true, isChestSearched: false }
+          : {}),
+        ...(options?.resetBuildingDiscovery && zone.type === 'BUILDING'
+          ? { isRevealed: false, hasSpawned: false }
           : {}),
       };
     });
